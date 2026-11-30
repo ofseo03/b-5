@@ -29,5 +29,11 @@ AI 페르소나 기반 익명 소개팅 웹앱. 기능을 추가·수정할 때 
 - 실제 개인정보를 요구·저장하지 않는다.
 - 테스트 프로필과 대화는 "홍길동" 같은 가짜 데이터만 사용한다.
 
+## 저장소 구성
+- `frontend/`(브랜치 `프론트앤드`), `backend/`(브랜치 `백앤드`), `database/`(브랜치 `데이터베이스`).
+- 서비스 규칙(모의 대화 5회, 꼬리 질문 2개, 공개 규칙, 1:1)은 세 곳에 같이 구현돼 있다. 하나를 바꾸면 나머지도 맞춘다.
+
 ## 검증
-- `npm test` (가드레일 테스트 포함), `npm run build`가 통과해야 한다.
+- `frontend/`: `npm test` (가드레일 테스트 포함), `npm run build`
+- `backend/`: `npm test`, `npm run typecheck`
+- `database/`: `TEST_DATABASE_URL=... npm test` (테스트 전용 DB)

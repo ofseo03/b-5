@@ -1,36 +1,41 @@
-import { useEffect, useRef, useState } from 'react';
-import { getMockProfile } from '../data/mockProfiles';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError, type Api, type RoomView } from '../api';
 import { AiBadge, AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
-import {
-  addMessages,
-  canTalkToPersona,
-  makeMessage,
-  remainingPersonaTurns,
-  startRealChat,
-  visibleMessages,
-} from '../lib/chatRoom';
-import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
-import { CRISIS_NOTICE, ROLE_NOTICE, detectPersonalInfo, isCrisisSignal } from '../lib/safety';
-import type { ChatMessage, ChatRoom } from '../types';
+import type { ChatMessage } from '../types';
 
 const MSG_MAX = 300;
 
+function merge(list: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  const seen = new Set(list.map((m) => m.id));
+  const added = incoming.filter((m) => !seen.has(m.id));
+  return added.length ? [...list, ...added] : list;
+}
+
+/** 상대에게 보이는 화면 미리보기 (서버의 공개 규칙과 같음) */
+function partnerPreview(room: RoomView, messages: ChatMessage[]): ChatMessage[] {
+  if (room.mode !== 'real') return [];
+  return messages.filter((m) => !m.ownerOnly);
+}
+
 export function ChatRoomScreen({
-  room,
+  api,
+  roomId,
   myNickname,
-  onUpdate,
   onBack,
   onLeave,
 }: {
-  room: ChatRoom;
+  api: Api;
+  roomId: string;
   myNickname: string;
-  onUpdate: (roomId: string, fn: (r: ChatRoom) => ChatRoom) => void;
   onBack: () => void;
-  onLeave: (roomId: string) => void;
+  onLeave: () => void;
 }) {
-  const profile = getMockProfile(room.partnerId);
+  const [room, setRoom] = useState<RoomView | null>(null);
+  const [all, setAll] = useState<ChatMessage[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [text, setText] = useState('');
-  const [typing, setTyping] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [awaiting, setAwaiting] = useState<null | 'persona' | 'partner'>(null);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<null | 'switch' | 'safety' | 'leave' | 'menu' | 'pii'>(null);
   const [roleToast, setRoleToast] = useState(false);
@@ -38,109 +43,110 @@ export function ChatRoomScreen({
   const listRef = useRef<HTMLDivElement>(null);
   const timers = useRef<number[]>([]);
 
-  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
-  useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
-  }, [room.messages.length, typing, partnerView]);
-
-  if (!profile) return null;
-
-  const isPersona = room.mode === 'persona';
-  const canPersona = canTalkToPersona(room);
-  const inputDisabled = (isPersona && !canPersona) || partnerView;
-  const messages = visibleMessages(room, partnerView ? 'partner' : 'me');
-  const realCount = room.messages.filter((m) => m.sender === 'partner').length;
-
   const later = (fn: () => void, ms: number) => {
     timers.current.push(window.setTimeout(fn, ms));
   };
 
-  const send = (force = false) => {
+  const reload = useCallback(async () => {
+    try {
+      const r = await api.getRoom(roomId);
+      setRoom(r.room);
+      setAll(r.messages);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : '대화방을 불러오지 못했어요.');
+    }
+  }, [api, roomId]);
+
+  useEffect(() => {
+    void reload();
+    const off = api.subscribe((e) => {
+      if (e.roomId !== roomId) return;
+      if (e.type === 'room') return void reload();
+      setAll((list) => merge(list, [e.message]));
+      if (e.message.sender === 'persona') {
+        setAwaiting(null);
+        setRoom((r) => (r ? { ...r } : r));
+      }
+      if (e.message.sender === 'partner') setAwaiting(null);
+    });
+    const t = timers.current;
+    return () => {
+      off();
+      t.forEach((id) => window.clearTimeout(id));
+    };
+  }, [api, roomId, reload]);
+
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
+  }, [all.length, pending, awaiting, partnerView]);
+
+  if (loadError) {
+    return (
+      <main className="screen screen--center">
+        <Notice tone="warn">{loadError}</Notice>
+        <button className="btn btn--primary btn--block" onClick={onBack}>
+          대화방 목록으로
+        </button>
+      </main>
+    );
+  }
+  if (!room) {
+    return (
+      <main className="screen screen--center">
+        <p className="center muted">불러오는 중…</p>
+      </main>
+    );
+  }
+
+  const profile = room.partner;
+  const isPersona = room.mode === 'persona';
+  const isInitiator = room.role === 'initiator';
+  const canPersona = isPersona && room.personaTurns < room.maxPersonaTurns;
+  const inputDisabled = (isPersona && !canPersona) || partnerView || pending;
+  const messages = partnerView ? partnerPreview(room, all) : all;
+  const typing = pending || awaiting !== null;
+
+  const send = async (force = false) => {
     const value = text.trim();
     if (!value || inputDisabled) return;
-    const pii = detectPersonalInfo(value);
-    if (pii.length > 0) {
-      if (isPersona) {
-        setError(`${pii.join(', ')}(으)로 보이는 내용이 있어요. AI 페르소나에게는 개인정보를 보내지 않아도 돼요.`);
-        return;
-      }
-      if (!force) {
-        setSheet('pii');
-        return;
-      }
-    }
     setError(null);
-    setText('');
-
-    if (isPersona) {
-      const turn = room.personaTurns;
-      const reply = replyAsPersona(profile, value, turn);
-      const extras: ChatMessage[] = [];
-      if (reply.roleNotice) {
-        extras.push(makeMessage('system', ROLE_NOTICE, 'persona', { kind: 'role', ownerOnly: true }));
+    setPending(true);
+    try {
+      const res = await api.send(room.id, value, force);
+      setText('');
+      setRoom(res.room);
+      setAll((list) => merge(list, res.messages));
+      if (res.messages.some((m) => m.kind === 'role' && m.ownerOnly)) {
         setRoleToast(true);
         later(() => setRoleToast(false), 4500);
       }
-      if (isCrisisSignal(value)) {
-        extras.push(makeMessage('system', CRISIS_NOTICE, 'persona', { kind: 'role', ownerOnly: true }));
-      }
-      onUpdate(room.id, (r) => ({
-        ...addMessages(r, makeMessage('me', value, 'persona'), ...extras),
-        personaTurns: r.personaTurns + 1,
-      }));
-      setTyping(true);
-      later(() => {
-        setTyping(false);
-        onUpdate(room.id, (r) => {
-          const next = addMessages(r, makeMessage('persona', reply.text, 'persona'));
-          if (next.personaTurns >= MAX_PERSONA_TURNS) {
-            return addMessages(
-              next,
-              makeMessage(
-                'system',
-                `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가거나, 방을 나가 다음 프로필을 볼 수 있어요.`,
-                'persona',
-                { kind: 'notice', ownerOnly: true },
-              ),
-            );
-          }
-          return next;
-        });
-      }, 900 + Math.min(value.length * 15, 900));
-      return;
+      const answered = res.messages.some((m) => m.sender === 'persona');
+      if (isPersona && !answered) setAwaiting('persona');
+      if (!isPersona && profile.isMock) setAwaiting('partner');
+      later(() => setAwaiting(null), 6000);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'personal_info_confirm') setSheet('pii');
+      else if (err instanceof ApiError && err.code === 'persona_turn_limit') void reload();
+      else setError(err instanceof Error ? err.message : '보내지 못했어요.');
+    } finally {
+      setPending(false);
     }
-
-    const extras: ChatMessage[] = isCrisisSignal(value)
-      ? [makeMessage('system', CRISIS_NOTICE, 'real', { kind: 'role', ownerOnly: true })]
-      : [];
-    onUpdate(room.id, (r) => addMessages(r, makeMessage('me', value, 'real'), ...extras));
-    setTyping(true);
-    later(() => {
-      setTyping(false);
-      onUpdate(room.id, (r) =>
-        addMessages(r, makeMessage('partner', simulatePartnerReply(profile, value, realCount), 'real')),
-      );
-    }, 1400);
   };
 
-  const confirmSwitch = () => {
+  const confirmSwitch = async () => {
     setSheet(null);
-    onUpdate(room.id, (r) =>
-      addMessages(
-        startRealChat(r),
-        makeMessage(
-          'system',
-          '데모 버전에서는 실제 상대의 응답을 테스트용 가상 데이터로 보여 드려요.',
-          'real',
-          { kind: 'notice', ownerOnly: true },
-        ),
-      ),
-    );
-    setTyping(true);
-    later(() => {
-      setTyping(false);
-      onUpdate(room.id, (r) => addMessages(r, makeMessage('partner', simulatePartnerReply(profile, '', 0), 'real')));
-    }, 1600);
+    setPending(true);
+    try {
+      const res = await api.switchToReal(room.id);
+      setRoom(res.room);
+      setAll((list) => merge(list, res.messages));
+      if (profile.isMock && !res.messages.some((m) => m.sender === 'partner')) setAwaiting('partner');
+      later(() => setAwaiting(null), 6000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '전환하지 못했어요.');
+    } finally {
+      setPending(false);
+    }
   };
 
   return (
@@ -163,7 +169,7 @@ export function ChatRoomScreen({
         <div className="chat__status chat__status--ai" role="status">
           <AiBadge fixed />
           <span>
-            모의 대화 {room.personaTurns}/{MAX_PERSONA_TURNS} · 🔒 나만 보는 대화
+            모의 대화 {room.personaTurns}/{room.maxPersonaTurns} · 🔒 나만 보는 대화
           </span>
         </div>
       ) : (
@@ -193,7 +199,14 @@ export function ChatRoomScreen({
 
       <div className="chat__list" ref={listRef}>
         {messages.map((m) => (
-          <MessageBubble key={m.id} m={m} partnerName={profile.nickname} myName={myNickname} partnerView={partnerView} />
+          <MessageBubble
+            key={m.id}
+            m={m}
+            partnerName={profile.nickname}
+            myName={myNickname}
+            partnerView={partnerView}
+            ownPersona={!isInitiator}
+          />
         ))}
         {messages.length === 0 && partnerView && <p className="muted small center">표시할 메시지가 없어요</p>}
         {typing && !partnerView && (
@@ -235,7 +248,7 @@ export function ChatRoomScreen({
                 ? '미리보기 중에는 보낼 수 없어요'
                 : isPersona
                   ? canPersona
-                    ? `AI 페르소나에게 말 걸기 (남은 ${remainingPersonaTurns(room)}회)`
+                    ? `AI 페르소나에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
                     : "모의 대화를 모두 사용했어요. '대화하기'를 눌러 보세요"
                   : '메시지 보내기'
             }
@@ -311,7 +324,7 @@ export function ChatRoomScreen({
             className="btn btn--ghost btn--block"
             onClick={() => {
               setSheet(null);
-              send(true);
+              void send(true);
             }}
           >
             그래도 보내기
@@ -322,7 +335,7 @@ export function ChatRoomScreen({
       <Sheet open={sheet === 'leave'} title="방을 나갈까요?" onClose={() => setSheet(null)}>
         <p>방을 나가면 이 대화는 목록에서 사라지고, 다음 프로필을 둘러볼 수 있어요.</p>
         <div className="bottom-actions bottom-actions--stack">
-          <button className="btn btn--danger btn--block" onClick={() => onLeave(room.id)}>
+          <button className="btn btn--danger btn--block" onClick={onLeave}>
             나가고 다음 프로필 보기
           </button>
           <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
@@ -339,11 +352,14 @@ function MessageBubble({
   partnerName,
   myName,
   partnerView,
+  ownPersona,
 }: {
   m: ChatMessage;
   partnerName: string;
   myName: string;
   partnerView: boolean;
+  /** 내가 페르소나의 주인인 방 (상대가 내 페르소나와 대화했던 방) */
+  ownPersona: boolean;
 }) {
   if (m.sender === 'system') {
     return (
@@ -353,17 +369,20 @@ function MessageBubble({
       </div>
     );
   }
-  // 미리보기에서는 상대 입장(상대 = 나, 나 = 상대)으로 좌우를 뒤집는다
-  const mine = partnerView ? m.sender !== 'me' : m.sender === 'me';
+  // 미리보기에서는 상대 입장으로 좌우를 뒤집는다
+  const normallyMine = m.sender === 'me' || (ownPersona && m.sender === 'persona');
+  const mine = partnerView ? !normallyMine : normallyMine;
   const label =
     m.sender === 'persona'
-      ? `🤖 ${partnerName}의 AI 페르소나`
+      ? ownPersona
+        ? '🤖 내 AI 페르소나'
+        : `🤖 ${partnerName}의 AI 페르소나`
       : m.sender === 'partner'
         ? partnerName
         : myName;
   return (
     <div className={`bubble-row ${mine ? 'bubble-row--me' : 'bubble-row--them'}`}>
-      {!mine && <span className="bubble__label">{label}</span>}
+      {(!mine || m.sender === 'persona') && <span className="bubble__label">{label}</span>}
       <div className={`bubble bubble--${m.sender}`}>{m.text}</div>
     </div>
   );

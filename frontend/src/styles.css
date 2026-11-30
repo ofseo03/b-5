@@ -1003,3 +1003,10 @@ p {
     transition: none !important;
   }
 }
+
+.app-error {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 8px 12px 0;
+}

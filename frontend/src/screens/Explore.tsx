@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
-import { getMockProfile } from '../data/mockProfiles';
 import { AnimalAvatar, Notice, Sheet, Tags } from '../components/ui';
-import type { Match, MockProfile } from '../types';
+import type { PublicProfile, Recommendation } from '../api';
 
 const SWIPE_THRESHOLD = 90;
 
@@ -11,20 +10,20 @@ export function Explore({
   onResetPassed,
   hasPassed,
 }: {
-  queue: Match[];
+  queue: Recommendation[];
   onSwipe: (profileId: string, liked: boolean) => void;
   onResetPassed: () => void;
   hasPassed: boolean;
 }) {
   const [dx, setDx] = useState(0);
   const [leaving, setLeaving] = useState<'left' | 'right' | null>(null);
-  const [pendingYes, setPendingYes] = useState<MockProfile | null>(null);
+  const [pendingYes, setPendingYes] = useState<PublicProfile | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const start = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
 
   const top = queue[0];
-  const profile = top ? getMockProfile(top.profileId) : undefined;
+  const profile = top?.profile;
 
   const decide = (liked: boolean) => {
     if (!profile || leaving) return;
@@ -99,7 +98,7 @@ export function Explore({
             <AnimalAvatar animal={profile.animal} size={88} />
             <h2 className="swipe-card__name">{profile.nickname}</h2>
             <p className="swipe-card__intro">{profile.intro}</p>
-            <p className="test-label">테스트용 가상 프로필</p>
+            {profile.isMock && <p className="test-label">테스트용 가상 프로필</p>}
           </div>
 
           <div className="score">

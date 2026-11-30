@@ -7,10 +7,12 @@ import type { AnimalId } from '../types';
 const NICK_MIN = 2;
 const NICK_MAX = 10;
 
-export function Onboarding({ onDone }: { onDone: (nickname: string, animal: AnimalId) => void }) {
+export function Onboarding({ onDone }: { onDone: (nickname: string, animal: AnimalId) => Promise<void> | void }) {
   const [step, setStep] = useState<'intro' | 'form'>('intro');
   const [nickname, setNickname] = useState('');
   const [animal, setAnimal] = useState<AnimalId | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const trimmed = nickname.trim();
   const pii = detectPersonalInfo(trimmed);
@@ -67,7 +69,12 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (canSubmit && animal) onDone(trimmed, animal);
+          if (!canSubmit || !animal || busy) return;
+          setBusy(true);
+          setServerError(null);
+          Promise.resolve(onDone(trimmed, animal))
+            .catch((err: unknown) => setServerError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.'))
+            .finally(() => setBusy(false));
         }}
       >
         <label className="field">
@@ -107,7 +114,8 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
           </div>
         </fieldset>
 
-        <button className="btn btn--primary btn--block" type="submit" disabled={!canSubmit}>
+        {serverError && <p className="field__help field__help--error">{serverError}</p>}
+        <button className="btn btn--primary btn--block" type="submit" disabled={!canSubmit || busy}>
           다음: 페르소나 질문
         </button>
       </form>
