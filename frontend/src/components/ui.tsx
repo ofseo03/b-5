@@ -115,11 +115,7 @@ export function PersonaCardView({
     <article className="persona-card">
       <header className="persona-card__head">
         <AnimalAvatar animal={animal} size={64} />
-        <div>
-          <p className="persona-card__eyebrow">내 페르소나 카드</p>
-          <h3 className="persona-card__name">{nickname}</h3>
-        </div>
-        <AiBadge />
+        <h3 className="persona-card__name">{nickname}</h3>
       </header>
       <section className="persona-card__section">
         <h4>🧡 성격</h4>
@@ -137,9 +133,17 @@ export function PersonaCardView({
         <h4>🎈 취미</h4>
         <Tags items={persona.hobbies} variant="plain" />
       </section>
-      <p className="persona-card__foot">
-        답변을 바탕으로 정리한 참고용 요약이에요. 실제 나와 다를 수 있어요.
-      </p>
     </article>
+  );
+}
+
+/** 둘러보기 미리보기: 상하 스와이프로 둘러보기로 돌아갈 때 점점 드러나는 내용 */
+export function ExplorePeek({ nickname, animal, intro }: { nickname: string; animal: AnimalId; intro: string }) {
+  return (
+    <div className="nav-preview__me">
+      <AnimalAvatar animal={animal} size={56} />
+      <strong className="nav-preview__name">{nickname}</strong>
+      <span className="nav-preview__status">{intro}</span>
+    </div>
   );
 }

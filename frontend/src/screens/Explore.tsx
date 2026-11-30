@@ -1,25 +1,43 @@
 import { useRef, useState } from 'react';
-import { AnimalAvatar, Notice, Sheet, Tags } from '../components/ui';
-import type { PublicProfile, Recommendation } from '../api';
+import { AnimalAvatar, Notice, Sheet } from '../components/ui';
+import type { PublicProfile, Recommendation, RoomView } from '../api';
+import type { AnimalId } from '../types';
 
 const SWIPE_THRESHOLD = 90;
+/** 상하 드래그에서 미리보기가 완전히 드러나는 거리 */
+const REVEAL_MAX = 200;
+/** 세로 판정이 되려면 가로보다 이 배수 이상 우세해야 한다 (좌우 스와이프를 좁게 만들지 않기 위해) */
+const AXIS_BIAS = 1.5;
+/** 세로 의도로 인정하는 최소 이동거리 */
+const VERT_DEAD = 24;
 
 export function Explore({
   queue,
+  rooms,
+  me,
   onSwipe,
   onResetPassed,
   hasPassed,
+  onSwipeUp,
+  onSwipeDown,
 }: {
   queue: Recommendation[];
+  rooms: RoomView[];
+  /** 내 프로필 (상하 스와이프 미리보기용) */
+  me: { nickname: string; animal: AnimalId; status: string } | null;
   onSwipe: (profileId: string, liked: boolean) => void;
   onResetPassed: () => void;
   hasPassed: boolean;
+  /** 위로 스와이프 → 내 카드 */
+  onSwipeUp: () => void;
+  /** 아래로 스와이프 → 대화방 */
+  onSwipeDown: () => void;
 }) {
   const [dx, setDx] = useState(0);
+  const [dy, setDy] = useState(0);
   const [leaving, setLeaving] = useState<'left' | 'right' | null>(null);
   const [pendingYes, setPendingYes] = useState<PublicProfile | null>(null);
-  const [infoOpen, setInfoOpen] = useState(false);
-  const start = useRef<number | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
   const [dragging, setDragging] = useState(false);
 
   const top = queue[0];
@@ -53,43 +71,111 @@ export function Explore({
     );
   }
 
-  const offset = leaving === 'left' ? -500 : leaving === 'right' ? 500 : dx;
-  const hint = offset > 30 ? 'yes' : offset < -30 ? 'no' : null;
+  const leavingOffset = leaving === 'left' ? -500 : leaving === 'right' ? 500 : null;
+  /** 세로 성분 비중(0=가로, 1=세로). 가로보다 AXIS_BIAS배 이상 커야 세로로 인정되고,
+   *  경계에서 휙 끊기지 않게 축을 섞어서 보간한다 */
+  const adx = Math.abs(dx);
+  const ady = Math.abs(dy);
+  const total = adx + ady;
+  const vw =
+    ady > VERT_DEAD ? Math.max(0, Math.min(1, (ady - AXIS_BIAS * adx) / (total || 1))) : 0;
+  const offsetX = leavingOffset ?? (1 - vw) * dx;
+  const offsetY = leavingOffset === null ? vw * Math.max(-REVEAL_MAX, Math.min(REVEAL_MAX, dy)) : 0;
+  /** 드래그 정도만큼 목적지 화면이 클리핑되어 드러난다 */
+  const revealPx = Math.abs(offsetY);
+  const showBottomPeek = offsetY < -8; // 위로 밀기 → 아래쪽에 내 카드
+  const showTopPeek = offsetY > 8; // 아래로 밀기 → 위쪽에 대화방
+  const hint = revealPx <= 24 ? (offsetX > 30 ? 'yes' : offsetX < -30 ? 'no' : null) : null;
+  const sortedRooms = [...rooms].sort(
+    (a, b) => (b.lastMessage?.createdAt ?? b.createdAt) - (a.lastMessage?.createdAt ?? a.createdAt),
+  );
 
   return (
-    <section className="tab-body">
-      <div className="explore-head">
-        <h1 className="screen__title">오늘의 프로필</h1>
-        <button className="link-btn" onClick={() => setInfoOpen(true)}>
-          일치도란?
-        </button>
-      </div>
-
+    <section className="tab-body tab-body--deck">
       <div className="deck">
         {queue[1] && <div className="swipe-card swipe-card--behind" aria-hidden />}
+
+        {/* 위로 스와이프: 아래쪽 빈 공간에 내 카드가 아래부터 점점 드러난다 */}
+        {showBottomPeek && (
+          <div
+            className="nav-preview nav-preview--bottom"
+            style={{ clipPath: `inset(calc(100% - ${revealPx}px) 0 0 0)` }}
+            aria-hidden
+          >
+            <span className="nav-preview__title">내 카드</span>
+            {me && (
+              <div className="nav-preview__me">
+                <AnimalAvatar animal={me.animal} size={56} />
+                <strong className="nav-preview__name">{me.nickname}</strong>
+                {me.status && <span className="nav-preview__status">{me.status}</span>}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 아래로 스와이프: 위쪽 빈 공간에 대화방 목록이 위부터 줄지어 점점 드러난다 */}
+        {showTopPeek && (
+          <div
+            className="nav-preview nav-preview--top"
+            style={{ clipPath: `inset(0 0 calc(100% - ${revealPx}px) 0)` }}
+            aria-hidden
+          >
+            <span className="nav-preview__title">대화방</span>
+            {sortedRooms.length > 0 ? (
+              <ul className="nav-preview__rooms">
+                {sortedRooms.slice(0, 5).map((r) => (
+                  <li key={r.id}>
+                    <AnimalAvatar animal={r.partner.animal} size={32} />
+                    <strong>{r.partner.nickname}</strong>
+                    <span>{r.lastMessage?.text ?? '대화를 시작해 보세요'}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <span className="nav-preview__status">아직 대화방이 없어요</span>
+            )}
+          </div>
+        )}
+
         <article
           className={`swipe-card${dragging ? ' is-dragging' : ''}`}
-          style={{ transform: `translateX(${offset}px) rotate(${offset / 18}deg)` }}
+          style={{ transform: `translate(${offsetX}px, ${offsetY}px) rotate(${offsetX / 18}deg)` }}
           onPointerDown={(e) => {
-            start.current = e.clientX;
+            start.current = { x: e.clientX, y: e.clientY };
+            setDx(0);
+            setDy(0);
             setDragging(true);
-            (e.target as Element).setPointerCapture?.(e.pointerId);
+            e.currentTarget.setPointerCapture?.(e.pointerId);
           }}
           onPointerMove={(e) => {
-            if (start.current !== null) setDx(e.clientX - start.current);
+            if (start.current === null) return;
+            setDx(e.clientX - start.current.x);
+            setDy(e.clientY - start.current.y);
           }}
           onPointerUp={() => {
-            const moved = dx;
+            const movedX = dx;
+            const movedY = dy;
             start.current = null;
             setDragging(false);
-            if (moved > SWIPE_THRESHOLD) decide(true);
-            else if (moved < -SWIPE_THRESHOLD) decide(false);
+            // 상하 스와이프(내 카드/대화방): 가로보다 우세할 때만
+            if (Math.abs(movedY) > SWIPE_THRESHOLD && Math.abs(movedY) > Math.abs(movedX) * AXIS_BIAS) {
+              setDx(0);
+              setDy(0);
+              if (movedY < 0) onSwipeUp();
+              else onSwipeDown();
+              return;
+            }
+            // 좌우 스와이프(Yes/No): 단순 우세
+            setDy(0);
+            if (movedX > SWIPE_THRESHOLD && Math.abs(movedX) > Math.abs(movedY)) decide(true);
+            else if (movedX < -SWIPE_THRESHOLD && Math.abs(movedX) > Math.abs(movedY)) decide(false);
             else setDx(0);
           }}
           onPointerCancel={() => {
             start.current = null;
             setDragging(false);
             setDx(0);
+            setDy(0);
           }}
           aria-label={`${profile.nickname} 프로필`}
         >
@@ -100,46 +186,8 @@ export function Explore({
             <p className="swipe-card__intro">{profile.intro}</p>
             {profile.isMock && <p className="test-label">테스트용 가상 프로필</p>}
           </div>
-
-          <div className="score">
-            <div className="score__row">
-              <span>관심사·가치관 키워드 일치도</span>
-              <b>{top.score}%</b>
-            </div>
-            <div className="score__bar">
-              <div style={{ width: `${top.score}%` }} />
-            </div>
-            <p className="score__note">참고용 · 키워드가 겹치는 정도일 뿐, 관계를 예측하지 않아요</p>
-          </div>
-
-          <div className="swipe-card__tags">
-            <p className="tag-label">공통점</p>
-            {top.common.length ? <Tags items={top.common} variant="common" /> : <p className="muted small">아직 겹치는 키워드가 없어요</p>}
-            <p className="tag-label">차이점</p>
-            {top.different.length ? <Tags items={top.different.slice(0, 4)} variant="diff" /> : <p className="muted small">비슷한 키워드가 많아요</p>}
-          </div>
         </article>
       </div>
-
-      <div className="swipe-actions">
-        <button className="round-btn round-btn--no" onClick={() => decide(false)} aria-label="No, 다음 프로필">
-          ✕
-        </button>
-        <span className="muted small">← No · Yes →</span>
-        <button className="round-btn round-btn--yes" onClick={() => decide(true)} aria-label="Yes, 관심 있어요">
-          ♥
-        </button>
-      </div>
-
-      <Sheet open={infoOpen} title="키워드 일치도는 참고용이에요" onClose={() => setInfoOpen(false)}>
-        <p>
-          가입 질문에서 고른 관심사·가치관 키워드가 얼마나 겹치는지 보여 주는 숫자예요. 성격이나 관계의 결과를
-          예측하지 않으니, 가볍게 참고만 해 주세요.
-        </p>
-        <button className="btn btn--primary btn--block" onClick={() => setInfoOpen(false)}>
-          확인
-        </button>
-      </Sheet>
 
       <Sheet
         open={pendingYes !== null}

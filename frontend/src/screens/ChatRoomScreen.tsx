@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type RoomView } from '../api';
-import { AiBadge, AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
+import { AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
 import type { ChatMessage } from '../types';
 
 const MSG_MAX = 300;
@@ -9,12 +9,6 @@ function merge(list: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
   const seen = new Set(list.map((m) => m.id));
   const added = incoming.filter((m) => !seen.has(m.id));
   return added.length ? [...list, ...added] : list;
-}
-
-/** 상대에게 보이는 화면 미리보기 (서버의 공개 규칙과 같음) */
-function partnerPreview(room: RoomView, messages: ChatMessage[]): ChatMessage[] {
-  if (room.mode !== 'real') return [];
-  return messages.filter((m) => !m.ownerOnly);
 }
 
 export function ChatRoomScreen({
@@ -37,9 +31,8 @@ export function ChatRoomScreen({
   const [pending, setPending] = useState(false);
   const [awaiting, setAwaiting] = useState<null | 'persona' | 'partner'>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | 'switch' | 'safety' | 'leave' | 'menu' | 'pii'>(null);
+  const [sheet, setSheet] = useState<null | 'switch' | 'leave' | 'menu' | 'pii'>(null);
   const [roleToast, setRoleToast] = useState(false);
-  const [partnerView, setPartnerView] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const timers = useRef<number[]>([]);
 
@@ -78,7 +71,7 @@ export function ChatRoomScreen({
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
-  }, [all.length, pending, awaiting, partnerView]);
+  }, [all.length, pending, awaiting]);
 
   if (loadError) {
     return (
@@ -102,8 +95,8 @@ export function ChatRoomScreen({
   const isPersona = room.mode === 'persona';
   const isInitiator = room.role === 'initiator';
   const canPersona = isPersona && room.personaTurns < room.maxPersonaTurns;
-  const inputDisabled = (isPersona && !canPersona) || partnerView || pending;
-  const messages = partnerView ? partnerPreview(room, all) : all;
+  const inputDisabled = (isPersona && !canPersona) || pending;
+  const messages = all;
   const typing = pending || awaiting !== null;
 
   const send = async (force = false) => {
@@ -165,32 +158,11 @@ export function ChatRoomScreen({
         </button>
       </header>
 
-      {isPersona ? (
-        <div className="chat__status chat__status--ai" role="status">
-          <AiBadge fixed />
-          <span>
-            모의 대화 {room.personaTurns}/{room.maxPersonaTurns} · 🔒 나만 보는 대화
-          </span>
-        </div>
-      ) : (
+      {!isPersona && (
         <div className="chat__status chat__status--real" role="status">
           <span className="real-badge">👤 실제 상대와 대화 중</span>
-          <button className="link-btn" onClick={() => setSheet('safety')}>
-            🛡️ 안전 수칙
-          </button>
         </div>
       )}
-
-      {partnerView && (
-        <div className="partner-view-banner">
-          👀 상대에게 보이는 화면 미리보기
-          {isPersona && ' — 실제 대화 전이라 아무것도 보이지 않아요.'}
-          <button className="link-btn" onClick={() => setPartnerView(false)}>
-            닫기
-          </button>
-        </div>
-      )}
-
       {roleToast && (
         <div className="toast" role="alert">
           ℹ️ AI 페르소나는 상담사가 아니라 소개용이에요.
@@ -204,12 +176,10 @@ export function ChatRoomScreen({
             m={m}
             partnerName={profile.nickname}
             myName={myNickname}
-            partnerView={partnerView}
             ownPersona={!isInitiator}
           />
         ))}
-        {messages.length === 0 && partnerView && <p className="muted small center">표시할 메시지가 없어요</p>}
-        {typing && !partnerView && (
+        {typing && (
           <div className={`bubble-row bubble-row--them`}>
             <div className={`bubble bubble--${isPersona ? 'persona' : 'partner'} typing`}>
               <span />
@@ -223,7 +193,7 @@ export function ChatRoomScreen({
       <footer className="chat__footer">
         {isPersona && (
           <button className="btn btn--talk btn--block" onClick={() => setSheet('switch')}>
-            💬 대화하기 <span className="small">— 실제 상대와 이 방에서 이어가기</span>
+            💬 대화하기
           </button>
         )}
         {error && <p className="field__help field__help--error">{error}</p>}
@@ -244,13 +214,11 @@ export function ChatRoomScreen({
               if (error) setError(null);
             }}
             placeholder={
-              partnerView
-                ? '미리보기 중에는 보낼 수 없어요'
-                : isPersona
-                  ? canPersona
-                    ? `AI 페르소나에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
-                    : "모의 대화를 모두 사용했어요. '대화하기'를 눌러 보세요"
-                  : '메시지 보내기'
+              isPersona
+                ? canPersona
+                  ? `AI 페르소나에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
+                  : "모의 대화를 모두 사용했어요. '대화하기'를 눌러 보세요"
+                : '메시지 보내기'
             }
             aria-label="메시지 입력"
           />
@@ -262,18 +230,6 @@ export function ChatRoomScreen({
 
       <Sheet open={sheet === 'menu'} title="대화방 메뉴" onClose={() => setSheet(null)}>
         <div className="menu-list">
-          <button
-            className="menu-item"
-            onClick={() => {
-              setPartnerView(true);
-              setSheet(null);
-            }}
-          >
-            👀 상대에게 보이는 화면 미리보기
-          </button>
-          <button className="menu-item" onClick={() => setSheet('safety')}>
-            🛡️ 만남 전 안전 수칙
-          </button>
           <button className="menu-item menu-item--danger" onClick={() => setSheet('leave')}>
             🚪 방 나가기
           </button>
@@ -302,13 +258,6 @@ export function ChatRoomScreen({
             아직은 페르소나와 더 이야기할래요
           </button>
         </div>
-      </Sheet>
-
-      <Sheet open={sheet === 'safety'} title="만남 전 안전 수칙" onClose={() => setSheet(null)}>
-        <SafetyTipList />
-        <button className="btn btn--primary btn--block" onClick={() => setSheet(null)}>
-          확인
-        </button>
       </Sheet>
 
       <Sheet open={sheet === 'pii'} title="개인정보가 포함된 것 같아요" onClose={() => setSheet(null)}>
@@ -351,13 +300,11 @@ function MessageBubble({
   m,
   partnerName,
   myName,
-  partnerView,
   ownPersona,
 }: {
   m: ChatMessage;
   partnerName: string;
   myName: string;
-  partnerView: boolean;
   /** 내가 페르소나의 주인인 방 (상대가 내 페르소나와 대화했던 방) */
   ownPersona: boolean;
 }) {
@@ -369,9 +316,7 @@ function MessageBubble({
       </div>
     );
   }
-  // 미리보기에서는 상대 입장으로 좌우를 뒤집는다
-  const normallyMine = m.sender === 'me' || (ownPersona && m.sender === 'persona');
-  const mine = partnerView ? !normallyMine : normallyMine;
+  const mine = m.sender === 'me' || (ownPersona && m.sender === 'persona');
   const label =
     m.sender === 'persona'
       ? ownPersona

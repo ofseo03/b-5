@@ -4,18 +4,18 @@ import { LocalApi } from '../../api/local';
 import type { Answer } from '../../types';
 
 const ANSWERS: Answer[] = [
-  { questionId: 'weekend', choiceIds: ['cafe', 'book', 'exhibit'], text: '' },
-  { questionId: 'social', choiceIds: ['slow'], text: '' },
-  { questionId: 'tone', choiceIds: ['warm'], text: '' },
-  { questionId: 'values', choiceIds: ['care', 'talk', 'taste'], text: '' },
-  { questionId: 'conflict', choiceIds: ['think'], text: '' },
+  { questionId: 'weekend', choiceIds: [], text: '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요' },
+  { questionId: 'social', choiceIds: [], text: '천천히 친해지는 편이에요' },
+  { questionId: 'tone', choiceIds: [], text: '다정하고 부드러운 말투가 편해요' },
+  { questionId: 'values', choiceIds: [], text: '배려와 대화, 취향 공유를 소중하게 생각해요' },
+  { questionId: 'conflict', choiceIds: [], text: '생각을 정리한 뒤 이야기하는 편이에요' },
   { questionId: 'ideal', choiceIds: [], text: '전시 보고 카페에서 천천히 이야기 나누기' },
 ];
 
 async function ready() {
   const api = new LocalApi({ persona: 0, partner: 0 });
   await api.deleteAll();
-  await api.signUp('산책하는 수달', 'otter');
+  await api.signUp('산책하는 수달', 'otter', '123456');
   await api.savePersona(ANSWERS);
   return api;
 }
@@ -24,7 +24,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   it('가입 질문을 마치기 전에는 세션이 저장되지 않는다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter');
+    await api.signUp('산책하는 수달', 'otter', '123456');
     expect(await api.restore()).toBeNull();
     await api.savePersona(ANSWERS);
     expect((await api.restore())?.persona?.toneStyle).toBe('warm');

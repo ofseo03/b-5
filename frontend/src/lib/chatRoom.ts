@@ -11,16 +11,7 @@ export function createRoom(partnerId: string, now = Date.now()): ChatRoom {
     mode: 'persona',
     personaTurns: 0,
     createdAt: now,
-    messages: [
-      {
-        id: uid('msg'),
-        sender: 'system',
-        kind: 'notice',
-        phase: 'persona',
-        createdAt: now,
-        text: '지금은 상대의 AI 페르소나와 대화 중이에요. AI 페르소나는 실제 상대와 다를 수 있어요. 이 대화는 실제 대화를 시작하기 전까지 나만 볼 수 있어요.',
-      },
-    ],
+    messages: [],
   };
 }
 

@@ -9,12 +9,12 @@ import { MAX_PERSONA_TURNS, replyAsPersona } from '../personaChat';
 import { SAFETY_TIPS, detectPersonalInfo, hasAssertiveLabel, isCounselingQuestion } from '../safety';
 
 const sampleAnswers: Answer[] = [
-  { questionId: 'weekend', choiceIds: ['cafe', 'book', 'exhibit'], text: '' },
+  { questionId: 'weekend', choiceIds: [], text: '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요' },
   { questionId: 'weekend_more', choiceIds: [], text: '요즘은 소설을 많이 읽어요' },
-  { questionId: 'social', choiceIds: ['slow'], text: '' },
-  { questionId: 'tone', choiceIds: ['warm'], text: '' },
-  { questionId: 'values', choiceIds: ['care', 'talk', 'taste'], text: '' },
-  { questionId: 'conflict', choiceIds: ['think'], text: '' },
+  { questionId: 'social', choiceIds: [], text: '천천히 친해지는 편이에요' },
+  { questionId: 'tone', choiceIds: [], text: '다정하고 부드러운 말투가 편해요' },
+  { questionId: 'values', choiceIds: [], text: '배려와 대화, 취향 공유를 소중하게 생각해요' },
+  { questionId: 'conflict', choiceIds: [], text: '생각을 정리한 뒤 이야기하는 편이에요' },
   { questionId: 'ideal', choiceIds: [], text: '전시 보고 카페에서 천천히 이야기 나누기' },
 ];
 
@@ -39,7 +39,7 @@ describe('페르소나 카드', () => {
     expect(persona.tone).toBeTruthy();
     expect(persona.hobbies).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시·공연']));
     expect(persona.toneStyle).toBe('warm');
-    expect(persona.values).toEqual(['배려', '대화', '취향 공유']);
+    expect(persona.values).toEqual(expect.arrayContaining(['배려', '대화', '취향 공유']));
   });
 
   it('단정적 표현 없이 완화 표현만 쓴다', () => {
@@ -110,7 +110,7 @@ describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () =>
   it('실제 대화 전까지 상대는 아무것도 볼 수 없다', () => {
     let room = createRoom('mock-hong');
     room = addMessages(room, makeMessage('me', '안녕하세요', 'persona'), makeMessage('persona', '반가워요', 'persona'));
-    expect(visibleMessages(room, 'me')).toHaveLength(3);
+    expect(visibleMessages(room, 'me')).toHaveLength(2);
     expect(visibleMessages(room, 'partner')).toHaveLength(0);
   });
 

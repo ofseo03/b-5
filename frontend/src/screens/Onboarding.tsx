@@ -1,80 +1,145 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { ANIMALS } from '../data/animals';
-import { AnimalAvatar, Notice } from '../components/ui';
-import { detectPersonalInfo } from '../lib/safety';
+import { AnimalAvatar } from '../components/ui';
 import type { AnimalId } from '../types';
 
 const NICK_MIN = 2;
 const NICK_MAX = 10;
+const PASSWORD_MIN = 6;
+const PASSWORD_MAX = 64;
 
-export function Onboarding({ onDone }: { onDone: (nickname: string, animal: AnimalId) => Promise<void> | void }) {
-  const [step, setStep] = useState<'intro' | 'form'>('intro');
+function onlyDigits(value: string): string {
+  return value.replace(/\D+/g, '').slice(0, PASSWORD_MAX);
+}
+
+export function Onboarding({
+  onSignUp,
+  onLogin,
+}: {
+  onSignUp: (nickname: string, animal: AnimalId, password: string) => Promise<void> | void;
+  onLogin: (nickname: string, password: string) => Promise<void> | void;
+}) {
+  const [step, setStep] = useState<'intro' | 'signup' | 'login'>('intro');
   const [nickname, setNickname] = useState('');
   const [animal, setAnimal] = useState<AnimalId | null>(null);
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
   const trimmed = nickname.trim();
-  const pii = detectPersonalInfo(trimmed);
   const lengthOk = trimmed.length >= NICK_MIN && trimmed.length <= NICK_MAX;
-  const canSubmit = lengthOk && pii.length === 0 && animal !== null;
+  const passwordOk = password.length >= PASSWORD_MIN;
+  const canSignUp = lengthOk && animal !== null && passwordOk;
+  const canLogin = lengthOk && passwordOk;
+
+  const run = (fn: () => Promise<void> | void) => {
+    if (busy) return;
+    setBusy(true);
+    setServerError(null);
+    Promise.resolve(fn())
+      .catch((err: unknown) => setServerError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.'))
+      .finally(() => setBusy(false));
+  };
 
   if (step === 'intro') {
     return (
       <main className="screen screen--center">
-        <div className="hero">
-          <div className="hero__animals" aria-hidden>
-            🐱🐶🐰🦊🐻
-          </div>
-          <h1 className="hero__title">B-Five</h1>
-          <p className="hero__sub">
-            AI 페르소나와 먼저 가볍게 이야기해 보고,
-            <br />
-            마음이 맞으면 같은 방에서 실제 대화를 이어가요.
-          </p>
+        <div className="hero__orbit" aria-hidden>
+          <span className="hero__orbit-pos" style={{ '--step': '0' } as CSSProperties}>
+            <span className="hero__orbit-item">🐱</span>
+          </span>
+          <span className="hero__orbit-pos" style={{ '--step': '1' } as CSSProperties}>
+            <span className="hero__orbit-item">🐶</span>
+          </span>
+          <span className="hero__orbit-pos" style={{ '--step': '2' } as CSSProperties}>
+            <span className="hero__orbit-item">🐰</span>
+          </span>
+          <span className="hero__orbit-pos" style={{ '--step': '3' } as CSSProperties}>
+            <span className="hero__orbit-item">🦊</span>
+          </span>
+          <span className="hero__orbit-pos" style={{ '--step': '4' } as CSSProperties}>
+            <span className="hero__orbit-item">🐻</span>
+          </span>
+          <span className="hero__orbit-ring" />
         </div>
-        <ol className="steps">
-          <li>
-            <b>1</b> 닉네임과 동물 캐릭터로 익명 시작
-          </li>
-          <li>
-            <b>2</b> 질문에 답하고 내 페르소나 카드 만들기 (5~10분)
-          </li>
-          <li>
-            <b>3</b> 프로필을 넘기며 상대 AI 페르소나와 모의 대화
-          </li>
-          <li>
-            <b>4</b> '대화하기'로 같은 방에서 실제 대화 시작
-          </li>
-        </ol>
-        <Notice title="미리 알아 두세요">
-          AI 페르소나는 답변을 바탕으로 만든 소개용 캐릭터라 <b>실제 상대와 다를 수 있어요.</b>
-        </Notice>
-        <button className="btn btn--primary btn--block" onClick={() => setStep('form')}>
-          시작하기
+        <div className="hero">
+          <h1 className="hero__title">B-Five</h1>
+          <p className="hero__sub">페르소나부터 만나는 새로운 시작</p>
+        </div>
+        <div className="hero__actions">
+          <button className="btn btn--primary btn--block" onClick={() => setStep('signup')}>
+            회원가입
+          </button>
+          <button className="btn btn--ghost btn--block" onClick={() => setStep('login')}>
+            로그인
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (step === 'login') {
+    return (
+      <main className="screen">
+        <button className="link-btn" type="button" onClick={() => setStep('intro')}>
+          ← 돌아가기
         </button>
+        <h1 className="screen__title">로그인</h1>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!canLogin || busy) return;
+            run(() => onLogin(trimmed, password));
+          }}
+        >
+          <label className="field">
+            <span className="field__label">닉네임</span>
+            <input
+              className="input"
+              value={nickname}
+              maxLength={NICK_MAX}
+              placeholder="닉네임"
+              onChange={(e) => setNickname(e.target.value)}
+              autoComplete="username"
+            />
+          </label>
+
+          <label className="field">
+            <span className="field__label">비밀번호</span>
+            <input
+              className="input"
+              type="password"
+              inputMode="numeric"
+              value={password}
+              placeholder="숫자만 입력"
+              onChange={(e) => setPassword(onlyDigits(e.target.value))}
+              autoComplete="current-password"
+            />
+            <span className="field__help">숫자 {PASSWORD_MIN}자 이상</span>
+          </label>
+
+          {serverError && <p className="field__help field__help--error">{serverError}</p>}
+          <button className="btn btn--primary btn--block" type="submit" disabled={!canLogin || busy}>
+            로그인
+          </button>
+        </form>
       </main>
     );
   }
 
   return (
     <main className="screen">
-      <h1 className="screen__title">익명 프로필 만들기</h1>
-
-      <Notice tone="warn" title="🔒 개인정보는 입력하지 마세요">
-        실명, 연락처, 주소, 학교·직장, SNS 아이디 등은 적지 말아 주세요. B-Five는 닉네임과 동물
-        캐릭터만으로 이용할 수 있어요.
-      </Notice>
+      <button className="link-btn" type="button" onClick={() => setStep('intro')}>
+        ← 돌아가기
+      </button>
+      <h1 className="screen__title">프로필 만들기</h1>
 
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!canSubmit || !animal || busy) return;
-          setBusy(true);
-          setServerError(null);
-          Promise.resolve(onDone(trimmed, animal))
-            .catch((err: unknown) => setServerError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.'))
-            .finally(() => setBusy(false));
+          if (!canSignUp || !animal || busy) return;
+          run(() => onSignUp(trimmed, animal, password));
         }}
       >
         <label className="field">
@@ -86,12 +151,9 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
             placeholder="예: 산책하는 수달"
             onChange={(e) => setNickname(e.target.value)}
             autoComplete="off"
-            aria-describedby="nick-help"
           />
-          <span id="nick-help" className={`field__help${pii.length ? ' field__help--error' : ''}`}>
-            {pii.length > 0
-              ? `${pii.join(', ')}(으)로 보이는 내용이 있어요. 개인정보 대신 별명을 써 주세요.`
-              : `실명이 아닌 별명으로 ${NICK_MIN}~${NICK_MAX}자 (${trimmed.length}/${NICK_MAX})`}
+          <span className="field__help">
+            별명으로 {NICK_MIN}~{NICK_MAX}자 ({trimmed.length}/{NICK_MAX})
           </span>
         </label>
 
@@ -114,8 +176,22 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
           </div>
         </fieldset>
 
+        <label className="field">
+          <span className="field__label">비밀번호</span>
+          <input
+            className="input"
+            type="password"
+            inputMode="numeric"
+            value={password}
+            placeholder="숫자만 입력"
+            onChange={(e) => setPassword(onlyDigits(e.target.value))}
+            autoComplete="new-password"
+          />
+          <span className="field__help">숫자 {PASSWORD_MIN}자 이상 ({password.length}자)</span>
+        </label>
+
         {serverError && <p className="field__help field__help--error">{serverError}</p>}
-        <button className="btn btn--primary btn--block" type="submit" disabled={!canSubmit || busy}>
+        <button className="btn btn--primary btn--block" type="submit" disabled={!canSignUp || busy}>
           다음: 페르소나 질문
         </button>
       </form>

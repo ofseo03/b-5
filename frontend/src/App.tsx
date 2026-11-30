@@ -6,7 +6,6 @@ import { ChatRoomScreen } from './screens/ChatRoomScreen';
 import { Explore } from './screens/Explore';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
-import { PersonaResult } from './screens/PersonaResult';
 import { Questionnaire } from './screens/Questionnaire';
 import type { AnimalId, Answer } from './types';
 
@@ -15,7 +14,6 @@ type View =
   | { name: 'loading' }
   | { name: 'onboarding' }
   | { name: 'questions' }
-  | { name: 'result' }
   | { name: 'main'; tab: Tab }
   | { name: 'chat'; roomId: string };
 
@@ -27,6 +25,19 @@ export default function App() {
   const [rooms, setRooms] = useState<RoomView[]>([]);
   const [hasPassed, setHasPassed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [myStatus, setMyStatus] = useState('');
+
+  useEffect(() => {
+    void api
+      .getStatus()
+      .then(setMyStatus)
+      .catch(() => undefined);
+  }, [api]);
+
+  const handleSetStatus = async (text: string) => {
+    await api.setStatus(text);
+    setMyStatus(text);
+  };
 
   const fail = (err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -77,16 +88,21 @@ export default function App() {
     [api, view.name],
   );
 
-  const handleOnboarding = async (nickname: string, animal: AnimalId) => {
-    const user = await api.signUp(nickname, animal);
+  const handleSignUp = async (nickname: string, animal: AnimalId, password: string) => {
+    const user = await api.signUp(nickname, animal, password);
     setSession({ user, persona: null });
     setView({ name: 'questions' });
+  };
+
+  const handleLogin = async (nickname: string, password: string) => {
+    const s = await api.login(nickname, password);
+    setSession(s);
+    setView(s.persona ? { name: 'main', tab: 'explore' } : { name: 'questions' });
   };
 
   const handleAnswers = async (answers: Answer[]) => {
     const persona = await api.savePersona(answers);
     setSession((s) => (s ? { ...s, persona } : s));
-    setView({ name: 'result' });
   };
 
   const handleSwipe = async (profileId: string, liked: boolean) => {
@@ -122,26 +138,18 @@ export default function App() {
       );
       break;
     case 'onboarding':
-      content = <Onboarding onDone={handleOnboarding} />;
+      content = <Onboarding onSignUp={handleSignUp} onLogin={handleLogin} />;
       break;
     case 'questions':
-      content = (
+      content = session ? (
         <Questionnaire
+          animal={session.user.animal}
+          nickname={session.user.nickname}
           onDone={handleAnswers}
           onBack={() => setView(session?.persona ? { name: 'main', tab: 'me' } : { name: 'onboarding' })}
+          onContinue={() => setView({ name: 'main', tab: 'explore' })}
         />
-      );
-      break;
-    case 'result':
-      content =
-        session?.persona ? (
-          <PersonaResult
-            user={session.user}
-            persona={session.persona}
-            onContinue={() => setView({ name: 'main', tab: 'explore' })}
-            onRetry={() => setView({ name: 'questions' })}
-          />
-        ) : null;
+      ) : null;
       break;
     case 'chat':
       content = session ? (
@@ -163,7 +171,7 @@ export default function App() {
       break;
     case 'main': {
       if (!session?.persona) {
-        content = <Onboarding onDone={handleOnboarding} />;
+        content = <Onboarding onSignUp={handleSignUp} onLogin={handleLogin} />;
         break;
       }
       const tab = view.tab;
@@ -172,6 +180,8 @@ export default function App() {
           {tab === 'explore' && (
             <Explore
               queue={queue}
+              rooms={rooms}
+              me={session ? { nickname: session.user.nickname, animal: session.user.animal, status: myStatus } : null}
               onSwipe={handleSwipe}
               hasPassed={hasPassed}
               onResetPassed={async () => {
@@ -179,38 +189,30 @@ export default function App() {
                 setHasPassed(false);
                 void refresh();
               }}
+              onSwipeUp={() => setView({ name: 'main', tab: 'me' })}
+              onSwipeDown={() => setView({ name: 'main', tab: 'chats' })}
             />
           )}
-          {tab === 'chats' && <ChatList rooms={rooms} onOpen={(id) => setView({ name: 'chat', roomId: id })} />}
+          {tab === 'chats' && (
+            <ChatList
+              rooms={rooms}
+              exploreProfile={queue[0]?.profile ?? null}
+              onOpen={(id) => setView({ name: 'chat', roomId: id })}
+              onBack={() => setView({ name: 'main', tab: 'explore' })}
+            />
+          )}
           {tab === 'me' && (
             <MyPage
-              user={session.user}
-              persona={session.persona}
-              mode={api.mode}
+              nickname={session.user.nickname}
+              animal={session.user.animal}
+              status={myStatus}
+              exploreProfile={queue[0]?.profile ?? null}
+              onSetStatus={handleSetStatus}
+              onBack={() => setView({ name: 'main', tab: 'explore' })}
               onRetakeQuestions={() => setView({ name: 'questions' })}
               onReset={handleReset}
             />
           )}
-          <nav className="tabbar" aria-label="주요 메뉴">
-            {(
-              [
-                ['explore', '🐾', '둘러보기'],
-                ['chats', '💬', '대화방'],
-                ['me', '🪪', '내 카드'],
-              ] as const
-            ).map(([id, icon, label]) => (
-              <button
-                key={id}
-                className={`tabbar__item${tab === id ? ' is-active' : ''}`}
-                aria-current={tab === id ? 'page' : undefined}
-                onClick={() => setView({ name: 'main', tab: id })}
-              >
-                <span aria-hidden>{icon}</span>
-                {label}
-                {id === 'chats' && rooms.length > 0 && <i className="tabbar__dot">{rooms.length}</i>}
-              </button>
-            ))}
-          </nav>
         </div>
       );
       break;

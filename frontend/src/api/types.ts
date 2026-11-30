@@ -63,7 +63,11 @@ export class ApiError extends Error {
 export interface Api {
   readonly mode: 'local' | 'remote';
   restore(): Promise<Session | null>;
-  signUp(nickname: string, animal: AnimalId): Promise<Me>;
+  signUp(nickname: string, animal: AnimalId, password: string): Promise<Me>;
+  login(nickname: string, password: string): Promise<Session>;
+  /** 내 상태 메시지 (한 줄 소개) */
+  getStatus(): Promise<string>;
+  setStatus(text: string): Promise<void>;
   savePersona(answers: Answer[]): Promise<PersonaCard>;
   recommendations(): Promise<Recommendation[]>;
   swipe(targetId: string, liked: boolean): Promise<RoomView | null>;

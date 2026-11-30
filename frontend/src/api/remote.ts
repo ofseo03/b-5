@@ -66,12 +66,29 @@ export class RemoteApi implements Api {
     }
   }
 
-  async signUp(nickname: string, animal: AnimalId): Promise<Me> {
-    const { user, token } = await this.req<{ user: Me; token: string }>('POST', '/api/users', { nickname, animal });
+  async signUp(nickname: string, animal: AnimalId, password: string): Promise<Me> {
+    const { user, token } = await this.req<{ user: Me; token: string }>('POST', '/api/users', { nickname, animal, password });
     this.token = token;
     writeToken(token);
     this.connect();
     return user;
+  }
+
+  async getStatus(): Promise<string> {
+    // 서버에 상태 메시지 엔드포인트가 아직 없다
+    return '';
+  }
+
+  async setStatus(_text: string): Promise<void> {
+    throw new ApiError(501, 'status_unsupported', '상태 메시지는 아직 서버에서 지원하지 않아요.');
+  }
+
+  async login(nickname: string, password: string): Promise<Session> {
+    const { token } = await this.req<{ token: string }>('POST', '/api/auth/login', { nickname, password });
+    this.token = token;
+    writeToken(token);
+    this.connect();
+    return this.req<Session>('GET', '/api/me');
   }
 
   async savePersona(answers: Answer[]): Promise<PersonaCard> {

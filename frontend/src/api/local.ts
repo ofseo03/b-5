@@ -10,6 +10,8 @@ import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '..
 import type { AnimalId, Answer, ChatMessage, ChatRoom } from '../types';
 import { ApiError, type Api, type ApiEvent, type Me, type Recommendation, type RoomView, type Session } from './types';
 
+const STATUS_MAX = 60;
+
 /**
  * 브라우저 안에서만 동작하는 데모용 데이터 계층.
  * 백엔드와 같은 규칙·오류 코드를 쓰며, 상대는 모두 가상 프로필이다.
@@ -20,6 +22,7 @@ export class LocalApi implements Api {
   private listeners = new Set<(e: ApiEvent) => void>();
   /** 가입 질문을 마치기 전까지는 저장하지 않는다 (원래 흐름과 같음) */
   private draft: Me | null = null;
+  private draftPassword: string | null = null;
 
   constructor(private delays = { persona: 900, partner: 1400 }) {}
 
@@ -78,11 +81,27 @@ export class LocalApi implements Api {
     return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona } : null;
   }
 
-  async signUp(nickname: string, animal: AnimalId): Promise<Me> {
-    const pii = detectPersonalInfo(nickname);
-    if (pii.length) throw new ApiError(422, 'personal_info', '개인정보 대신 별명을 써 주세요.', { kinds: pii });
+  async signUp(nickname: string, animal: AnimalId, password: string): Promise<Me> {
     this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal };
+    this.draftPassword = password;
     return this.draft;
+  }
+
+  async getStatus(): Promise<string> {
+    return this.state.status;
+  }
+
+  async setStatus(text: string): Promise<void> {
+    const status = text.trim().slice(0, STATUS_MAX);
+    this.commit({ ...this.state, status });
+  }
+
+  async login(nickname: string, password: string): Promise<Session> {
+    const u = this.state.user;
+    if (!u || u.nickname !== nickname || this.state.password !== password) {
+      throw new ApiError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
+    }
+    return { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona };
   }
 
   async savePersona(answers: Answer[]) {
@@ -91,8 +110,10 @@ export class LocalApi implements Api {
     const persona = buildPersona(answers);
     const user = { id: base.id, nickname: base.nickname, animal: base.animal, persona, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
-    this.commit(this.draft && this.draft.id !== this.state.user?.id ? { ...EMPTY_STATE, user } : { ...this.state, user });
+    const isNew = this.draft && this.draft.id !== this.state.user?.id;
+    this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user });
     this.draft = null;
+    this.draftPassword = null;
     return persona;
   }
 
