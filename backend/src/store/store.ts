@@ -6,11 +6,30 @@ import type { AnimalId, PersonaCard } from '../domain/types.js';
  * 구현체(MemoryStore, PgStore)는 모두 같은 서비스 규칙을 지킨다:
  * 꼬리 질문 2개, 1:1 방, 페르소나 모의 대화 5회, 같은 방 전환, 공개 규칙.
  */
+/** 온보딩 진행 상태: 지금까지 답변과 섹션별로 채워진 카드 초안 */
+export interface OnboardingDraft {
+  /** 지금까지 모은 답변 (메인 + 꼬리) */
+  answers: Answer[];
+  /** 섹션별로 채워진 카드 초안 */
+  card: { hobbies: string[]; personality: string[]; tone: string; values: string[]; ideal: string };
+  /** 지금 사용자에게 던져 놓은 꼬리 질문 (없으면 null) */
+  pendingFollowUp: { questionId: string; text: string } | null;
+  /** 사용한 꼬리 질문 수 */
+  followUpsUsed: number;
+}
+
 export interface Store {
-  createUser(nickname: string, animal: AnimalId): Promise<User>;
+  /** 비밀번호 해시를 받아 사용자를 만든다. 닉네임은 고유해야 한다 */
+  createUser(nickname: string, animal: AnimalId, passwordHash: string): Promise<User>;
+  /** 닉네임(ID)으로 자격 증명 조회. 없으면 null */
+  getUserByNickname(nickname: string): Promise<{ user: User; passwordHash: string } | null>;
   getUser(id: string): Promise<User | null>;
   /** 사용자와 관련 데이터를 모두 지운다 */
   deleteUser(id: string): Promise<void>;
+
+  getOnboardingDraft(userId: string): Promise<OnboardingDraft | null>;
+  saveOnboardingDraft(userId: string, draft: OnboardingDraft): Promise<void>;
+  deleteOnboardingDraft(userId: string): Promise<void>;
 
   savePersona(userId: string, answers: Answer[], persona: PersonaCard): Promise<void>;
   getPersona(userId: string): Promise<Persona | null>;

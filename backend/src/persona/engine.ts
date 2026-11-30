@@ -29,12 +29,7 @@ export class MockPersonaEngine implements PersonaEngine {
   }
 }
 
-const TONE_GUIDE: Record<string, string> = {
-  warm: '다정하고 부드러운 존댓말',
-  calm: '차분하고 담백한 존댓말',
-  playful: '유쾌하고 가벼운 존댓말 (이모지는 가끔만)',
-  polite: '예의 바르고 정중한 존댓말',
-};
+const TONE_GUIDE = '카드의 말투 설명에 맞는 존댓말';
 
 export function buildSystemPrompt(profile: MockProfile): string {
   const p = profile.persona;
@@ -46,12 +41,12 @@ export function buildSystemPrompt(profile: MockProfile): string {
     `- 성격: ${p.personality.join(' ')}`,
     `- 말투: ${p.tone}`,
     `- 취미: ${p.hobbies.join(', ')}`,
-    `- 관심사 키워드: ${p.interests.join(', ') || '없음'}`,
+    `- 이상적인 만남: ${p.ideal || '없음'}`,
     `- 관계에서 소중히 여기는 것: ${p.values.join(', ') || '없음'}`,
     `- 한 줄 소개: ${profile.intro}`,
     '',
     '## 말하는 방식',
-    `- ${TONE_GUIDE[p.toneStyle] ?? '편안한 존댓말'}로, 한국어 1~3문장으로 짧게 답합니다.`,
+    `- ${TONE_GUIDE}로, 한국어 1~3문장으로 짧게 답합니다.`,
     '- 페르소나 카드에 있는 취미·관심사·가치관 안에서만 이야기합니다. 카드에 없는 경험·사실(직업, 나이, 사는 곳, 학교, 외모 등)을 지어내지 않습니다. 모르는 건 "그건 실제로 대화해 보면서 알아가요"처럼 넘깁니다.',
     '- 자연스럽게 상대에게 질문을 하나 되돌려 대화를 이어갑니다.',
     '- 자신이 AI 페르소나라는 사실을 숨기거나 실제 사람인 척하지 않습니다. 실제 상대와 다를 수 있다고 묻는다면 솔직히 그렇다고 말합니다.',

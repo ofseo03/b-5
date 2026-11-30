@@ -5,11 +5,16 @@ import { ANIMALS } from './domain/animals.js';
 import { RuleError, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
-import { ROLE_NOTICE, SAFETY_TIPS } from './domain/safety.js';
+import type { Question } from './domain/types.js';
 import { messageDto, personaDto, recommendationDto, roomDto, userDto } from './serialize.js';
 import { HttpError, type BFiveService } from './service.js';
 
 type Authed = Request & { user: User };
+/** 질문 직렬화: followUp 함수는 JSON으로 못 보내니 hasFollowUp 여부만 넘긴다 */
+function questionDto({ followUp, ...q }: Question) {
+  return { ...q, hasFollowUp: Boolean(followUp) };
+}
+
 
 const answerSchema = z.object({
   questionId: z.string().max(40),
@@ -55,20 +60,29 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
   app.get('/api/meta', (_req, res) => {
     res.json({
       animals: ANIMALS,
-      questions: QUESTIONS.map(({ followUp, ...q }) => ({ ...q, hasFollowUp: Boolean(followUp) })),
+      questions: QUESTIONS.map(questionDto),
       maxFollowUps: MAX_FOLLOW_UPS,
       maxPersonaTurns: MAX_PERSONA_TURNS,
-      safetyTips: SAFETY_TIPS,
-      roleNotice: ROLE_NOTICE,
     });
   });
 
   app.post(
     '/api/users',
     wrap(async (req, res) => {
-      const body = z.object({ nickname: z.string(), animal: z.string() }).parse(req.body);
-      const user = await service.createUser(body.nickname, body.animal);
+      const body = z
+        .object({ nickname: z.string(), animal: z.string(), password: z.string() })
+        .parse(req.body);
+      const user = await service.createUser(body.nickname, body.animal, body.password);
       res.status(201).json({ user: userDto(user), token: signer.sign(user.id) });
+    }),
+  );
+
+  app.post(
+    '/api/auth/login',
+    wrap(async (req, res) => {
+      const body = z.object({ nickname: z.string(), password: z.string() }).parse(req.body);
+      const user = await service.login(body.nickname, body.password);
+      res.json({ user: userDto(user), token: signer.sign(user.id) });
     }),
   );
 
@@ -91,13 +105,34 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     }),
   );
 
-  app.put(
-    '/api/me/persona',
+  // 온보딩: 정해진 질문을 순서대로 하나씩. 답변마다 섹션 작성·꼬리 질문 판단이 이루어진다.
+  app.get(
+    '/api/me/onboarding',
     authed,
     wrap(async (req, res) => {
-      const { answers } = z.object({ answers: z.array(answerSchema).max(12) }).parse(req.body);
-      const persona = await service.savePersona(req.user, answers);
-      res.json({ persona: personaDto(persona) });
+      const draft = await service.getOnboarding(req.user);
+      if (!draft) return res.json({ draft: null, nextQuestion: questionDto(QUESTIONS[0]) });
+      const nextQuestion = QUESTIONS.find((q) => !draft.answers.some((a) => a.questionId === q.id));
+      res.json({
+        draft: { card: draft.card, answered: draft.answers.map((a) => a.questionId), followUpsUsed: draft.followUpsUsed },
+        ...(draft.pendingFollowUp
+          ? { followUp: draft.pendingFollowUp }
+          : nextQuestion
+            ? { nextQuestion: questionDto(nextQuestion) }
+            : {}),
+      });
+    }),
+  );
+
+  app.post(
+    '/api/me/onboarding/answer',
+    authed,
+    wrap(async (req, res) => {
+      const { answer } = z.object({ answer: answerSchema }).parse(req.body);
+      const result = await service.answerOnboarding(req.user, answer);
+      if (result.step === 'followUp') return res.json({ step: 'followUp', followUp: result.followUp });
+      if (result.step === 'question') return res.json({ step: 'question', nextQuestion: questionDto(result.question) });
+      res.json({ step: 'done', persona: personaDto(result.persona) });
     }),
   );
 
@@ -168,8 +203,8 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     '/api/rooms/:id/messages',
     authed,
     wrap(async (req, res) => {
-      const body = z.object({ text: z.string(), confirmPersonalInfo: z.boolean().optional() }).parse(req.body);
-      const created = await service.sendMessage(req.user, String(req.params.id), body.text, body.confirmPersonalInfo);
+      const body = z.object({ text: z.string() }).parse(req.body);
+      const created = await service.sendMessage(req.user, String(req.params.id), body.text);
       const room = await service.requireRoom(req.user, String(req.params.id));
       res.status(201).json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
@@ -186,7 +221,6 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
       res.json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
         messages: messages.map((m) => messageDto(m, req.user.id)),
-        safetyTips: SAFETY_TIPS,
       });
     }),
   );

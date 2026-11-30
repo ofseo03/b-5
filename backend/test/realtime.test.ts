@@ -5,11 +5,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { createApp } from '../src/app.js';
 import { TokenSigner } from '../src/auth.js';
+
 import { MockPersonaEngine } from '../src/persona/engine.js';
 import { attachRealtime } from '../src/realtime.js';
 import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
-import { onboard } from './helpers.js';
+import { makeCardWriter, onboard } from './helpers.js';
 
 let server: Server;
 let rt: ReturnType<typeof attachRealtime>;
@@ -36,7 +37,7 @@ const tick = () => new Promise((r) => setTimeout(r, 50));
 describe('실시간 전달 (WebSocket)', () => {
   it('페르소나 단계 메시지는 본인에게만, 실제 대화 메시지는 두 사람 모두에게 간다', async () => {
     const signer = new TokenSigner('test');
-    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), { mockReplyDelayMs: 0 });
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 });
     const app = createApp(service, signer);
     server = createServer(app);
     rt = attachRealtime(server, service, signer);
@@ -67,7 +68,7 @@ describe('실시간 전달 (WebSocket)', () => {
 
   it('토큰이 없으면 연결을 끊는다', async () => {
     const signer = new TokenSigner('test');
-    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine());
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter());
     server = createServer(createApp(service, signer));
     rt = attachRealtime(server, service, signer);
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));

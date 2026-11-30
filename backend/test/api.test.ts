@@ -4,12 +4,13 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { TokenSigner } from '../src/auth.js';
 import { hasAssertiveLabel } from '../src/domain/safety.js';
+
 import { MockPersonaEngine } from '../src/persona/engine.js';
 import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 import { PgStore } from '../src/store/pgStore.js';
 import type { Store } from '../src/store/store.js';
-import { ANSWERS, HONG, YOUNGHEE, onboard, signUp } from './helpers.js';
+import { ANSWERS, HONG, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
 
 /**
  * 같은 API 시나리오를 두 저장소에서 돌린다.
@@ -38,7 +39,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     await reset?.();
     await store?.close();
     store = makeStore();
-    app = createApp(new BFiveService(store, new MockPersonaEngine(), { mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+    app = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
   });
 
   afterAll(async () => {
@@ -51,36 +52,99 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(Object.keys(user).sort()).toEqual(['animal', 'id', 'nickname']);
     });
 
-    it('개인정보로 보이는 닉네임·잘못된 입력을 거절한다', async () => {
-      await request(app).post('/api/users').send({ nickname: 'a@b.co', animal: 'cat' }).expect(422);
-      await request(app).post('/api/users').send({ nickname: '수', animal: 'cat' }).expect(422);
-      await request(app).post('/api/users').send({ nickname: '산책하는 수달', animal: 'dragon' }).expect(422);
+    it('잘못된 입력을 거절한다', async () => {
+      await request(app).post('/api/users').send({ nickname: '수', animal: 'cat', password: '123456' }).expect(422);
+      await request(app).post('/api/users').send({ nickname: '산책하는 수달', animal: 'dragon', password: '123456' }).expect(422);
+      // 비밀번호: 짧음 / 숫자 외 문자 포함
+      const short = await request(app).post('/api/users').send({ nickname: '짧은비번', animal: 'cat', password: '123' }).expect(422);
+      expect(short.body.error.code).toBe('invalid_password');
+      const letters = await request(app).post('/api/users').send({ nickname: '문자비번', animal: 'cat', password: 'abc123' }).expect(422);
+      expect(letters.body.error.code).toBe('invalid_password');
     });
 
     it('토큰 없이는 내 정보에 접근할 수 없다', async () => {
       await request(app).get('/api/me').expect(401);
       await request(app).get('/api/me').set({ Authorization: 'Bearer forged.token' }).expect(401);
     });
+
+    it('닉네임 중복 가입을 거절한다', async () => {
+      await signUp(app, '고유닉네임');
+      const res = await request(app).post('/api/users').send({ nickname: '고유닉네임', animal: 'cat', password: '123456' }).expect(409);
+      expect(res.body.error.code).toBe('nickname_taken');
+    });
   });
 
-  describe('가입 질문 · 페르소나', () => {
-    it('고정 형식 카드를 완화 표현으로 만든다', async () => {
-      const { auth } = await signUp(app);
-      const res = await request(app).put('/api/me/persona').set(auth).send({ answers: ANSWERS }).expect(200);
-      const p = res.body.persona;
-      expect(p.hobbies).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시·공연']));
-      expect(p.toneStyle).toBe('warm');
-      expect(hasAssertiveLabel([...p.personality, p.tone].join(' '))).toBe(false);
+  describe('로그인', () => {
+    it('닉네임 + 비밀번호로 로그인하면 같은 사용자의 토큰을 받는다', async () => {
+      const { user, password } = await signUp(app, '로그인수달', 'otter', '135790');
+      const res = await login(app, '로그인수달', password).expect(200);
+      expect(res.body.user.id).toBe(user.id);
+      expect(res.body.token).toBeTruthy();
+
+      // 로그인 토큰으로 내 정보 접근
+      const me = await request(app).get('/api/me').set({ Authorization: `Bearer ${res.body.token}` }).expect(200);
+      expect(me.body.user.id).toBe(user.id);
     });
 
-    it('꼬리 질문 3개 이상, 개인정보 답변, 빠진 질문은 거절한다', async () => {
+    it('비밀번호가 틀리면 401', async () => {
+      await signUp(app, '비밀번호수달', 'otter', '111111');
+      const res = await login(app, '비밀번호수달', '222222').expect(401);
+      expect(res.body.error.code).toBe('invalid_credentials');
+    });
+  });
+
+  describe('가입 질문 · 페르소나 (순차 온보딩)', () => {
+    it('정해진 질문을 순서대로 하나씩 받아 다섯 섹션 카드를 완성한다', async () => {
       const { auth } = await signUp(app);
-      const tooMany = [...ANSWERS, { questionId: 'ideal_more', choiceIds: [], text: '편한 분위기' }, { questionId: 'values_more', choiceIds: [], text: 'x' }];
-      await request(app).put('/api/me/persona').set(auth).send({ answers: tooMany }).expect(422);
-      const pii = ANSWERS.map((a) => (a.questionId === 'ideal' ? { ...a, text: '010-1234-5678로 연락 주세요' } : a));
-      const res = await request(app).put('/api/me/persona').set(auth).send({ answers: pii }).expect(422);
-      expect(res.body.error.code).toBe('personal_info');
-      await request(app).put('/api/me/persona').set(auth).send({ answers: ANSWERS.slice(0, 3) }).expect(422);
+      for (const [i, answer] of ANSWERS.entries()) {
+        const res = await answerOnboarding(app, auth, answer).expect(200);
+        if (i < ANSWERS.length - 1) {
+          expect(res.body.step).toBe('question');
+          expect(res.body.nextQuestion.id).toBe(ANSWERS[i + 1].questionId);
+        } else {
+          expect(res.body.step).toBe('done');
+          const p = res.body.persona;
+          expect(p.hobbies).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시·공연']));
+          expect(p.tone).toBe('다정하고 부드러운 말투');
+          expect(p.values).toEqual(['배려', '대화가 잘 통하는 것', '취향 공유']);
+          expect(p.ideal).toContain('전시');
+          expect(p.personality.length).toBeGreaterThan(0);
+          expect(hasAssertiveLabel([...p.personality, p.tone].join(' '))).toBe(false);
+        }
+      }
+    });
+
+    it('질문 순서를 어기거나 이미 답한 질문은 거절한다', async () => {
+      const { auth } = await signUp(app);
+      // 순서 위반: 첫 질문(weekend)을 건너뛰고 social로 답함
+      const wrongOrder = await answerOnboarding(app, auth, ANSWERS[1]).expect(422);
+      expect(wrongOrder.body.error.code).toBe('invalid_answer');
+      // 정상 진행 후 중복 답변
+      await answerOnboarding(app, auth, ANSWERS[0]).expect(200);
+      const dup = await answerOnboarding(app, auth, ANSWERS[0]).expect(422);
+      expect(dup.body.error.code).toBe('invalid_answer');
+    });
+
+    it('답변이 불명확하면 꼬리 질문이 끼어들고, 답하면 다음 질문으로 진행한다', async () => {
+      const followUpApp = createApp(
+        new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriterWithFollowUp()),
+        new TokenSigner('t'),
+      );
+      const { auth } = await signUp(followUpApp);
+      const first = await answerOnboarding(followUpApp, auth, ANSWERS[0]).expect(200);
+      expect(first.body.step).toBe('followUp');
+      expect(first.body.followUp).toMatchObject({ questionId: 'weekend_more' });
+
+      // 꼬리 질문에 답하면 다음 정해진 질문(social)이 온다
+      const second = await answerOnboarding(followUpApp, auth, { questionId: 'weekend_more', choiceIds: [], text: '요즘은 소설을 많이 읽어요' }).expect(200);
+      expect(second.body.step).toBe('question');
+      expect(second.body.nextQuestion.id).toBe('social');
+
+      // 나머지 질문 진행 → 완성
+      for (const answer of ANSWERS.slice(1)) {
+        const res = await answerOnboarding(followUpApp, auth, answer).expect(200);
+        if (answer.questionId === 'ideal') expect(res.body.step).toBe('done');
+      }
     });
   });
 
@@ -132,21 +196,6 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(res.body.error.code).toBe('persona_turn_limit');
     });
 
-    it('평가·상담성 질문에는 본인에게만 보이는 역할 안내를 붙인다', async () => {
-      const { me, roomId } = await openRoom();
-      const res = await send(me.auth, roomId, '이 사람과 잘될 확률은 어느 정도야?').expect(201);
-      const role = res.body.messages.find((m: { kind?: string }) => m.kind === 'role');
-      expect(role).toMatchObject({ sender: 'system', ownerOnly: true });
-      expect(role.text).toMatch('상담사가 아니');
-      expect(res.body.messages.find((m: { sender: string }) => m.sender === 'persona').text).toMatch('판단은 드릴 수 없어요');
-    });
-
-    it('페르소나에게는 개인정보를 보낼 수 없다', async () => {
-      const { me, roomId } = await openRoom();
-      const res = await send(me.auth, roomId, '제 번호는 010-1234-5678이에요').expect(422);
-      expect(res.body.error.code).toBe('personal_info');
-    });
-
     it('공개 규칙: 실제 대화 전 상대는 방도 메시지도 볼 수 없고, 전환 후 같은 방에서 모두 본다', async () => {
       const me = await onboard(app, '산책하는 수달');
       const other = await onboard(app, '책 읽는 곰');
@@ -162,7 +211,6 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
 
       const sw = await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
       expect(sw.body.room).toMatchObject({ id: roomId, mode: 'real' });
-      expect(sw.body.safetyTips.length).toBeGreaterThan(3);
 
       const seen = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
       expect(seen.body.room).toMatchObject({ id: roomId, role: 'partner', mode: 'real' });
@@ -177,14 +225,6 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await send(other.auth, roomId, '안녕하세요!').expect(201);
       const mine = await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(200);
       expect(mine.body.messages.at(-1)).toMatchObject({ sender: 'partner', text: '안녕하세요!', phase: 'real' });
-    });
-
-    it('실제 대화에서 연락처는 확인을 거쳐야 보낼 수 있다', async () => {
-      const { me, roomId } = await openRoom();
-      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
-      const res = await send(me.auth, roomId, '제 번호 010-2222-3333').expect(409);
-      expect(res.body.error.code).toBe('personal_info_confirm');
-      await send(me.auth, roomId, '제 번호 010-2222-3333', { confirmPersonalInfo: true }).expect(201);
     });
 
     it('가상 프로필 상대는 실제 대화에서 데모 응답을 보낸다', async () => {
@@ -214,7 +254,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
 
 describe('가드레일', () => {
   it('위치·공유·그룹 관련 경로가 없다', async () => {
-    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine()), new TokenSigner('t'));
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
     const { auth } = await signUp(app);
     for (const path of ['/api/nearby', '/api/location', '/api/share', '/api/rooms/x/invite', '/api/groups']) {
       await request(app).get(path).set(auth).expect(404);

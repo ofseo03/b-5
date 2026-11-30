@@ -53,16 +53,23 @@ export interface Answer {
   text: string;
 }
 
-/** 고정 형식 페르소나 카드: 성격 · 말투 · 취미 */
+/**
+ * 페르소나 카드: 취미 · 성격 · 말투 · 가치관 · 이상형.
+ * 가입 질문 6개의 답변을 분석해 카드 작성 에이전트(LLM)가 채운다.
+ * - 취미·성격은 답변이 쌓일수록 추가된다
+ * - 이상형은 "마음 맞는 사람과 보내고 싶은 하루" 답변 원문
+ */
 export interface PersonaCard {
-  personality: string[];
-  tone: string;
-  toneStyle: ToneStyle;
+  /** 취미 (Q1 답변에서) */
   hobbies: string[];
-  /** 매칭용 관심사 키워드 */
-  interests: string[];
-  /** 매칭용 가치관 키워드 */
+  /** 성격 (Q2·Q5 답변에서) */
+  personality: string[];
+  /** 말투 (Q3 답변에서) */
+  tone: string;
+  /** 관계 가치관 (Q4 답변에서) */
   values: string[];
+  /** 이상적인 만남 (Q6 답변 원문) */
+  ideal: string;
 }
 
 export interface UserProfile {

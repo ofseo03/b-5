@@ -1,21 +1,41 @@
 import { EventEmitter } from 'node:events';
-import { RuleError, type Answer, type Message, type Room, type User } from './domain/model.js';
-import { buildPersona } from './domain/persona.js';
+import { RuleError, type Answer, type Message, type Persona, type Room, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
-import {
-  CRISIS_NOTICE,
-  ROLE_NOTICE,
-  detectPersonalInfo,
-  isCounselingQuestion,
-  isCrisisSignal,
-} from './domain/safety.js';
-import { josa } from './domain/josa.js';
-import type { AnimalId, MockProfile } from './domain/types.js';
+import type { AnimalId, MockProfile, Question } from './domain/types.js';
 import { canSee } from './domain/visibility.js';
+import { QUESTION_SECTION, type CardWriter, type Section, type SectionResult } from './persona/cardWriter.js';
 import type { PersonaEngine } from './persona/engine.js';
-import type { Store } from './store/store.js';
+import { hashPassword, validatePasswordPolicy, verifyPassword } from './password.js';
+import type { OnboardingDraft, Store } from './store/store.js';
 
+
+/** 온보딩 초기 초안 */
+const emptyDraft = (): OnboardingDraft => ({
+  answers: [],
+  card: { hobbies: [], personality: [], tone: '', values: [], ideal: '' },
+  pendingFollowUp: null,
+  followUpsUsed: 0,
+});
+
+/** 온보딩 답변 하나 제출 결과: 다음 질문 / 꼬리 질문 / 완성된 페르소나 */
+export type OnboardingResult =
+  | { step: 'question'; question: Question }
+  | { step: 'followUp'; followUp: { questionId: string; text: string } }
+  | { step: 'done'; persona: Persona };
+
+/** 섹션 내용을 카드 초안에 반영한다 (배열 섹션은 병합, 문자열 섹션은 교체) */
+function applySection(card: OnboardingDraft['card'], section: Section, content: string[] | string): OnboardingDraft['card'] {
+  const next = { ...card };
+  if (Array.isArray(content)) {
+    const prev = Array.isArray(next[section]) ? (next[section] as string[]) : [];
+    const limit = section === 'hobbies' ? 5 : 3;
+    (next[section] as string[]) = Array.from(new Set([...prev, ...content])).slice(0, limit);
+  } else {
+    (next[section] as string) = String(content);
+  }
+  return next;
+}
 export class HttpError extends Error {
   constructor(
     public status: number,
@@ -46,17 +66,30 @@ export class BFiveService {
   constructor(
     readonly store: Store,
     private engine: PersonaEngine,
+    private cardWriter: CardWriter,
     private options: ServiceOptions = {},
   ) {}
 
   // ---------------------------------------------------------------- users
-  async createUser(nickname: string, animal: string): Promise<User> {
+  async createUser(nickname: string, animal: string, password: string): Promise<User> {
     const name = nickname.trim();
     if (name.length < 2 || name.length > 10) throw new HttpError(422, 'invalid_nickname', '닉네임은 2~10자로 정해 주세요.');
-    const pii = detectPersonalInfo(name);
-    if (pii.length) throw new HttpError(422, 'personal_info', '개인정보 대신 별명을 써 주세요.', { kinds: pii });
     if (!ANIMALS.includes(animal as AnimalId)) throw new HttpError(422, 'invalid_animal', '동물 캐릭터를 골라 주세요.');
-    return this.store.createUser(name, animal as AnimalId);
+    const passwordError = validatePasswordPolicy(password);
+    if (passwordError) throw new HttpError(422, 'invalid_password', passwordError);
+    if (await this.store.getUserByNickname(name)) {
+      throw new HttpError(409, 'nickname_taken', '이미 사용 중인 닉네임이에요. 다른 별명으로 가입해 주세요.');
+    }
+    const passwordHash = await hashPassword(password);
+    return this.store.createUser(name, animal as AnimalId, passwordHash);
+  }
+
+  /** 닉네임(ID) + 비밀번호 로그인 */
+  async login(nickname: string, password: string): Promise<User> {
+    const credential = await this.store.getUserByNickname((nickname ?? '').trim());
+    const ok = credential ? await verifyPassword(password ?? '', credential.passwordHash) : false;
+    if (!ok) throw new HttpError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
+    return credential!.user;
   }
 
   async requireUser(id: string): Promise<User> {
@@ -64,49 +97,86 @@ export class BFiveService {
     if (!user) throw new HttpError(401, 'unauthorized', '다시 시작해 주세요.');
     return user;
   }
-
   // ---------------------------------------------------------------- persona
-  validateAnswers(answers: Answer[]): void {
-    const seen = new Set<string>();
-    let followUps = 0;
-    for (const a of answers) {
-      if (seen.has(a.questionId)) throw new HttpError(422, 'invalid_answers', `중복된 답변: ${a.questionId}`);
-      seen.add(a.questionId);
-      if (a.text.length > TEXT_MAX) throw new HttpError(422, 'invalid_answers', `답변은 ${TEXT_MAX}자 이내로 적어 주세요.`);
-      const pii = detectPersonalInfo(a.text);
-      if (pii.length) {
-        throw new HttpError(422, 'personal_info', '개인정보는 페르소나 생성에 필요하지 않아요. 지운 뒤 다시 보내 주세요.', {
-          questionId: a.questionId,
-          kinds: pii,
-        });
-      }
-      const q = QUESTIONS.find((x) => x.id === a.questionId);
-      if (!q) {
-        const parent = QUESTIONS.find((x) => x.followUp && `${x.id}_more` === a.questionId);
-        if (!parent) throw new HttpError(422, 'invalid_answers', `알 수 없는 질문: ${a.questionId}`);
-        followUps += 1;
-        continue;
-      }
-      const valid = new Set(q.choices.map((c) => c.id));
-      if (a.choiceIds.some((c) => !valid.has(c))) throw new HttpError(422, 'invalid_answers', `알 수 없는 선택지: ${q.id}`);
-      if (q.select === 'single' && a.choiceIds.length !== 1) throw new HttpError(422, 'invalid_answers', `하나를 골라 주세요: ${q.id}`);
-      if (q.select === 'multi' && (a.choiceIds.length < 1 || a.choiceIds.length > (q.maxSelect ?? Infinity))) {
-        throw new HttpError(422, 'invalid_answers', `선택 개수를 확인해 주세요: ${q.id}`);
-      }
-      if (q.textRequired && !a.text.trim()) throw new HttpError(422, 'invalid_answers', `답변을 적어 주세요: ${q.id}`);
+  /** 온보딩 답변 하나를 검증한다 (메인 질문) */
+  private validateAnswer(question: Question, answer: Answer): void {
+    if (answer.text.length > TEXT_MAX) throw new HttpError(422, 'invalid_answer', `답변은 ${TEXT_MAX}자 이내로 적어 주세요.`);
+    const valid = new Set(question.choices.map((c) => c.id));
+    if (answer.choiceIds.some((c) => !valid.has(c))) throw new HttpError(422, 'invalid_answer', `알 수 없는 선택지: ${question.id}`);
+    if (question.select === 'single' && answer.choiceIds.length !== 1) throw new HttpError(422, 'invalid_answer', '하나를 골라 주세요.');
+    if (question.select === 'multi' && (answer.choiceIds.length < 1 || answer.choiceIds.length > (question.maxSelect ?? Infinity))) {
+      throw new HttpError(422, 'invalid_answer', '선택 개수를 확인해 주세요.');
     }
-    if (followUps > MAX_FOLLOW_UPS) throw new HttpError(422, 'follow_up_limit', `꼬리 질문은 최대 ${MAX_FOLLOW_UPS}개예요.`);
-    const missing = QUESTIONS.filter((q) => !seen.has(q.id)).map((q) => q.id);
-    if (missing.length) throw new HttpError(422, 'invalid_answers', '답하지 않은 질문이 있어요.', { missing });
+    if (question.textRequired && !answer.text.trim()) throw new HttpError(422, 'invalid_answer', '답변을 적어 주세요.');
   }
 
-  async savePersona(user: User, answers: Answer[]) {
-    this.validateAnswers(answers);
-    const persona = buildPersona(answers);
-    await this.store.savePersona(user.id, answers, persona);
-    return (await this.store.getPersona(user.id))!;
+  /** 온보딩 진행 상태 조회. 없으면 null (아직 시작 전) */
+  async getOnboarding(user: User): Promise<OnboardingDraft | null> {
+    return this.store.getOnboardingDraft(user.id);
   }
 
+  /**
+   * 반구조화 온보딩: 정해진 질문 → 사용자 답변 → 꼬리 질문 판단 → 섹션 작성 → 다음 질문.
+   * 답변 하나씩 순서대로 받는다.
+   */
+  async answerOnboarding(user: User, answer: Answer): Promise<OnboardingResult> {
+    const draft = (await this.store.getOnboardingDraft(user.id)) ?? emptyDraft();
+    if (draft.answers.some((a) => a.questionId === answer.questionId)) {
+      throw new HttpError(422, 'invalid_answer', '이미 답한 질문이에요.');
+    }
+
+    let question: { id: string; title: string };
+    let section: Section;
+    if (draft.pendingFollowUp) {
+      // 꼬리 질문에 대한 답변 차례
+      if (answer.questionId !== draft.pendingFollowUp.questionId) {
+        throw new HttpError(422, 'invalid_answer', '지금은 꼬리 질문에 답해 주세요.');
+      }
+      question = { id: draft.pendingFollowUp.questionId, title: draft.pendingFollowUp.text };
+      section = QUESTION_SECTION[answer.questionId.replace(/_more$/, '')];
+    } else {
+      const next = QUESTIONS.find((q) => !draft.answers.some((a) => a.questionId === q.id));
+      if (!next) throw new HttpError(409, 'onboarding_done', '온보딩 질문에 모두 답했어요.');
+      if (answer.questionId !== next.id) throw new HttpError(422, 'invalid_answer', '질문 순서대로 답해 주세요.');
+      this.validateAnswer(next, answer);
+      question = next;
+      section = QUESTION_SECTION[next.id];
+    }
+    if (!section) throw new HttpError(422, 'invalid_answer', '알 수 없는 질문이에요.');
+    draft.answers.push(answer);
+
+    // 꼬리 질문은 횟수 제한을 넘기면 더 못 하고, 꼬리 질문의 답변에는 또 꼬리 질문을 하지 않는다
+    const isFollowUpAnswer = /_more$/.test(answer.questionId);
+    const allowFollowUp = !isFollowUpAnswer && draft.followUpsUsed < MAX_FOLLOW_UPS;
+
+    let result: SectionResult;
+    try {
+      result = await this.cardWriter.writeSection({ question, answer, section, draft: draft.card, allowFollowUp });
+    } catch (err) {
+      // 카드 작성 실패 원인을 그대로 클라이언트에 노출한다
+      throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '페르소나 카드 작성에 실패했어요.');
+    }
+
+    if (result.kind === 'followUp') {
+      draft.pendingFollowUp = result.followUp;
+      draft.followUpsUsed += 1;
+      await this.store.saveOnboardingDraft(user.id, draft);
+      return { step: 'followUp', followUp: result.followUp };
+    }
+
+    draft.pendingFollowUp = null;
+    draft.card = applySection(draft.card, section, result.content);
+    await this.store.saveOnboardingDraft(user.id, draft);
+
+    const next = QUESTIONS.find((q) => !draft.answers.some((a) => a.questionId === q.id));
+    if (!next) {
+      // 모든 질문 완료: 카드 확정 저장
+      await this.store.savePersona(user.id, draft.answers, draft.card);
+      await this.store.deleteOnboardingDraft(user.id);
+      return { step: 'done', persona: (await this.store.getPersona(user.id))! };
+    }
+    return { step: 'question', question: next };
+  }
   // ---------------------------------------------------------------- explore
   async recommendations(user: User, limit = 20) {
     if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
@@ -149,18 +219,14 @@ export class BFiveService {
     return { room, messages: await this.store.visibleMessages(room.id, user.id) };
   }
 
-  async sendMessage(user: User, roomId: string, text: string, confirmPersonalInfo = false): Promise<Message[]> {
+  async sendMessage(user: User, roomId: string, text: string): Promise<Message[]> {
     const room = await this.requireRoom(user, roomId);
     const body = text.trim();
     if (!body || body.length > MESSAGE_MAX) throw new HttpError(422, 'invalid_message', `메시지는 1~${MESSAGE_MAX}자로 보내 주세요.`);
-    const pii = detectPersonalInfo(body);
     const created: Message[] = [];
 
     if (room.mode === 'persona') {
       if (room.initiatorId !== user.id) throw new HttpError(403, 'not_initiator', '페르소나와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
-      if (pii.length) {
-        throw new HttpError(422, 'personal_info', 'AI 페르소나에게는 개인정보를 보내지 않아도 돼요.', { kinds: pii });
-      }
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new HttpError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }
@@ -174,19 +240,7 @@ export class BFiveService {
       created.push(await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'persona', body }));
 
       let reply: string;
-      if (isCounselingQuestion(body)) {
-        created.push(
-          await this.store.addMessage({ roomId: room.id, senderType: 'system', phase: 'persona', kind: 'role', audienceId: user.id, body: ROLE_NOTICE }),
-        );
-        reply = `저는 ${josa(profile.nickname, '을', '를')} 소개하는 AI 페르소나라서, 잘될 확률이나 관계에 대한 판단은 드릴 수 없어요. 대신 서로 좋아하는 것들 이야기해 볼까요?`;
-      } else {
-        reply = await this.engine.reply({ profile, history, userText: body, turn });
-      }
-      if (isCrisisSignal(body)) {
-        created.push(
-          await this.store.addMessage({ roomId: room.id, senderType: 'system', phase: 'persona', kind: 'role', audienceId: user.id, body: CRISIS_NOTICE }),
-        );
-      }
+      reply = await this.engine.reply({ profile, history, userText: body, turn });
       created.push(await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: reply }));
 
       if (turn + 1 >= MAX_PERSONA_TURNS) {
@@ -207,20 +261,7 @@ export class BFiveService {
     }
 
     // 실제 대화
-    if (pii.length && !confirmPersonalInfo) {
-      throw new HttpError(
-        409,
-        'personal_info_confirm',
-        '연락처·주소 같은 정보는 충분히 대화하고 신뢰가 쌓인 뒤에 신중하게 공유해 주세요.',
-        { kinds: pii },
-      );
-    }
     created.push(await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'real', body }));
-    if (isCrisisSignal(body)) {
-      created.push(
-        await this.store.addMessage({ roomId: room.id, senderType: 'system', phase: 'real', kind: 'role', audienceId: user.id, body: CRISIS_NOTICE }),
-      );
-    }
     await this.broadcast(room, created);
     await this.maybeSimulatePartner(room, user, body);
     return created;

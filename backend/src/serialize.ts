@@ -7,12 +7,11 @@ export function userDto(u: User) {
 
 export function personaDto(p: Persona) {
   return {
+    hobbies: p.hobbies,
     personality: p.personality,
     tone: p.tone,
-    toneStyle: p.toneStyle,
-    hobbies: p.hobbies,
-    interests: p.interests,
     values: p.values,
+    ideal: p.ideal,
   };
 }
 

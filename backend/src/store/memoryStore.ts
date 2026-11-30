@@ -6,7 +6,7 @@ import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
 import { QUESTIONS } from '../domain/questions.js';
 import type { AnimalId, PersonaCard } from '../domain/types.js';
 import { canSee } from '../domain/visibility.js';
-import { TRANSITION_TEXT, type Store } from './store.js';
+import { TRANSITION_TEXT, type OnboardingDraft, type Store } from './store.js';
 
 /** DB 시드와 같은 고정 id (database/seeds/001_mock_profiles.sql) */
 export const MOCK_USER_IDS: Record<string, string> = Object.fromEntries(
@@ -16,6 +16,8 @@ export const MOCK_USER_IDS: Record<string, string> = Object.fromEntries(
 /** 개발·테스트용 메모리 저장소. 데이터베이스 없이 같은 규칙으로 동작한다. */
 export class MemoryStore implements Store {
   private users = new Map<string, User>();
+  private passwordHashes = new Map<string, string>();
+  private onboardingDrafts = new Map<string, OnboardingDraft>();
   private personas = new Map<string, Persona>();
   private answers = new Map<string, Answer[]>();
   private swipes = new Map<string, Map<string, boolean>>();
@@ -32,10 +34,20 @@ export class MemoryStore implements Store {
     });
   }
 
-  async createUser(nickname: string, animal: AnimalId): Promise<User> {
+  async createUser(nickname: string, animal: AnimalId, passwordHash: string): Promise<User> {
+    if (await this.getUserByNickname(nickname)) throw new RuleError('invalid', 'nickname already taken');
     const user: User = { id: randomUUID(), nickname, animal, isMock: false, createdAt: new Date() };
     this.users.set(user.id, user);
+    this.passwordHashes.set(user.id, passwordHash);
     return user;
+  }
+
+  async getUserByNickname(nickname: string) {
+    const user = [...this.users.values()].find((u) => u.nickname === nickname.trim() && !u.isMock);
+    if (!user) return null;
+    const passwordHash = this.passwordHashes.get(user.id);
+    if (!passwordHash) return null;
+    return { user: { ...user }, passwordHash };
   }
 
   async getUser(id: string) {
@@ -44,6 +56,8 @@ export class MemoryStore implements Store {
 
   async deleteUser(id: string) {
     this.users.delete(id);
+    this.passwordHashes.delete(id);
+    this.onboardingDrafts.delete(id);
     this.personas.delete(id);
     this.answers.delete(id);
     this.swipes.delete(id);
@@ -54,6 +68,19 @@ export class MemoryStore implements Store {
         this.messages.delete(r.id);
       }
     }
+  }
+
+  async getOnboardingDraft(userId: string) {
+    const draft = this.onboardingDrafts.get(userId);
+    return draft ? structuredClone(draft) : null;
+  }
+
+  async saveOnboardingDraft(userId: string, draft: OnboardingDraft) {
+    this.onboardingDrafts.set(userId, structuredClone(draft));
+  }
+
+  async deleteOnboardingDraft(userId: string) {
+    this.onboardingDrafts.delete(userId);
   }
 
   async savePersona(userId: string, answers: Answer[], persona: PersonaCard) {
