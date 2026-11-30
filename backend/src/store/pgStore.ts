@@ -1,0 +1,231 @@
+import pg from 'pg';
+import { RuleError, type Answer, type Message, type NewMessage, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
+import { QUESTIONS } from '../domain/questions.js';
+import type { AnimalId, PersonaCard } from '../domain/types.js';
+import type { Store } from './store.js';
+
+/**
+ * PostgreSQL 저장소. 스키마는 database/migrations (데이터베이스 브랜치)를 따른다.
+ * 서비스 규칙은 DB 트리거·함수가 강제하고, 여기서는 위반을 RuleError로 바꿔 준다.
+ */
+export class PgStore implements Store {
+  private pool: pg.Pool;
+
+  constructor(connectionString: string) {
+    this.pool = new pg.Pool({ connectionString });
+  }
+
+  private async q<T extends pg.QueryResultRow>(sql: string, params: unknown[] = []) {
+    try {
+      return await this.pool.query<T>(sql, params);
+    } catch (err) {
+      throw toRuleError(err);
+    }
+  }
+
+  async createUser(nickname: string, animal: AnimalId) {
+    const { rows } = await this.q('INSERT INTO users (nickname, animal) VALUES ($1, $2) RETURNING *', [nickname, animal]);
+    return toUser(rows[0]);
+  }
+
+  async getUser(id: string) {
+    const { rows } = await this.q('SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL', [id]);
+    return rows[0] ? toUser(rows[0]) : null;
+  }
+
+  async deleteUser(id: string) {
+    await this.q('DELETE FROM users WHERE id = $1 AND NOT is_mock', [id]);
+  }
+
+  async savePersona(userId: string, answers: Answer[], persona: PersonaCard) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('DELETE FROM persona_answers WHERE user_id = $1', [userId]);
+      for (const a of answers) {
+        const parent = QUESTIONS.some((q) => q.id === a.questionId) ? null : a.questionId.replace(/_more$/, '');
+        await client.query(
+          'INSERT INTO persona_answers (user_id, question_id, parent_id, choice_ids, answer_text) VALUES ($1, $2, $3, $4, $5)',
+          [userId, a.questionId, parent, a.choiceIds, a.text],
+        );
+      }
+      await client.query(
+        `INSERT INTO personas (user_id, personality, tone, tone_style, hobbies, interests, "values")
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (user_id) DO UPDATE SET personality = EXCLUDED.personality, tone = EXCLUDED.tone,
+           tone_style = EXCLUDED.tone_style, hobbies = EXCLUDED.hobbies, interests = EXCLUDED.interests,
+           "values" = EXCLUDED."values", updated_at = now()`,
+        [userId, persona.personality, persona.tone, persona.toneStyle, persona.hobbies, persona.interests, persona.values],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw toRuleError(err);
+    } finally {
+      client.release();
+    }
+  }
+
+  async getPersona(userId: string): Promise<Persona | null> {
+    const { rows } = await this.q('SELECT * FROM personas WHERE user_id = $1', [userId]);
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      personality: r.personality,
+      tone: r.tone,
+      toneStyle: r.tone_style,
+      hobbies: r.hobbies,
+      interests: r.interests,
+      values: r.values,
+      intro: r.intro,
+    };
+  }
+
+  async recommend(userId: string, limit: number): Promise<Recommendation[]> {
+    const { rows } = await this.q(
+      `SELECT r.*, u.is_mock, u.created_at FROM recommend_profiles($1, $2) r JOIN users u ON u.id = r.user_id`,
+      [userId, limit],
+    );
+    return rows.map((r) => ({
+      user: { id: r.user_id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at },
+      intro: r.intro,
+      score: r.score,
+      common: r.common,
+      different: r.different,
+    }));
+  }
+
+  async swipe(swiperId: string, targetId: string, liked: boolean) {
+    await this.q(
+      `INSERT INTO swipes (swiper_id, target_id, liked) VALUES ($1, $2, $3)
+       ON CONFLICT (swiper_id, target_id) DO UPDATE SET liked = EXCLUDED.liked, created_at = now()`,
+      [swiperId, targetId, liked],
+    );
+  }
+
+  async resetPassed(userId: string) {
+    await this.q('DELETE FROM swipes WHERE swiper_id = $1 AND NOT liked', [userId]);
+  }
+
+  async createRoom(initiatorId: string, partnerId: string) {
+    const { rows } = await this.q('INSERT INTO chat_rooms (initiator_id, partner_id) VALUES ($1, $2) RETURNING *', [
+      initiatorId,
+      partnerId,
+    ]);
+    return toRoom(rows[0]);
+  }
+
+  async findOpenRoom(a: string, b: string) {
+    const { rows } = await this.q(
+      `SELECT * FROM chat_rooms WHERE closed_at IS NULL
+       AND least(initiator_id, partner_id) = least($1::uuid, $2::uuid)
+       AND greatest(initiator_id, partner_id) = greatest($1::uuid, $2::uuid)`,
+      [a, b],
+    );
+    return rows[0] ? toRoom(rows[0]) : null;
+  }
+
+  async getRoom(id: string) {
+    const { rows } = await this.q('SELECT * FROM chat_rooms WHERE id = $1', [id]);
+    return rows[0] ? toRoom(rows[0]) : null;
+  }
+
+  async listRooms(userId: string) {
+    const { rows } = await this.q(
+      'SELECT * FROM chat_rooms WHERE closed_at IS NULL AND (initiator_id = $1 OR partner_id = $1) ORDER BY created_at',
+      [userId],
+    );
+    return rows.map(toRoom);
+  }
+
+  async closeRoom(roomId: string, userId: string) {
+    const { rowCount } = await this.q(
+      `UPDATE chat_rooms SET closed_at = now(), closed_by = $2
+       WHERE id = $1 AND closed_at IS NULL AND (initiator_id = $2 OR partner_id = $2)`,
+      [roomId, userId],
+    );
+    if (!rowCount) throw new RuleError('not_member', 'not a room member');
+  }
+
+  async addMessage(m: NewMessage) {
+    const { rows } = await this.q(
+      `INSERT INTO messages (room_id, sender_type, sender_user_id, phase, kind, audience_id, body)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [m.roomId, m.senderType, m.senderUserId ?? null, m.phase, m.kind ?? null, m.audienceId ?? null, m.body],
+    );
+    return toMessage(rows[0]);
+  }
+
+  async startRealChat(roomId: string, userId: string) {
+    const { rows } = await this.q('SELECT * FROM start_real_chat($1, $2)', [roomId, userId]);
+    return toRoom(rows[0]);
+  }
+
+  async visibleMessages(roomId: string, viewerId: string) {
+    const { rows } = await this.q('SELECT * FROM visible_messages($1, $2)', [roomId, viewerId]);
+    return rows.map(toMessage);
+  }
+
+  async personaHistory(roomId: string) {
+    const { rows } = await this.q(
+      `SELECT * FROM messages WHERE room_id = $1 AND phase = 'persona' AND sender_type <> 'system' ORDER BY id`,
+      [roomId],
+    );
+    return rows.map(toMessage);
+  }
+
+  async close() {
+    await this.pool.end();
+  }
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function toUser(r: any): User {
+  return { id: r.id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at };
+}
+
+function toRoom(r: any): Room {
+  return {
+    id: r.id,
+    initiatorId: r.initiator_id,
+    partnerId: r.partner_id,
+    mode: r.mode,
+    personaTurns: r.persona_turns,
+    realStartedAt: r.real_started_at,
+    closedAt: r.closed_at,
+    createdAt: r.created_at,
+  };
+}
+
+function toMessage(r: any): Message {
+  return {
+    id: String(r.id),
+    roomId: r.room_id,
+    senderType: r.sender_type,
+    senderUserId: r.sender_user_id,
+    phase: r.phase,
+    kind: r.kind,
+    audienceId: r.audience_id,
+    body: r.body,
+    createdAt: r.created_at,
+  };
+}
+
+const MESSAGE_CODES: [RegExp, RuleError['code']][] = [
+  [/room is closed/, 'room_closed'],
+  [/persona phase is over/, 'persona_phase_over'],
+  [/limited to 5 turns/, 'persona_turn_limit'],
+  [/only the initiator/, 'not_initiator'],
+  [/has not started/, 'real_not_started'],
+  [/not a room member|1:1 only|room not found/, 'not_member'],
+  [/chat_rooms_one_open_pair/, 'room_exists'],
+  [/follow-up questions/, 'follow_up_limit'],
+];
+
+function toRuleError(err: unknown): unknown {
+  const e = err as { code?: string; message?: string };
+  if (!e?.message) return err;
+  for (const [re, code] of MESSAGE_CODES) if (re.test(e.message)) return new RuleError(code, e.message);
+  if (e.code === '23514' || e.code === '23503' || e.code === '22P02' || e.code === '23505') return new RuleError('invalid', e.message);
+  return err;
+}
