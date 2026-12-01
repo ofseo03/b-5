@@ -1,0 +1,89 @@
+/*
+ * 디자인 토큰 — 색, 글꼴, 간격, 모서리, 그림자.
+ * 디자인을 바꿀 때는 대부분 이 파일만 고치면 됩니다.
+ * (컴포넌트 CSS는 여기 있는 변수만 참조합니다.)
+ */
+:root {
+  /* 배경·표면 */
+  --color-bg: #fff8f1;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f7efe6;
+  --color-border: #eadfd4;
+  --color-overlay: rgba(43, 37, 34, 0.45);
+
+  /* 글자 */
+  --color-text: #2b2522;
+  --color-text-muted: #7a6f68;
+  --color-text-subtle: #a89d95;
+
+  /* 브랜드 */
+  --color-primary: #ff7a59;
+  --color-primary-strong: #ef5b37;
+  --color-primary-soft: #ffe7de;
+  --color-on-primary: #ffffff;
+  --color-secondary: #3fa58f;
+  --color-secondary-soft: #ddf3ed;
+
+  /* AI 페르소나 표시 색 (AI 표시를 항상 구분되게) */
+  --color-persona: #7c6cf0;
+  --color-persona-soft: #eeebff;
+
+  /* 상태 */
+  --color-success: #2e9e6a;
+  --color-success-soft: #e1f5ea;
+  --color-warning: #b7791f;
+  --color-warning-soft: #fff4d6;
+  --color-danger: #e5484d;
+  --color-danger-soft: #fde8e8;
+
+  /* 말풍선 */
+  --bubble-me-bg: var(--color-primary);
+  --bubble-me-text: var(--color-on-primary);
+  --bubble-partner-bg: var(--color-surface);
+  --bubble-partner-text: var(--color-text);
+  --bubble-persona-bg: var(--color-persona-soft);
+  --bubble-persona-text: var(--color-text);
+
+  /* 글꼴 */
+  --font-sans: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, -apple-system, sans-serif;
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 18px;
+  --font-size-xl: 22px;
+  --font-size-2xl: 28px;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 700;
+  --line-height: 1.55;
+
+  /* 간격 (4px 단위) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* 모서리·그림자 */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 1px 3px rgba(80, 50, 30, 0.08);
+  --shadow-card: 0 8px 28px rgba(80, 50, 30, 0.1);
+  --shadow-sheet: 0 -8px 32px rgba(80, 50, 30, 0.16);
+
+  /* 레이아웃 */
+  --app-max-width: 480px;
+  --header-height: 56px;
+  --nav-height: 64px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* 움직임 */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration: 180ms;
+}
