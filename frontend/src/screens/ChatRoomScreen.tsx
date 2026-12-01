@@ -49,6 +49,7 @@ export function ChatRoomScreen({
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [roleToast, setRoleToast] = useState(false);
   const [partnerView, setPartnerView] = useState(false);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const listRef = useRef<HTMLDivElement>(null);
   const timers = useRef<number[]>([]);
 
@@ -89,6 +90,20 @@ export function ChatRoomScreen({
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
   }, [all.length, pending, awaiting, partnerView]);
 
+  // 첫 마디 추천: 방이 열릴 때와 실제 대화로 넘어갈 때 한 번씩 받아 둔다
+  const roomKey = room ? `${room.id}:${room.mode}` : null;
+  useEffect(() => {
+    if (!roomKey) return;
+    let alive = true;
+    api
+      .icebreakers(roomKey.split(':')[0])
+      .then((items) => alive && setSuggestions(items))
+      .catch(() => alive && setSuggestions([]));
+    return () => {
+      alive = false;
+    };
+  }, [api, roomKey]);
+
   if (loadError) {
     return (
       <main className="screen screen--center">
@@ -116,6 +131,17 @@ export function ChatRoomScreen({
   /** 상대가 나에게 실제 대화를 요청했고 내 답을 기다리는 중 (partner는 요청받은 방만 볼 수 있다) */
   const requestReceived = isPersona && !isInitiator;
   const inputDisabled = (isPersona && !canPersona) || partnerView || pending;
+  /** 내가 아직 첫 마디를 하지 않았을 때만 추천한다 (페르소나 대화 시작 / 실제 대화 시작, 상대가 먼저 말해도) */
+  // 페르소나에게 이미 보낸 문장은 실제 대화에서 다시 추천하지 않는다
+  const freshSuggestions = suggestions.filter((s) => !all.some((m) => m.sender === 'me' && m.text === s));
+  const showSuggestions =
+    freshSuggestions.length > 0 &&
+    !partnerView &&
+    !requestReceived &&
+    !inputDisabled &&
+    (isPersona
+      ? isInitiator && !all.some((m) => m.sender === 'me')
+      : !all.some((m) => m.phase === 'real' && m.sender === 'me'));
   const messages = partnerView ? partnerPreview(room, all) : all;
   const typing = pending || awaiting !== null;
 
@@ -346,6 +372,18 @@ export function ChatRoomScreen({
                 💬 대화하기 <span className="small">— 실제 상대에게 이 방에서 대화 요청</span>
               </button>
             ))}
+          {showSuggestions && (
+            <div className="suggest" aria-label="첫 마디 추천">
+              <span className="suggest__label">💡 이렇게 말을 걸어 보세요</span>
+              <div className="suggest__list">
+                {freshSuggestions.map((s) => (
+                  <button key={s} type="button" className="choice suggest__item" onClick={() => setText(s)}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {error && <p className="field__help field__help--error">{error}</p>}
           <form
             className="composer"

@@ -105,6 +105,14 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect((await api.restore())!.persona).toEqual(saved);
   });
 
+  it('첫 마디 추천은 서버와 같은 규칙으로 3개, 겹치는 취미부터', async () => {
+    const api = await ready();
+    const room = (await api.swipe('mock-younghee', true))!;
+    const items = await api.icebreakers(room.id);
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatch(/^저도 /);
+  });
+
   it('데모 모드는 비밀번호·로그인을 쓰지 않는다', async () => {
     const api = new LocalApi();
     expect(api.accounts).toBe(false);

@@ -174,6 +174,12 @@ describe('RemoteApi — 백엔드 API 모양', () => {
     expect(saved).toEqual(card);
   });
 
+  it('첫 마디 추천은 GET /api/rooms/:id/icebreakers', async () => {
+    const calls = fakeServer({ 'GET /api/rooms/r1/icebreakers': () => ({ items: ['요즘 보는 영화 있어요?'] }) });
+    expect(await new RemoteApi('http://api.test').icebreakers('r1')).toEqual(['요즘 보는 영화 있어요?']);
+    expect(calls[0]).toMatchObject({ method: 'GET', path: '/api/rooms/r1/icebreakers' });
+  });
+
   it('비어 있는 페르소나는 null', () => {
     expect(toPersonaView(null)).toBeNull();
   });

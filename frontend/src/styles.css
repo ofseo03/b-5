@@ -1026,3 +1026,30 @@ p {
   font-size: 13px;
   color: var(--muted, #7a6f66);
 }
+
+/* 첫 마디 추천 */
+.suggest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.suggest__label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.suggest__list {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.suggest__item {
+  flex: 0 0 auto;
+  max-width: 260px;
+  min-height: 36px;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+}

@@ -127,6 +127,8 @@ export interface Api {
   /** 요청을 받은 사람(partner)이 거절한다. 방이 닫힌다 */
   declineReal(roomId: string): Promise<void>;
   leave(roomId: string): Promise<void>;
+  /** 첫 마디 추천 (내 카드와 상대 카드를 보고 최대 3개) */
+  icebreakers(roomId: string): Promise<string[]>;
   /** 차단: 열린 방이 닫히고, 서로 추천에 나오지 않는다. 상대에게 알리지 않는다 */
   block(targetId: string): Promise<void>;
   /** 신고: 기록을 남기고 차단도 함께 한다 */

@@ -230,6 +230,10 @@ export class RemoteApi implements Api {
     await this.req('POST', `/api/rooms/${roomId}/decline`);
   }
 
+  async icebreakers(roomId: string): Promise<string[]> {
+    return (await this.req<{ items: string[] }>('GET', `/api/rooms/${roomId}/icebreakers`)).items;
+  }
+
   async leave(roomId: string) {
     await this.req('POST', `/api/rooms/${roomId}/leave`);
   }

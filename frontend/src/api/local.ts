@@ -2,6 +2,7 @@ import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
 import { MAX_FOLLOW_UPS, QUESTIONS } from '../data/questions';
 import { REPORT_DETAIL_MAX, REPORT_REASONS } from '../data/reportReasons';
 import { normalizeCard, validateCard } from '../lib/cardEdit';
+import { icebreakers } from '../lib/icebreakers';
 import { addMessages, createRoom, makeMessage, startRealChat, visibleMessages } from '../lib/chatRoom';
 import { uid } from '../lib/id';
 import { josa } from '../lib/josa';
@@ -362,6 +363,12 @@ export class LocalApi implements Api {
       this.updateRoom(roomId, (r) => addMessages(r, m));
       this.emit({ type: 'message', roomId, message: m });
     }, this.delays.partner);
+  }
+
+  async icebreakers(roomId: string): Promise<string[]> {
+    const room = this.requireRoom(roomId);
+    const profile = getMockProfile(room.partnerId);
+    return profile ? icebreakers(this.state.user?.persona ?? null, profile.persona) : [];
   }
 
   async leave(roomId: string) {

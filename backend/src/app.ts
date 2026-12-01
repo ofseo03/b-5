@@ -224,6 +224,14 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     }),
   );
 
+  app.get(
+    '/api/rooms/:id/icebreakers',
+    authed,
+    wrap(async (req, res) => {
+      res.json({ items: await service.icebreakers(req.user, String(req.params.id)) });
+    }),
+  );
+
   app.post(
     '/api/rooms/:id/messages',
     authed,

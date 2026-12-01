@@ -4,6 +4,7 @@ import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { josa } from './domain/josa.js';
 import { normalizeCard, validateCard, type CardEdit } from './domain/cardEdit.js';
+import { icebreakers } from './domain/icebreakers.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import {
   CRISIS_NOTICE,
@@ -250,6 +251,14 @@ export class BFiveService {
     if (!canSeeRoom({ ...room, closedAt: null }, user.id)) throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
     if (room.closedAt) throw new HttpError(410, 'room_closed', '이미 나간 대화방이에요.');
     return room;
+  }
+
+  /** 첫 마디 추천: 내 카드와 상대 카드를 보고 고른다 */
+  async icebreakers(user: User, roomId: string): Promise<string[]> {
+    const room = await this.requireRoom(user, roomId);
+    const otherId = room.initiatorId === user.id ? room.partnerId : room.initiatorId;
+    const [mine, theirs] = await Promise.all([this.store.getPersona(user.id), this.store.getPersona(otherId)]);
+    return theirs ? icebreakers(mine, theirs) : [];
   }
 
   async messages(user: User, roomId: string) {
