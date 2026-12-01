@@ -14,11 +14,11 @@ async function newUser(nickname = '산책하는 수달', animal = 'otter') {
   return rows[0].id;
 }
 
-async function newPersona(userId, interests, values) {
+async function newPersona(userId, hobbies, values, ideal = '전시 보고 카페에서 이야기 나누기') {
   await db.query(
-    `INSERT INTO personas (user_id, personality, tone, tone_style, hobbies, interests, "values")
-     VALUES ($1, ARRAY['답변에서 천천히 가까워지는 경향이 보여요.'], '다정한 말투를 편하게 느끼는 것 같아요.', 'warm', $2, $2, $3)`,
-    [userId, interests, values],
+    `INSERT INTO personas (user_id, personality, tone, hobbies, "values", ideal)
+     VALUES ($1, ARRAY['처음엔 천천히 다가가는 편'], '다정하고 부드러운 말투', $2, $3, $4)`,
+    [userId, hobbies, values, ideal],
   );
 }
 
@@ -85,10 +85,25 @@ describe('스키마 가드레일', () => {
     const id = await newUser();
     await expect(
       db.query(
-        `INSERT INTO personas (user_id, personality, tone, tone_style) VALUES ($1, ARRAY['당신은 외향형입니다'], '말투', 'warm')`,
+        `INSERT INTO personas (user_id, personality, tone) VALUES ($1, ARRAY['당신은 외향형입니다'], '말투')`,
         [id],
       ),
     ).rejects.toThrow(/personas_no_assertive_label/);
+  });
+
+  it('닉네임은 고유하다 (로그인 ID)', async () => {
+    await newUser('고유닉네임');
+    await expect(newUser('고유닉네임')).rejects.toThrow();
+    await expect(newUser('고유닉네임2')).resolves.toBeTruthy();
+  });
+
+  it('비밀번호 해시를 저장하고, 목업 프로필은 null로 둔다', async () => {
+    const id = await newUser('해시수달');
+    await db.query('UPDATE users SET password_hash = $2 WHERE id = $1', [id, 'scrypt:salt:hash']);
+    const { rows } = await db.query('SELECT password_hash FROM users WHERE id = $1', [id]);
+    expect(rows[0].password_hash).toBe('scrypt:salt:hash');
+    const mock = (await db.query('SELECT password_hash FROM users WHERE id = $1', [HONG])).rows[0];
+    expect(mock.password_hash).toBeNull();
   });
 });
 
@@ -107,19 +122,19 @@ describe('가입 질문', () => {
 describe('추천 · 키워드 일치도', () => {
   it('일치도 순으로 정렬하고, 공통점/차이점을 돌려준다', async () => {
     const me = await newUser();
-    await newPersona(me, ['카페', '독서', '전시'], ['배려', '대화', '취향 공유']);
+    await newPersona(me, ['카페 탐방', '독서', '전시·공연'], ['배려', '대화가 잘 통하는 것', '취향 공유']);
     const { rows } = await db.query('SELECT * FROM recommend_profiles($1)', [me]);
     expect(rows[0].user_id).toBe(YOUNGHEE);
     expect(rows[0].score).toBe(100);
     for (let i = 1; i < rows.length; i++) expect(rows[i - 1].score).toBeGreaterThanOrEqual(rows[i].score);
     expect(rows.every((r) => r.score >= 0 && r.score <= 100)).toBe(true);
     const hong = rows.find((r) => r.user_id === HONG);
-    expect(hong.different).toEqual(expect.arrayContaining(['운동', '여행']));
+    expect(hong.different).toEqual(expect.arrayContaining(['운동·산책', '여행']));
   });
 
   it('넘긴 프로필과 이미 방이 열린 상대는 제외한다', async () => {
     const me = await newUser();
-    await newPersona(me, ['카페'], ['배려']);
+    await newPersona(me, ['카페 탐방'], ['배려']);
     await db.query('INSERT INTO swipes (swiper_id, target_id, liked) VALUES ($1, $2, false)', [me, YOUNGHEE]);
     await newRoom(me, HONG);
     const ids = (await db.query('SELECT user_id FROM recommend_profiles($1)', [me])).rows.map((r) => r.user_id);
