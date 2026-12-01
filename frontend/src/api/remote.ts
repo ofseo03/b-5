@@ -7,7 +7,9 @@ import {
   type OnboardingQuestion,
   type OnboardingStep,
   type PersonaView,
+  type DailyQuota,
   type Recommendation,
+  type RecommendationPage,
   type RoomView,
   type Session,
 } from './types';
@@ -195,8 +197,9 @@ export class RemoteApi implements Api {
     return toPersonaView(persona)!;
   }
 
-  async recommendations(): Promise<Recommendation[]> {
-    return (await this.req<{ items: Recommendation[] }>('GET', '/api/recommendations')).items;
+  async recommendations(): Promise<RecommendationPage> {
+    const res = await this.req<{ items: Recommendation[]; daily?: DailyQuota | null }>('GET', '/api/recommendations');
+    return { items: res.items, daily: res.daily ?? null };
   }
 
   async swipe(targetId: string, liked: boolean): Promise<RoomView | null> {

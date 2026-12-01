@@ -77,6 +77,21 @@ const MESSAGE_MAX = 300;
 export interface ServiceOptions {
   /** 가상 프로필 상대의 실제 대화 응답 지연 (데모). 0이면 요청 안에서 바로 답한다 */
   mockReplyDelayMs?: number;
+  /** 하루에 넘길 수 있는 프로필 수 (Yes·No 모두). 0이면 제한 없음 */
+  dailySwipeLimit?: number;
+  /** 현재 시각 (테스트용) */
+  now?: () => Date;
+}
+
+export interface DailyQuota {
+  limit: number;
+  used: number;
+  remaining: number;
+}
+
+/** 한국 시간 기준 날짜 (YYYY-MM-DD). 하루 제한은 자정(KST)에 다시 채워진다 */
+export function kstDay(date: Date): string {
+  return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 export class BFiveService {
@@ -227,9 +242,20 @@ export class BFiveService {
   }
 
   // ---------------------------------------------------------------- explore
+  /** 오늘 넘긴 수와 남은 수. 제한이 없으면 null */
+  async dailyQuota(user: User): Promise<DailyQuota | null> {
+    const limit = this.options.dailySwipeLimit ?? 0;
+    if (limit <= 0) return null;
+    const used = await this.store.getDailySwipes(user.id, kstDay(this.options.now?.() ?? new Date()));
+    return { limit, used, remaining: Math.max(0, limit - used) };
+  }
+
+  /** 추천 목록. 하루 제한이 있으면 오늘 남은 수만큼만 돌려준다 */
   async recommendations(user: User, limit = 20) {
     if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
-    return this.store.recommend(user.id, limit);
+    const daily = await this.dailyQuota(user);
+    const items = await this.store.recommend(user.id, daily ? Math.min(limit, daily.remaining) : limit);
+    return { items: daily?.remaining === 0 ? [] : items, daily };
   }
 
   async swipe(user: User, targetId: string, liked: boolean): Promise<Room | null> {
@@ -237,7 +263,12 @@ export class BFiveService {
     if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
     // 차단한 사이라는 사실은 알리지 않는다
     if (await this.store.isBlocked(user.id, target.id)) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    const daily = await this.dailyQuota(user);
+    if (daily && daily.remaining <= 0) {
+      throw new HttpError(429, 'daily_limit', '오늘 볼 수 있는 프로필을 모두 봤어요. 내일 새 프로필을 보여 드릴게요.', daily);
+    }
     await this.store.swipe(user.id, target.id, liked);
+    if (daily) await this.store.addDailySwipe(user.id, kstDay(this.options.now?.() ?? new Date()));
     if (!liked) return null;
     const existing = await this.store.findOpenRoom(user.id, target.id);
     if (existing) return existing;

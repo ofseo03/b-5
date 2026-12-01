@@ -40,6 +40,10 @@ export interface Store {
 
   recommend(userId: string, limit: number): Promise<Recommendation[]>;
   swipe(swiperId: string, targetId: string, liked: boolean): Promise<void>;
+  /** 그날(`day`, YYYY-MM-DD) 넘긴 프로필 수 (Yes·No 모두). '다시 보기'와 상관없이 센다 */
+  getDailySwipes(userId: string, day: string): Promise<number>;
+  /** 그날 넘긴 수를 1 늘리고 새 값을 돌려준다 */
+  addDailySwipe(userId: string, day: string): Promise<number>;
   /** 넘긴(No) 기록을 지워 다시 볼 수 있게 한다 */
   resetPassed(userId: string): Promise<void>;
 

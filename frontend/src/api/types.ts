@@ -23,6 +23,18 @@ export interface Recommendation {
   different: string[];
 }
 
+/** 하루 프로필 제한 (서버 설정, 제한이 없으면 null) */
+export interface DailyQuota {
+  limit: number;
+  used: number;
+  remaining: number;
+}
+
+export interface RecommendationPage {
+  items: Recommendation[];
+  daily: DailyQuota | null;
+}
+
 export interface RoomView {
   id: string;
   partner: PublicProfile;
@@ -116,7 +128,8 @@ export interface Api {
   answerOnboarding(answer: Answer): Promise<OnboardingStep>;
   /** 카드를 직접 고친다 (형식은 그대로, 개인정보·단정 표현은 거절) */
   updatePersona(card: PersonaView): Promise<PersonaView>;
-  recommendations(): Promise<Recommendation[]>;
+  /** 추천 목록과 오늘 남은 프로필 수 (하루 제한이 있으면 남은 수만큼만) */
+  recommendations(): Promise<RecommendationPage>;
   swipe(targetId: string, liked: boolean): Promise<RoomView | null>;
   resetPassed(): Promise<void>;
   listRooms(): Promise<RoomView[]>;

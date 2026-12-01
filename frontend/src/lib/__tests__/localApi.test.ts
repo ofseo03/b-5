@@ -72,9 +72,9 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     const room = (await api.swipe('mock-hong', true))!;
     await api.block('mock-hong');
     expect((await api.listRooms()).some((r) => r.id === room.id)).toBe(false);
-    expect((await api.recommendations()).some((r) => r.profile.id === 'mock-hong')).toBe(false);
+    expect((await api.recommendations()).items.some((r) => r.profile.id === 'mock-hong')).toBe(false);
     await api.resetPassed();
-    expect((await api.recommendations()).some((r) => r.profile.id === 'mock-hong')).toBe(false);
+    expect((await api.recommendations()).items.some((r) => r.profile.id === 'mock-hong')).toBe(false);
     await expect(api.swipe('mock-hong', true)).rejects.toMatchObject({ code: 'not_found' });
   });
 
@@ -84,7 +84,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     await expect(api.report({ targetId: 'mock-hong', reason: 'weird' as never })).rejects.toMatchObject({ code: 'invalid_reason' });
     await api.report({ targetId: 'mock-hong', roomId: room.id, reason: 'abuse', detail: '불쾌한 말' });
     expect((await api.listRooms()).length).toBe(0);
-    expect((await api.recommendations()).some((r) => r.profile.id === 'mock-hong')).toBe(false);
+    expect((await api.recommendations()).items.some((r) => r.profile.id === 'mock-hong')).toBe(false);
   });
 
   it('카드를 직접 고치면 저장되고, 개인정보·단정 표현은 거절한다', async () => {
@@ -113,6 +113,19 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(items[0]).toMatch(/^저도 /);
   });
 
+  it('하루 프로필 제한: 10명까지, 다시 보기로 늘지 않는다', async () => {
+    const api = await ready();
+    const first = await api.recommendations();
+    expect(first.daily).toEqual({ limit: 10, used: 0, remaining: 10 });
+    expect(first.items).toHaveLength(10);
+    for (const r of first.items) await api.swipe(r.profile.id, false);
+    const done = await api.recommendations();
+    expect(done).toEqual({ items: [], daily: { limit: 10, used: 10, remaining: 0 } });
+    await api.resetPassed();
+    expect((await api.recommendations()).daily?.remaining).toBe(0);
+    await expect(api.swipe('mock-hong', true)).rejects.toMatchObject({ code: 'daily_limit' });
+  });
+
   it('데모 모드는 비밀번호·로그인을 쓰지 않는다', async () => {
     const api = new LocalApi();
     expect(api.accounts).toBe(false);
@@ -121,11 +134,11 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
 
   it('추천은 일치도 순, Yes는 같은 방을 돌려주고 추천에서 빠진다', async () => {
     const api = await ready();
-    const recs = await api.recommendations();
+    const recs = (await api.recommendations()).items;
     expect(recs[0].profile.nickname).toBe('이영희');
     const room = await api.swipe(recs[0].profile.id, true);
     expect(room).toMatchObject({ mode: 'persona', role: 'initiator', maxPersonaTurns: 5 });
-    expect((await api.recommendations()).some((r) => r.profile.id === recs[0].profile.id)).toBe(false);
+    expect((await api.recommendations()).items.some((r) => r.profile.id === recs[0].profile.id)).toBe(false);
   });
 
   it('모의 대화 5회, 상담성 질문 역할 안내, 개인정보 차단', async () => {

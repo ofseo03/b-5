@@ -29,6 +29,7 @@ $env:CARD_WRITER = "mock"; npm run dev
 | `PERSONA_MODEL` | 페르소나 응답 모델 | `claude-opus-5-5` |
 | `CARD_WRITER` | `mock`이면 가입 질문 카드를 LLM 없이 규칙으로 작성 (개발용). 그 외에는 Claude가 작성하며, `ANTHROPIC_API_KEY`가 없으면 가입 질문 답변 시 503 | Claude |
 | `CARD_MODEL` | 카드 작성 모델 (Claude 작성기일 때) | `claude-opus-5-5` |
+| `DAILY_SWIPE_LIMIT` | 하루에 넘길 수 있는 프로필 수 (Yes·No 모두, 한국 시간 자정에 다시 채워짐). `0`이면 제한 없음 | `10` |
 | `MOCK_REPLY_DELAY_MS` | 가상 프로필 상대의 데모 응답 지연 | `1200` |
 | `CORS_ORIGIN` | 허용할 프론트엔드 주소 | `*` |
 
@@ -74,8 +75,8 @@ src/
 | `DELETE /api/me` | 내 데이터 모두 삭제 |
 | `GET /api/me/onboarding` | 진행 상태. `{ draft: null, nextQuestion }` (시작 전) 또는 `{ draft: { card, answered, followUpsUsed }, nextQuestion \| followUp }` |
 | `POST /api/me/onboarding/answer` | `{ answer: { questionId, text } }` → `{ step: 'question', nextQuestion }` / `{ step: 'followUp', followUp: { questionId, text } }` / `{ step: 'done', persona }`. 질문 순서대로 하나씩, 꼬리 질문은 `<질문id>_more`로 최대 2개. 개인정보가 있으면 카드 작성 전에 422 `personal_info`. 카드 작성 실패는 503 `card_writer_failed` |
-| `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote, common, different }] }` |
-| `POST /api/swipes` | `{ targetId, liked }`. Yes면 페르소나 대화방 `{ room }` 생성 |
+| `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote, common, different }], daily: { limit, used, remaining } \| null }`. 하루 제한이 있으면 남은 수만큼만 |
+| `POST /api/swipes` | `{ targetId, liked }`. Yes면 페르소나 대화방 `{ room }` 생성. 오늘 한도를 다 쓰면 429 `daily_limit` |
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
 | `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화가 시작된 방만 보임) |
 | `GET /api/rooms/:id` | `{ room, messages }` — 공개 규칙을 적용한 메시지 |

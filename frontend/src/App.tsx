@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ApiError, createApi, type PersonaView, type Recommendation, type RoomView, type Session } from './api';
+import {
+  ApiError,
+  createApi,
+  type DailyQuota,
+  type PersonaView,
+  type Recommendation,
+  type RoomView,
+  type Session,
+} from './api';
 import { Notice } from './components/ui';
 import { ChatList } from './screens/ChatList';
 import { ChatRoomScreen } from './screens/ChatRoomScreen';
@@ -26,6 +34,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [view, setView] = useState<View>({ name: 'loading' });
   const [queue, setQueue] = useState<Recommendation[]>([]);
+  const [daily, setDaily] = useState<DailyQuota | null>(null);
   const [rooms, setRooms] = useState<RoomView[]>([]);
   const [hasPassed, setHasPassed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +68,8 @@ export default function App() {
     if (!session?.persona) return;
     try {
       const [q, r] = await Promise.all([api.recommendations(), api.listRooms()]);
-      setQueue(q);
+      setQueue(q.items);
+      setDaily(q.daily);
       setRooms(r);
     } catch (err) {
       fail(err);
@@ -105,8 +115,14 @@ export default function App() {
       const room = await api.swipe(profileId, liked);
       if (!liked) setHasPassed(true);
       setQueue((q) => q.filter((x) => x.profile.id !== profileId));
+      setDaily((d) => (d ? { ...d, used: d.used + 1, remaining: Math.max(0, d.remaining - 1) } : d));
       if (room) setView({ name: 'chat', roomId: room.id });
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'daily_limit') {
+        setQueue([]);
+        setDaily((d) => (d ? { ...d, used: d.limit, remaining: 0 } : d));
+        return;
+      }
       fail(err);
     }
   };
@@ -208,6 +224,7 @@ export default function App() {
           {tab === 'explore' && (
             <Explore
               queue={queue}
+              daily={daily}
               onSwipe={handleSwipe}
               hasPassed={hasPassed}
               onResetPassed={async () => {

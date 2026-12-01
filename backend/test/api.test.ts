@@ -505,6 +505,48 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
   }
 });
 
+describe('하루 프로필 제한', () => {
+  it('하루 한도만큼만 넘길 수 있고, 다시 보기로는 늘지 않으며, 다음 날(KST) 다시 채워진다', async () => {
+    let now = new Date('2026-12-01T14:00:00Z'); // KST 23:00
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), {
+      mockReplyDelayMs: 0,
+      dailySwipeLimit: 3,
+      now: () => now,
+    });
+    const app = createApp(service, new TokenSigner('t'));
+    const { auth } = await onboard(app);
+    const recs = async () => (await request(app).get('/api/recommendations').set(auth).expect(200)).body;
+
+    const first = await recs();
+    expect(first.daily).toEqual({ limit: 3, used: 0, remaining: 3 });
+    expect(first.items).toHaveLength(3);
+    for (const item of first.items) {
+      await request(app).post('/api/swipes').set(auth).send({ targetId: item.profile.id, liked: false }).expect(201);
+    }
+    const done = await recs();
+    expect(done).toEqual({ items: [], daily: { limit: 3, used: 3, remaining: 0 } });
+    const blocked = await request(app).post('/api/swipes').set(auth).send({ targetId: HONG, liked: true }).expect(429);
+    expect(blocked.body.error.code).toBe('daily_limit');
+
+    // 넘긴 프로필 다시 보기는 오늘 횟수를 되돌리지 않는다
+    await request(app).delete('/api/swipes/passed').set(auth).expect(204);
+    expect((await recs()).daily.remaining).toBe(0);
+
+    now = new Date('2026-12-01T15:00:00Z'); // KST 다음 날 00:00
+    const next = await recs();
+    expect(next.daily).toEqual({ limit: 3, used: 0, remaining: 3 });
+    expect(next.items).toHaveLength(3);
+  });
+
+  it('한도가 0이면 제한이 없다 (daily: null)', async () => {
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
+    const { auth } = await onboard(app);
+    const { body } = await request(app).get('/api/recommendations').set(auth).expect(200);
+    expect(body.daily).toBeNull();
+    expect(body.items.length).toBeGreaterThan(3);
+  });
+});
+
 describe('가드레일', () => {
   it('평가·상담성 질문은 LLM 페르소나 엔진에 보내지 않는다', async () => {
     const calls: string[] = [];

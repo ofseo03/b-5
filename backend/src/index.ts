@@ -16,6 +16,7 @@ const cardWriter = createCardWriter();
 const signer = new TokenSigner();
 const service = new BFiveService(store, engine, cardWriter, {
   mockReplyDelayMs: Number(process.env.MOCK_REPLY_DELAY_MS ?? 1200),
+  dailySwipeLimit: Number(process.env.DAILY_SWIPE_LIMIT ?? 10),
 });
 
 const server = createServer(createApp(service, signer));

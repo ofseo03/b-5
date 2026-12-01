@@ -33,6 +33,8 @@ export class MemoryStore implements Store {
   private swipes = new Map<string, Map<string, boolean>>();
   private rooms = new Map<string, Room>();
   private messages = new Map<string, Message[]>();
+  /** `${userId}:${day}` → 그날 넘긴 수 */
+  private dailySwipes = new Map<string, number>();
   /** `${blocker}:${blocked}` */
   private blocks = new Set<string>();
   /** 검토용 신고 기록 (테스트에서 확인) */
@@ -148,6 +150,16 @@ export class MemoryStore implements Store {
     const s = this.swipes.get(swiperId) ?? new Map<string, boolean>();
     s.set(targetId, liked);
     this.swipes.set(swiperId, s);
+  }
+
+  async getDailySwipes(userId: string, day: string) {
+    return this.dailySwipes.get(`${userId}:${day}`) ?? 0;
+  }
+
+  async addDailySwipe(userId: string, day: string) {
+    const next = (this.dailySwipes.get(`${userId}:${day}`) ?? 0) + 1;
+    this.dailySwipes.set(`${userId}:${day}`, next);
+    return next;
   }
 
   async resetPassed(userId: string) {

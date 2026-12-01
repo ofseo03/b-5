@@ -242,6 +242,21 @@ describe('채팅방', () => {
   });
 });
 
+describe('하루 프로필 제한', () => {
+  it('날짜별 횟수를 하나씩 올리고, 음수는 저장할 수 없다', async () => {
+    const me = await newUser();
+    const add = () =>
+      db.query(
+        `INSERT INTO daily_swipes (user_id, day, count) VALUES ($1, '2026-12-01', 1)
+         ON CONFLICT (user_id, day) DO UPDATE SET count = daily_swipes.count + 1 RETURNING count`,
+        [me],
+      );
+    expect((await add()).rows[0].count).toBe(1);
+    expect((await add()).rows[0].count).toBe(2);
+    await expect(db.query("INSERT INTO daily_swipes (user_id, day, count) VALUES ($1, '2026-12-02', -1)", [me])).rejects.toThrow();
+  });
+});
+
 describe('신고 · 차단', () => {
   const block = (a, b) => db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [a, b]);
 

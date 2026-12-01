@@ -173,6 +173,21 @@ export class PgStore implements Store {
     );
   }
 
+  async getDailySwipes(userId: string, day: string) {
+    const { rows } = await this.q<{ count: number }>('SELECT count FROM daily_swipes WHERE user_id = $1 AND day = $2', [userId, day]);
+    return rows[0]?.count ?? 0;
+  }
+
+  async addDailySwipe(userId: string, day: string) {
+    const { rows } = await this.q<{ count: number }>(
+      `INSERT INTO daily_swipes (user_id, day, count) VALUES ($1, $2, 1)
+       ON CONFLICT (user_id, day) DO UPDATE SET count = daily_swipes.count + 1
+       RETURNING count`,
+      [userId, day],
+    );
+    return rows[0].count;
+  }
+
   async resetPassed(userId: string) {
     await this.q('DELETE FROM swipes WHERE swiper_id = $1 AND NOT liked', [userId]);
   }

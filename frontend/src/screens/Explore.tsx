@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { AnimalAvatar, Notice, Sheet, Tags } from '../components/ui';
-import type { PublicProfile, Recommendation } from '../api';
+import type { DailyQuota, PublicProfile, Recommendation } from '../api';
 
 const SWIPE_THRESHOLD = 90;
 
@@ -9,8 +9,11 @@ export function Explore({
   onSwipe,
   onResetPassed,
   hasPassed,
+  daily,
 }: {
   queue: Recommendation[];
+  /** 오늘 남은 프로필 수 (제한이 없으면 null) */
+  daily: DailyQuota | null;
   onSwipe: (profileId: string, liked: boolean) => void;
   onResetPassed: () => void;
   hasPassed: boolean;
@@ -36,6 +39,21 @@ export function Explore({
     }, 220);
   };
 
+  if (daily && daily.remaining === 0) {
+    return (
+      <section className="tab-body tab-body--center">
+        <div className="empty">
+          <div className="empty__emoji">🌙</div>
+          <h2>오늘의 프로필을 모두 봤어요</h2>
+          <p className="muted">
+            하루에 {daily.limit}명까지 천천히 만나요. 내일 새 프로필을 보여 드릴게요. 그동안 대화방에서 이야기를 이어가
+            보세요.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
   if (!top || !profile) {
     return (
       <section className="tab-body tab-body--center">
@@ -59,7 +77,15 @@ export function Explore({
   return (
     <section className="tab-body">
       <div className="explore-head">
-        <h1 className="screen__title">오늘의 프로필</h1>
+        <h1 className="screen__title">
+          오늘의 프로필
+          {daily && (
+            <span className="explore-head__count">
+              {' '}
+              {daily.remaining}/{daily.limit}
+            </span>
+          )}
+        </h1>
         <button className="link-btn" onClick={() => setInfoOpen(true)}>
           일치도란?
         </button>

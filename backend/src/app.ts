@@ -176,8 +176,8 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     '/api/recommendations',
     authed,
     wrap(async (req, res) => {
-      const recs = await service.recommendations(req.user);
-      res.json({ items: recs.map(recommendationDto) });
+      const { items, daily } = await service.recommendations(req.user);
+      res.json({ items: items.map(recommendationDto), daily });
     }),
   );
 

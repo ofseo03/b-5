@@ -1053,3 +1053,10 @@ p {
   text-align: left;
   white-space: normal;
 }
+
+/* 하루 프로필 제한 */
+.explore-head__count {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}

@@ -20,10 +20,20 @@ import {
   type OnboardingQuestion,
   type OnboardingStep,
   type PersonaView,
+  type DailyQuota,
   type Recommendation,
+  type RecommendationPage,
   type RoomView,
   type Session,
 } from './types';
+
+/** 데모 모드의 하루 프로필 제한 (서버 기본값과 같음) */
+export const DEMO_DAILY_LIMIT = 10;
+
+/** 한국 시간 기준 날짜 (서버 kstDay와 같음) */
+export function kstDay(date = new Date()): string {
+  return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 
 /** 데모용 페르소나 카드를 화면용으로 바꾼다 */
 export function localPersonaView(persona: PersonaCard, ideal = '', intro = ''): PersonaView {
@@ -233,7 +243,18 @@ export class LocalApi implements Api {
     return this.personaView()!;
   }
 
-  async recommendations(): Promise<Recommendation[]> {
+  private dailyQuota(): DailyQuota {
+    const today = kstDay();
+    const used = this.state.dailySwipes.day === today ? this.state.dailySwipes.count : 0;
+    return { limit: DEMO_DAILY_LIMIT, used, remaining: Math.max(0, DEMO_DAILY_LIMIT - used) };
+  }
+
+  async recommendations(): Promise<RecommendationPage> {
+    const daily = this.dailyQuota();
+    return { items: (await this.rankedProfiles()).slice(0, daily.remaining), daily };
+  }
+
+  private async rankedProfiles(): Promise<Recommendation[]> {
     const user = this.requireUser();
     const exclude = [
       ...this.state.swiped.map((s) => s.profileId),
@@ -256,6 +277,11 @@ export class LocalApi implements Api {
     if (!getMockProfile(targetId) || this.state.blocked.includes(targetId)) {
       throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
     }
+    const daily = this.dailyQuota();
+    if (daily.remaining <= 0) {
+      throw new ApiError(429, 'daily_limit', '오늘 볼 수 있는 프로필을 모두 봤어요. 내일 새 프로필을 보여 드릴게요.', daily);
+    }
+    this.commit({ ...this.state, dailySwipes: { day: kstDay(), count: daily.used + 1 } });
     const swiped = [...this.state.swiped.filter((s) => s.profileId !== targetId), { profileId: targetId, liked }];
     if (!liked) {
       this.commit({ ...this.state, swiped });

@@ -12,13 +12,22 @@ export interface AppState {
   rooms: ChatRoom[];
   /** 차단한 프로필 id */
   blocked: string[];
+  /** 오늘(KST) 넘긴 프로필 수 */
+  dailySwipes: { day: string; count: number };
   /** 신고 기록 (데모: 이 기기에만 남는다) */
   reports: { targetId: string; roomId: string | null; reason: string; detail: string; createdAt: number }[];
 }
 
 const KEY = 'b-five:v1';
 
-export const EMPTY_STATE: AppState = { user: null, swiped: [], rooms: [], blocked: [], reports: [] };
+export const EMPTY_STATE: AppState = {
+  user: null,
+  swiped: [],
+  rooms: [],
+  blocked: [],
+  reports: [],
+  dailySwipes: { day: '', count: 0 },
+};
 
 export function loadState(): AppState {
   try {
@@ -30,6 +39,7 @@ export function loadState(): AppState {
       swiped: parsed.swiped ?? [],
       rooms: parsed.rooms ?? [],
       blocked: parsed.blocked ?? [],
+      dailySwipes: parsed.dailySwipes ?? { day: '', count: 0 },
       reports: parsed.reports ?? [],
     };
   } catch {
