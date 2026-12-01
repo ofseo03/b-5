@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { createApp } from './app.js';
 import { TokenSigner } from './auth.js';
+import { createCardWriter } from './persona/cardWriter.js';
 import { createPersonaEngine } from './persona/engine.js';
 import { attachRealtime } from './realtime.js';
 import { BFiveService } from './service.js';
@@ -11,8 +12,9 @@ import type { Store } from './store/store.js';
 const port = Number(process.env.PORT ?? 8787);
 const store: Store = process.env.DATABASE_URL ? new PgStore(process.env.DATABASE_URL) : new MemoryStore();
 const engine = createPersonaEngine();
+const cardWriter = createCardWriter();
 const signer = new TokenSigner();
-const service = new BFiveService(store, engine, {
+const service = new BFiveService(store, engine, cardWriter, {
   mockReplyDelayMs: Number(process.env.MOCK_REPLY_DELAY_MS ?? 1200),
 });
 

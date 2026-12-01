@@ -1,8 +1,9 @@
 import pg from 'pg';
 import { RuleError, type Answer, type Message, type NewMessage, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
 import { QUESTIONS } from '../domain/questions.js';
+import { keywordMatch } from '../domain/matching.js';
 import type { AnimalId, PersonaCard } from '../domain/types.js';
-import type { Store } from './store.js';
+import type { OnboardingDraft, Store } from './store.js';
 
 /**
  * PostgreSQL 저장소. 스키마는 database/migrations (데이터베이스 브랜치)를 따른다.
@@ -10,6 +11,7 @@ import type { Store } from './store.js';
  */
 export class PgStore implements Store {
   private pool: pg.Pool;
+  private onboardingDrafts = new Map<string, OnboardingDraft>();
 
   constructor(connectionString: string) {
     this.pool = new pg.Pool({ connectionString });
@@ -23,9 +25,23 @@ export class PgStore implements Store {
     }
   }
 
-  async createUser(nickname: string, animal: AnimalId) {
-    const { rows } = await this.q('INSERT INTO users (nickname, animal) VALUES ($1, $2) RETURNING *', [nickname, animal]);
+  async createUser(nickname: string, animal: AnimalId, passwordHash: string) {
+    const { rows } = await this.q(
+      'INSERT INTO users (nickname, animal, password_hash) VALUES ($1, $2, $3) RETURNING *',
+      [nickname, animal, passwordHash],
+    );
     return toUser(rows[0]);
+  }
+
+  /** 닉네임(ID) + 비밀번호 해시 조회. users 테이블에 password_hash 컬럼이 필요하다 (스키마 마이그레이션 예정) */
+  async getUserByNickname(nickname: string) {
+    const { rows } = await this.q(
+      'SELECT * FROM users WHERE btrim(nickname) = $1 AND deleted_at IS NULL AND password_hash IS NOT NULL',
+      [nickname.trim()],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    return { user: toUser(r), passwordHash: r.password_hash as string };
   }
 
   async getUser(id: string) {
@@ -37,6 +53,20 @@ export class PgStore implements Store {
     await this.q('DELETE FROM users WHERE id = $1 AND NOT is_mock', [id]);
   }
 
+  async getOnboardingDraft(userId: string) {
+    // 온보딩 진행 상태는 임시 데이터: DB 테이블이 없어(스키마 미변경) 메모리에 보관한다.
+    // 서버 재시작 시 진행 중인 온보딩은 처음부터 다시 시작된다.
+    return this.onboardingDrafts.get(userId) ?? null;
+  }
+
+  async saveOnboardingDraft(userId: string, draft: OnboardingDraft) {
+    this.onboardingDrafts.set(userId, structuredClone(draft));
+  }
+
+  async deleteOnboardingDraft(userId: string) {
+    this.onboardingDrafts.delete(userId);
+  }
+
   async savePersona(userId: string, answers: Answer[], persona: PersonaCard) {
     const client = await this.pool.connect();
     try {
@@ -45,17 +75,17 @@ export class PgStore implements Store {
       for (const a of answers) {
         const parent = QUESTIONS.some((q) => q.id === a.questionId) ? null : a.questionId.replace(/_more$/, '');
         await client.query(
-          'INSERT INTO persona_answers (user_id, question_id, parent_id, choice_ids, answer_text) VALUES ($1, $2, $3, $4, $5)',
-          [userId, a.questionId, parent, a.choiceIds, a.text],
+          'INSERT INTO persona_answers (user_id, question_id, parent_id, answer_text) VALUES ($1, $2, $3, $4)',
+          [userId, a.questionId, parent, a.text],
         );
       }
       await client.query(
-        `INSERT INTO personas (user_id, personality, tone, tone_style, hobbies, interests, "values")
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO personas (user_id, personality, tone, hobbies, "values", ideal)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (user_id) DO UPDATE SET personality = EXCLUDED.personality, tone = EXCLUDED.tone,
-           tone_style = EXCLUDED.tone_style, hobbies = EXCLUDED.hobbies, interests = EXCLUDED.interests,
-           "values" = EXCLUDED."values", updated_at = now()`,
-        [userId, persona.personality, persona.tone, persona.toneStyle, persona.hobbies, persona.interests, persona.values],
+           hobbies = EXCLUDED.hobbies, "values" = EXCLUDED."values", ideal = EXCLUDED.ideal,
+           updated_at = now()`,
+        [userId, persona.personality, persona.tone, persona.hobbies, persona.values, persona.ideal],
       );
       await client.query('COMMIT');
     } catch (err) {
@@ -73,26 +103,50 @@ export class PgStore implements Store {
     return {
       personality: r.personality,
       tone: r.tone,
-      toneStyle: r.tone_style,
       hobbies: r.hobbies,
-      interests: r.interests,
       values: r.values,
+      ideal: r.ideal,
       intro: r.intro,
     };
   }
 
   async recommend(userId: string, limit: number): Promise<Recommendation[]> {
+    // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 명사 코사인 매칭으로 계산한다.
+    const me = await this.getPersona(userId);
+    if (!me) return [];
     const { rows } = await this.q(
-      `SELECT r.*, u.is_mock, u.created_at FROM recommend_profiles($1, $2) r JOIN users u ON u.id = r.user_id`,
-      [userId, limit],
+      `SELECT u.id, u.nickname, u.animal, u.is_mock, u.created_at,
+              p.personality, p.tone, p.hobbies, p."values", p.ideal, p.intro
+       FROM users u
+       JOIN personas p ON p.user_id = u.id
+       WHERE u.id <> $1 AND u.deleted_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.swiper_id = $1 AND s.target_id = u.id)
+         AND NOT EXISTS (
+           SELECT 1 FROM chat_rooms r
+           WHERE r.closed_at IS NULL
+             AND least(r.initiator_id, r.partner_id) = least($1, u.id)
+             AND greatest(r.initiator_id, r.partner_id) = greatest($1, u.id)
+         )`,
+      [userId],
     );
-    return rows.map((r) => ({
-      user: { id: r.user_id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at },
-      intro: r.intro,
-      score: r.score,
-      common: r.common,
-      different: r.different,
-    }));
+    return rows
+      .map((r) => {
+        const card = {
+          personality: r.personality,
+          tone: r.tone,
+          hobbies: r.hobbies,
+          values: r.values,
+          ideal: r.ideal,
+        };
+        const m = keywordMatch(me, card);
+        return {
+          user: { id: r.id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at },
+          intro: r.intro,
+          ...m,
+        };
+      })
+      .sort((a, b) => b.score - a.score || b.common.length - a.common.length || +a.user.createdAt - +b.user.createdAt)
+      .slice(0, limit);
   }
 
   async swipe(swiperId: string, targetId: string, liked: boolean) {
