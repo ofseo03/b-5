@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { ANIMALS } from '../data/animals';
 import { AnimalAvatar } from '../components/ui';
 import type { AnimalId } from '../types';
@@ -7,6 +7,10 @@ const NICK_MIN = 2;
 const NICK_MAX = 10;
 const PASSWORD_MIN = 6;
 const PASSWORD_MAX = 64;
+/** 상하 스와이프 판정 */
+const NAV_THRESHOLD = 90;
+const REVEAL_MAX = 200;
+const VERT_DEAD = 24;
 
 function onlyDigits(value: string): string {
   return value.replace(/\D+/g, '').slice(0, PASSWORD_MAX);
@@ -25,6 +29,31 @@ export function Onboarding({
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [navDx, setNavDx] = useState(0);
+  const [snapping, setSnapping] = useState(false);
+  const navStart = useRef<number | null>(null);
+  const screenRef = useRef<HTMLElement | null>(null);
+  const heroRef = useRef<HTMLDivElement | null>(null);
+  /** 히어로 텍스트가 화면 밖으로 잘리지 않는 최대 이동폭 */
+  const heroMaxShift = useRef(REVEAL_MAX);
+
+  const measureHeroShift = () => {
+    const screen = screenRef.current;
+    const hero = heroRef.current;
+    if (!screen || !hero) return;
+    /** 힌트 줄(hero__hint)은 드래그 중 페이드아웃되므로 한계 계산에서 제외 */
+    const measured = Array.from(hero.children).filter(
+      (el) => !(el as HTMLElement).classList.contains('hero__hint'),
+    );
+    let textW = 0;
+    for (const el of measured) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      textW = Math.max(textW, range.getBoundingClientRect().width);
+    }
+    const free = (screen.clientWidth - textW) / 2 - 12;
+    heroMaxShift.current = Math.max(0, free);
+  };
 
   const trimmed = nickname.trim();
   const lengthOk = trimmed.length >= NICK_MIN && trimmed.length <= NICK_MAX;
@@ -42,8 +71,62 @@ export function Onboarding({
   };
 
   if (step === 'intro') {
+    /** 인트로 좌우 스와이프: 오른쪽=회원가입, 왼쪽=로그인.
+        텍스트 이동 진행률과 패널 오픈을 동기화 — 텍스트가 끝에 닿으면 패널도 정확히 다 열린다 */
+    const heroMax = Math.max(1, heroMaxShift.current);
+    const progress = Math.min(Math.abs(navDx), heroMax) / heroMax; // 0 → 1
+    const signupReveal = navDx > VERT_DEAD ? progress * REVEAL_MAX : 0; // 오른쪽으로 밀기 → 왼쪽에서 회원가입 패널
+    const loginReveal = navDx < -VERT_DEAD ? progress * REVEAL_MAX : 0; // 왼쪽으로 밀기 → 오른쪽에서 로그인 패널
+    const revealOpacity = (px: number) => Math.min(1, px / 100);
+    /** 드래그는 계속 반영되되, 텍스트는 잘리지 않는 선까지만 이동 */
+    const heroDx = Math.max(-heroMaxShift.current, Math.min(heroMaxShift.current, navDx));
     return (
-      <main className="screen screen--center">
+      <main
+        ref={screenRef}
+        className="screen screen--center tab-body--vnav"
+        onPointerDown={(e) => {
+          navStart.current = e.clientX;
+          measureHeroShift();
+          setSnapping(false);
+          setNavDx(0);
+        }}
+        onPointerMove={(e) => {
+          if (navStart.current !== null) setNavDx(e.clientX - navStart.current);
+        }}
+        onPointerUp={() => {
+          if (navStart.current === null) return;
+          const d = navDx;
+          navStart.current = null;
+          setNavDx(0);
+          if (d > NAV_THRESHOLD) setStep('signup');
+          else if (d < -NAV_THRESHOLD) setStep('login');
+          else if (d !== 0) setSnapping(true); // 놓친 드래그는 스프링처럼 제자리 복귀
+        }}
+        onPointerCancel={() => {
+          navStart.current = null;
+          setNavDx(0);
+        }}
+      >
+        <div
+          className="nav-preview nav-preview--right"
+          style={{
+            clipPath: `inset(0 0 0 calc(100% - ${loginReveal}px))`,
+            opacity: revealOpacity(loginReveal),
+          }}
+          aria-hidden
+        >
+          <span className="nav-preview__title">로그인</span>
+        </div>
+        <div
+          className="nav-preview nav-preview--left"
+          style={{
+            clipPath: `inset(0 calc(100% - ${signupReveal}px) 0 0)`,
+            opacity: revealOpacity(signupReveal),
+          }}
+          aria-hidden
+        >
+          <span className="nav-preview__title">회원가입</span>
+        </div>
         <div className="hero__orbit" aria-hidden>
           <span className="hero__orbit-pos" style={{ '--step': '0' } as CSSProperties}>
             <span className="hero__orbit-item">🐱</span>
@@ -62,17 +145,19 @@ export function Onboarding({
           </span>
           <span className="hero__orbit-ring" />
         </div>
-        <div className="hero">
+        <div
+          ref={heroRef}
+          className={`hero nav-content${snapping ? ' nav-content--snap' : ''}`}
+          style={{ transform: `translateX(${snapping ? 0 : heroDx}px)` }}
+        >
           <h1 className="hero__title">B-Five</h1>
           <p className="hero__sub">페르소나부터 만나는 새로운 시작</p>
-        </div>
-        <div className="hero__actions">
-          <button className="btn btn--primary btn--block" onClick={() => setStep('signup')}>
-            회원가입
-          </button>
-          <button className="btn btn--ghost btn--block" onClick={() => setStep('login')}>
-            로그인
-          </button>
+          <p
+            className="muted small hero__hint"
+            style={{ opacity: navDx === 0 || snapping ? 1 : Math.max(0, 1 - Math.abs(navDx) / 50) }}
+          >
+            오른쪽으로 밀어 회원가입 · 왼쪽으로 밀어 로그인
+          </p>
         </div>
       </main>
     );

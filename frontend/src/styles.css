@@ -73,6 +73,9 @@ p {
 }
 .screen--center {
   justify-content: center;
+  /* 궤도(420px 원)가 앱 컬럼 밖으로 나가지 못하게 클리핑 */
+  position: relative;
+  overflow: hidden;
 }
 .screen__title {
   font-size: 22px;
@@ -200,16 +203,18 @@ p {
   gap: 8px;
 }
 /* 온보딩 배경: 텍스트를 둘러싼 거대 궤도.
-   궤도 원이 화면 중앙에 있고, 동물들이 텍스트 주위를 공전한다.
-   원 둘레가 화면보다 커서 좌우 구간은 화면 밖 — 위/아래 호를 지나는 동물들만 보인다. */
+   궤도 원이 앱 컬럼(480px) 중앙에 있고, 동물들이 텍스트 주위를 공전한다.
+   앱보다 넓은 화면에서는 좌우 구간이 앱 영역 밖으로 나간다 — 위/아래 호를 지나는 동물들만 보인다. */
 .hero__orbit {
-  position: fixed;
+  /* 궤도 지름 — 앱 화면(480px) 안에 통째로 들어오는 크기 */
+  --orbit-d: 420px;
+  position: absolute;
   top: 50%;
   left: 50%;
-  width: 700px;
-  height: 700px;
-  margin-left: -350px;
-  margin-top: -350px;
+  width: var(--orbit-d);
+  height: var(--orbit-d);
+  margin-left: calc(var(--orbit-d) / -2);
+  margin-top: calc(var(--orbit-d) / -2);
   pointer-events: none;
   z-index: 0;
   opacity: 0.9;
@@ -227,7 +232,7 @@ p {
   left: 50%;
   width: 0;
   height: 0;
-  transform: rotate(calc(var(--step) * 72deg)) translate(350px);
+  transform: rotate(calc(var(--step) * 72deg)) translate(calc(var(--orbit-d) / 2));
   animation: orbit-spin 60s linear infinite;
   animation-delay: calc(var(--step) * -12s);
 }
@@ -270,10 +275,10 @@ p {
 }
 @keyframes orbit-spin {
   from {
-    transform: rotate(calc(var(--step) * 72deg)) translate(350px);
+    transform: rotate(calc(var(--step) * 72deg)) translate(calc(var(--orbit-d) / 2));
   }
   to {
-    transform: rotate(calc(360deg + var(--step) * 72deg)) translate(350px);
+    transform: rotate(calc(360deg + var(--step) * 72deg)) translate(calc(var(--orbit-d) / 2));
   }
 }
 @keyframes orbit-counter {
@@ -298,6 +303,9 @@ p {
 .hero__sub {
   color: var(--muted);
   line-height: 1.55;
+}
+.hero__hint {
+  transition: opacity 0.2s ease;
 }
 .steps {
   list-style: none;
@@ -672,6 +680,40 @@ p {
   width: 100%;
   max-width: 480px;
   transform: translateX(-50%);
+}
+/* 인트로 좌우 스와이프 미리보기 — 앱 컬럼 가장자리에 붙는 작은 패널.
+   드래그 중 clip-path로 서랍처럼 열리고, opacity는 드래그 거리에 비례해 페이드인/아웃된다 */
+.nav-preview--left,
+.nav-preview--right {
+  top: 50%;
+  bottom: auto;
+  width: 200px;
+  padding: 14px 18px;
+  transform: translateY(-50%);
+  transition: opacity 0.15s ease;
+  align-items: flex-start;
+}
+.nav-preview--left {
+  left: 0;
+  right: auto;
+  border-radius: 0 20px 20px 0;
+  border-right: 1px solid var(--line);
+}
+.nav-preview--right {
+  left: auto;
+  right: 0;
+  align-items: flex-end;
+  border-radius: 20px 0 0 20px;
+  border-left: 1px solid var(--line);
+}
+.nav-preview--left .nav-preview__title,
+.nav-preview--right .nav-preview__title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.nav-content--snap {
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .nav-content {
   position: relative;

@@ -144,11 +144,6 @@ export function Questionnaire({
     commit({ questionId: q.id, choiceIds: [], text: body }, body);
   };
 
-  const skipFollow = () => {
-    if (step.kind !== 'follow' || typing || busy) return;
-    commit({ questionId: q.id, choiceIds: [], text: '' }, '건너뛰기');
-  };
-
   const prev = () => {
     if (index === 0 || typing || busy) {
       if (index === 0) onBack();
@@ -290,14 +285,6 @@ export function Questionnaire({
       <footer className="chat__footer">
         {piiWarn && <p className="field__help field__help--error">{piiWarn}</p>}
         {serverError && <p className="field__help field__help--error">{serverError}</p>}
-
-        {isFollow && (
-          <div className="choices">
-            <button type="button" className="choice" onClick={skipFollow}>
-              건너뛰기
-            </button>
-          </div>
-        )}
 
         <form
           className="composer"
