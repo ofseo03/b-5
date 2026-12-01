@@ -1,4 +1,5 @@
-import type { AnimalId, Answer, ChatMessage, PersonaCard } from '../types';
+import type { ReportReason } from '../data/reportReasons';
+import type { AnimalId, Answer, ChatMessage, Choice } from '../types';
 
 /** 백엔드 API(backend/README.md)와 같은 모양의 데이터 */
 export interface Me {
@@ -35,10 +36,46 @@ export interface RoomView {
   lastMessage?: ChatMessage | null;
 }
 
+/** 화면에 보여 주는 페르소나 카드: 취미 · 성격 · 말투 · 가치관 · 이상적인 하루 */
+export interface PersonaView {
+  personality: string[];
+  tone: string;
+  hobbies: string[];
+  values: string[];
+  ideal: string;
+}
+
 export interface Session {
   user: Me;
-  persona: PersonaCard | null;
+  persona: PersonaView | null;
 }
+
+/** 온보딩 질문. 서버 모드는 자유 서술만, 데모 모드는 선택지가 함께 올 수 있다 */
+export interface OnboardingQuestion {
+  id: string;
+  title: string;
+  helper?: string;
+  textPlaceholder?: string;
+  choices?: Choice[];
+  select?: 'single' | 'multi' | 'none';
+  maxSelect?: number;
+  /** false면 선택지만 골라도 넘어갈 수 있다 (기본 true) */
+  textRequired?: boolean;
+}
+
+/** 진행 상황: 메인 질문 몇 번째(0부터)인지, 꼬리 질문을 몇 개 썼는지 */
+export interface OnboardingProgress {
+  index: number;
+  total: number;
+  followUpsUsed: number;
+  maxFollowUps: number;
+}
+
+/** 온보딩 한 단계: 다음 질문 / 꼬리 질문 / 완성된 페르소나 */
+export type OnboardingStep =
+  | ({ step: 'question'; question: OnboardingQuestion } & OnboardingProgress)
+  | ({ step: 'followUp'; question: OnboardingQuestion } & OnboardingProgress)
+  | { step: 'done'; persona: PersonaView };
 
 export type ApiEvent =
   | { type: 'message'; roomId: string; message: ChatMessage }
@@ -62,9 +99,15 @@ export class ApiError extends Error {
  */
 export interface Api {
   readonly mode: 'local' | 'remote';
+  /** true면 닉네임 + 비밀번호(숫자)로 가입·로그인한다 (서버 모드) */
+  readonly accounts: boolean;
   restore(): Promise<Session | null>;
-  signUp(nickname: string, animal: AnimalId): Promise<Me>;
-  savePersona(answers: Answer[]): Promise<PersonaCard>;
+  signUp(nickname: string, animal: AnimalId, password?: string): Promise<Me>;
+  login(nickname: string, password: string): Promise<Session>;
+  /** 온보딩을 시작하거나 이어서 한다 */
+  startOnboarding(): Promise<OnboardingStep>;
+  /** 지금 질문(또는 꼬리 질문)에 답한다 */
+  answerOnboarding(answer: Answer): Promise<OnboardingStep>;
   recommendations(): Promise<Recommendation[]>;
   swipe(targetId: string, liked: boolean): Promise<RoomView | null>;
   resetPassed(): Promise<void>;
@@ -73,6 +116,10 @@ export interface Api {
   send(roomId: string, text: string, confirmPersonalInfo?: boolean): Promise<{ room: RoomView; messages: ChatMessage[] }>;
   switchToReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
   leave(roomId: string): Promise<void>;
+  /** 차단: 열린 방이 닫히고, 서로 추천에 나오지 않는다. 상대에게 알리지 않는다 */
+  block(targetId: string): Promise<void>;
+  /** 신고: 기록을 남기고 차단도 함께 한다 */
+  report(input: { targetId: string; roomId?: string; reason: ReportReason; detail?: string }): Promise<void>;
   deleteAll(): Promise<void>;
   subscribe(listener: (e: ApiEvent) => void): () => void;
 }

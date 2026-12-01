@@ -54,7 +54,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.query("DELETE FROM chat_rooms; DELETE FROM swipes; DELETE FROM users WHERE NOT is_mock;");
+  await db.query("DELETE FROM reports; DELETE FROM blocks; DELETE FROM chat_rooms; DELETE FROM swipes; DELETE FROM users WHERE NOT is_mock;");
 });
 
 describe('스키마 가드레일', () => {
@@ -219,5 +219,50 @@ describe('채팅방', () => {
     await expect(say(room.id, me, '또 안녕')).rejects.toThrow(/closed/);
     // 방을 나가면 같은 상대와 새 방을 열 수 있다
     await expect(newRoom(me, HONG)).resolves.toBeTruthy();
+  });
+});
+
+describe('신고 · 차단', () => {
+  const block = (a, b) => db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [a, b]);
+
+  it('차단하면 열린 방이 닫히고, 새 방을 열 수 없다', async () => {
+    const me = await newUser();
+    const room = await newRoom(me, HONG);
+    await block(me, HONG);
+    const { rows } = await db.query('SELECT closed_at, closed_by FROM chat_rooms WHERE id = $1', [room.id]);
+    expect(rows[0].closed_at).not.toBeNull();
+    expect(rows[0].closed_by).toBe(me);
+    await expect(newRoom(me, HONG)).rejects.toThrow(/blocked/);
+    await expect(newRoom(HONG, me)).rejects.toThrow(/blocked/);
+  });
+
+  it('차단한 사이는 서로의 추천에 나오지 않는다', async () => {
+    const me = await newUser();
+    const other = await newUser('책 읽는 곰', 'bear');
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await newPersona(other, ['카페 탐방'], ['배려']);
+    await block(other, me);
+    const mine = (await db.query('SELECT user_id FROM recommend_profiles($1)', [me])).rows.map((r) => r.user_id);
+    const theirs = (await db.query('SELECT user_id FROM recommend_profiles($1)', [other])).rows.map((r) => r.user_id);
+    expect(mine).not.toContain(other);
+    expect(theirs).not.toContain(me);
+    expect(mine).toContain(YOUNGHEE);
+  });
+
+  it('자기 자신은 차단할 수 없다', async () => {
+    const me = await newUser();
+    await expect(block(me, me)).rejects.toThrow();
+  });
+
+  it('신고 사유는 정해진 것만, 계정을 지워도 신고 기록은 남는다', async () => {
+    const me = await newUser();
+    const other = await newUser('책 읽는 곰', 'bear');
+    const ins = (reason) =>
+      db.query('INSERT INTO reports (reporter_id, target_id, reason, detail) VALUES ($1, $2, $3, $4)', [me, other, reason, '불쾌한 말']);
+    await expect(ins('weird')).rejects.toThrow();
+    await ins('abuse');
+    await db.query('DELETE FROM users WHERE id = $1', [other]);
+    const { rows } = await db.query('SELECT reporter_id, target_id, status FROM reports');
+    expect(rows).toEqual([{ reporter_id: me, target_id: null, status: 'open' }]);
   });
 });

@@ -70,6 +70,8 @@ export interface UserProfile {
   nickname: string;
   animal: AnimalId;
   persona: PersonaCard;
+  /** 마음 맞는 사람과 보내고 싶은 하루 (가입 질문 답변 원문) */
+  ideal?: string;
   createdAt: number;
 }
 

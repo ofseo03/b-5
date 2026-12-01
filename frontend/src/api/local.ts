@@ -1,4 +1,6 @@
 import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
+import { MAX_FOLLOW_UPS, QUESTIONS } from '../data/questions';
+import { REPORT_DETAIL_MAX, REPORT_REASONS } from '../data/reportReasons';
 import { addMessages, createRoom, makeMessage, startRealChat, visibleMessages } from '../lib/chatRoom';
 import { uid } from '../lib/id';
 import { josa } from '../lib/josa';
@@ -7,8 +9,51 @@ import { buildPersona } from '../lib/persona';
 import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
 import { CRISIS_NOTICE, ROLE_NOTICE, detectPersonalInfo, isCounselingQuestion, isCrisisSignal } from '../lib/safety';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
-import type { AnimalId, Answer, ChatMessage, ChatRoom } from '../types';
-import { ApiError, type Api, type ApiEvent, type Me, type Recommendation, type RoomView, type Session } from './types';
+import type { AnimalId, Answer, ChatMessage, ChatRoom, FollowUpQuestion, PersonaCard, Question } from '../types';
+import {
+  ApiError,
+  type Api,
+  type ApiEvent,
+  type Me,
+  type OnboardingQuestion,
+  type OnboardingStep,
+  type PersonaView,
+  type Recommendation,
+  type RoomView,
+  type Session,
+} from './types';
+
+/** 데모용 페르소나 카드를 화면용으로 바꾼다 */
+export function localPersonaView(persona: PersonaCard, ideal = ''): PersonaView {
+  return {
+    personality: persona.personality,
+    tone: persona.tone,
+    hobbies: persona.hobbies,
+    values: persona.values,
+    ideal,
+  };
+}
+
+function questionView(q: Question): OnboardingQuestion {
+  return {
+    id: q.id,
+    title: q.title,
+    helper: q.helper,
+    textPlaceholder: q.textPlaceholder,
+    choices: q.choices,
+    select: q.select,
+    maxSelect: q.maxSelect,
+    textRequired: q.select === 'none' || Boolean(q.textRequired),
+  };
+}
+
+/** 진행 중인 온보딩 (메모리에만 둔다) */
+interface LocalOnboarding {
+  answers: Answer[];
+  /** 지금 답할 꼬리 질문 */
+  pendingFollowUp: FollowUpQuestion | null;
+  followUpsUsed: number;
+}
 
 /**
  * 브라우저 안에서만 동작하는 데모용 데이터 계층.
@@ -16,6 +61,8 @@ import { ApiError, type Api, type ApiEvent, type Me, type Recommendation, type R
  */
 export class LocalApi implements Api {
   readonly mode = 'local' as const;
+  readonly accounts = false;
+  private onboarding: LocalOnboarding | null = null;
   private state: AppState = loadState();
   private listeners = new Set<(e: ApiEvent) => void>();
   /** 가입 질문을 마치기 전까지는 저장하지 않는다 (원래 흐름과 같음) */
@@ -75,10 +122,77 @@ export class LocalApi implements Api {
 
   async restore(): Promise<Session | null> {
     const u = this.state.user;
-    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona } : null;
+    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: this.personaView() } : null;
   }
 
-  async signUp(nickname: string, animal: AnimalId): Promise<Me> {
+  private personaView(): PersonaView | null {
+    const u = this.state.user;
+    return u ? localPersonaView(u.persona, u.ideal ?? '') : null;
+  }
+
+  async login(): Promise<Session> {
+    throw new ApiError(400, 'not_supported', '데모 모드에서는 로그인 없이 이 기기에 저장돼요.');
+  }
+
+  private step(): OnboardingStep {
+    const o = this.onboarding!;
+    const answered = (id: string) => o.answers.some((a) => a.questionId === id);
+    const progress = (parentId: string) => ({
+      index: QUESTIONS.findIndex((q) => q.id === parentId),
+      total: QUESTIONS.length,
+      followUpsUsed: o.followUpsUsed - (o.pendingFollowUp ? 1 : 0),
+      maxFollowUps: MAX_FOLLOW_UPS,
+    });
+    if (o.pendingFollowUp) {
+      const fu = o.pendingFollowUp;
+      return {
+        step: 'followUp',
+        question: { id: fu.id, title: fu.title, textPlaceholder: fu.textPlaceholder, textRequired: true },
+        ...progress(fu.parentId),
+      };
+    }
+    const next = QUESTIONS.find((q) => !answered(q.id))!;
+    return { step: 'question', question: questionView(next), ...progress(next.id) };
+  }
+
+  async startOnboarding(): Promise<OnboardingStep> {
+    if (!this.draft && !this.state.user) throw new ApiError(401, 'unauthorized', '다시 시작해 주세요.');
+    this.onboarding = { answers: [], pendingFollowUp: null, followUpsUsed: 0 };
+    return this.step();
+  }
+
+  async answerOnboarding(answer: Answer): Promise<OnboardingStep> {
+    const o = this.onboarding;
+    if (!o) throw new ApiError(409, 'onboarding_required', '질문을 처음부터 다시 시작해 주세요.');
+    const expected = o.pendingFollowUp?.id ?? QUESTIONS.find((q) => !o.answers.some((a) => a.questionId === q.id))?.id;
+    if (answer.questionId !== expected) throw new ApiError(422, 'invalid_answer', '질문 순서대로 답해 주세요.');
+    if (detectPersonalInfo(answer.text).length) {
+      throw new ApiError(422, 'personal_info', '개인정보는 페르소나 생성에 필요하지 않아요.');
+    }
+    o.answers.push(answer);
+
+    if (o.pendingFollowUp) {
+      o.pendingFollowUp = null;
+    } else {
+      const q = QUESTIONS.find((x) => x.id === answer.questionId)!;
+      const fu = o.followUpsUsed < MAX_FOLLOW_UPS ? (q.followUp?.(answer) ?? null) : null;
+      if (fu) {
+        o.pendingFollowUp = fu;
+        o.followUpsUsed += 1;
+        return this.step();
+      }
+    }
+
+    if (QUESTIONS.every((q) => o.answers.some((a) => a.questionId === q.id))) {
+      const answers = o.answers;
+      this.onboarding = null;
+      await this.savePersona(answers);
+      return { step: 'done', persona: this.personaView()! };
+    }
+    return this.step();
+  }
+
+  async signUp(nickname: string, animal: AnimalId, _password?: string): Promise<Me> {
     const pii = detectPersonalInfo(nickname);
     if (pii.length) throw new ApiError(422, 'personal_info', '개인정보 대신 별명을 써 주세요.', { kinds: pii });
     this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal };
@@ -89,7 +203,8 @@ export class LocalApi implements Api {
     const base = this.draft ?? this.state.user;
     if (!base) throw new ApiError(401, 'unauthorized', '다시 시작해 주세요.');
     const persona = buildPersona(answers);
-    const user = { id: base.id, nickname: base.nickname, animal: base.animal, persona, createdAt: Date.now() };
+    const ideal = answers.find((a) => a.questionId === 'ideal')?.text.trim() ?? '';
+    const user = { id: base.id, nickname: base.nickname, animal: base.animal, persona, ideal, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
     this.commit(this.draft && this.draft.id !== this.state.user?.id ? { ...EMPTY_STATE, user } : { ...this.state, user });
     this.draft = null;
@@ -98,7 +213,11 @@ export class LocalApi implements Api {
 
   async recommendations(): Promise<Recommendation[]> {
     const user = this.requireUser();
-    const exclude = [...this.state.swiped.map((s) => s.profileId), ...this.state.rooms.map((r) => r.partnerId)];
+    const exclude = [
+      ...this.state.swiped.map((s) => s.profileId),
+      ...this.state.rooms.map((r) => r.partnerId),
+      ...this.state.blocked,
+    ];
     return rankProfiles(user.persona, MOCK_PROFILES, exclude).map((m) => {
       const p = getMockProfile(m.profileId)!;
       return {
@@ -112,7 +231,9 @@ export class LocalApi implements Api {
 
   async swipe(targetId: string, liked: boolean): Promise<RoomView | null> {
     this.requireUser();
-    if (!getMockProfile(targetId)) throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    if (!getMockProfile(targetId) || this.state.blocked.includes(targetId)) {
+      throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    }
     const swiped = [...this.state.swiped.filter((s) => s.profileId !== targetId), { profileId: targetId, liked }];
     if (!liked) {
       this.commit({ ...this.state, swiped });
@@ -221,6 +342,29 @@ export class LocalApi implements Api {
   async leave(roomId: string) {
     this.requireRoom(roomId);
     this.commit({ ...this.state, rooms: this.state.rooms.filter((r) => r.id !== roomId) });
+  }
+
+  async block(targetId: string) {
+    this.requireUser();
+    if (!getMockProfile(targetId)) throw new ApiError(404, 'not_found', '상대를 찾을 수 없어요.');
+    this.commit({
+      ...this.state,
+      blocked: this.state.blocked.includes(targetId) ? this.state.blocked : [...this.state.blocked, targetId],
+      rooms: this.state.rooms.filter((r) => r.partnerId !== targetId),
+    });
+  }
+
+  async report(input: { targetId: string; roomId?: string; reason: string; detail?: string }) {
+    this.requireUser();
+    if (!REPORT_REASONS.some((r) => r.id === input.reason)) throw new ApiError(422, 'invalid_reason', '신고 사유를 골라 주세요.');
+    const detail = (input.detail ?? '').trim();
+    if (detail.length > REPORT_DETAIL_MAX) {
+      throw new ApiError(422, 'invalid_detail', `내용은 ${REPORT_DETAIL_MAX}자 이내로 적어 주세요.`);
+    }
+    if (!getMockProfile(input.targetId)) throw new ApiError(404, 'not_found', '상대를 찾을 수 없어요.');
+    const report = { targetId: input.targetId, roomId: input.roomId ?? null, reason: input.reason, detail, createdAt: Date.now() };
+    this.commit({ ...this.state, reports: [...this.state.reports, report] });
+    await this.block(input.targetId);
   }
 
   async deleteAll() {

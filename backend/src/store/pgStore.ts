@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { RuleError, type Answer, type Message, type NewMessage, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
+import { RuleError, type Answer, type Message, type NewMessage, type NewReport, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { keywordMatch } from '../domain/matching.js';
 import type { AnimalId, PersonaCard } from '../domain/types.js';
@@ -120,6 +120,7 @@ export class PgStore implements Store {
        FROM users u
        JOIN personas p ON p.user_id = u.id
        WHERE u.id <> $1 AND u.deleted_at IS NULL
+         AND NOT is_blocked($1, u.id)
          AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.swiper_id = $1 AND s.target_id = u.id)
          AND NOT EXISTS (
            SELECT 1 FROM chat_rooms r
@@ -228,6 +229,26 @@ export class PgStore implements Store {
     return rows.map(toMessage);
   }
 
+  async block(blockerId: string, blockedId: string) {
+    // 열린 방은 DB 트리거(blocks_close_rooms)가 닫는다
+    await this.q('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [blockerId, blockedId]);
+  }
+
+  async isBlocked(a: string, b: string) {
+    const { rows } = await this.q<{ blocked: boolean }>('SELECT is_blocked($1, $2) AS blocked', [a, b]);
+    return rows[0].blocked;
+  }
+
+  async addReport(r: NewReport) {
+    await this.q('INSERT INTO reports (reporter_id, target_id, room_id, reason, detail) VALUES ($1, $2, $3, $4, $5)', [
+      r.reporterId,
+      r.targetId,
+      r.roomId,
+      r.reason,
+      r.detail,
+    ]);
+  }
+
   async close() {
     await this.pool.end();
   }
@@ -274,6 +295,7 @@ const MESSAGE_CODES: [RegExp, RuleError['code']][] = [
   [/not a room member|1:1 only|room not found/, 'not_member'],
   [/chat_rooms_one_open_pair/, 'room_exists'],
   [/follow-up questions/, 'follow_up_limit'],
+  [/blocked each other/, 'blocked'],
 ];
 
 function toRuleError(err: unknown): unknown {

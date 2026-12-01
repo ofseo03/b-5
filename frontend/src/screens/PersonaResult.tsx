@@ -1,6 +1,5 @@
 import { Notice, PersonaCardView } from '../components/ui';
-import type { Me } from '../api';
-import type { PersonaCard } from '../types';
+import type { Me, PersonaView } from '../api';
 
 export function PersonaResult({
   user,
@@ -9,7 +8,7 @@ export function PersonaResult({
   onRetry,
 }: {
   user: Me;
-  persona: PersonaCard;
+  persona: PersonaView;
   onContinue: () => void;
   onRetry: () => void;
 }) {

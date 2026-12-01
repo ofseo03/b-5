@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ApiError, createApi, type Recommendation, type RoomView, type Session } from './api';
+import { ApiError, createApi, type PersonaView, type Recommendation, type RoomView, type Session } from './api';
 import { Notice } from './components/ui';
 import { ChatList } from './screens/ChatList';
 import { ChatRoomScreen } from './screens/ChatRoomScreen';
@@ -8,7 +8,7 @@ import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
 import { PersonaResult } from './screens/PersonaResult';
 import { Questionnaire } from './screens/Questionnaire';
-import type { AnimalId, Answer } from './types';
+import type { AnimalId } from './types';
 
 type Tab = 'explore' | 'chats' | 'me';
 type View =
@@ -27,6 +27,7 @@ export default function App() {
   const [rooms, setRooms] = useState<RoomView[]>([]);
   const [hasPassed, setHasPassed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const fail = (err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -42,7 +43,8 @@ export default function App() {
       .restore()
       .then((s) => {
         setSession(s);
-        setView(s?.persona ? { name: 'main', tab: 'explore' } : { name: 'onboarding' });
+        // 가입만 하고 질문을 다 마치지 못했다면 이어서 답한다
+        setView(s?.persona ? { name: 'main', tab: 'explore' } : s ? { name: 'questions' } : { name: 'onboarding' });
       })
       .catch((err) => {
         setView({ name: 'onboarding' });
@@ -77,17 +79,24 @@ export default function App() {
     [api, view.name],
   );
 
-  const handleOnboarding = async (nickname: string, animal: AnimalId) => {
-    const user = await api.signUp(nickname, animal);
+  const handleOnboarding = async (nickname: string, animal: AnimalId, password: string) => {
+    const user = await api.signUp(nickname, animal, password);
     setSession({ user, persona: null });
     setView({ name: 'questions' });
   };
 
-  const handleAnswers = async (answers: Answer[]) => {
-    const persona = await api.savePersona(answers);
+  const handleLogin = async (nickname: string, password: string) => {
+    const s = await api.login(nickname, password);
+    setSession(s);
+    setView(s.persona ? { name: 'main', tab: 'explore' } : { name: 'questions' });
+  };
+
+  const handlePersona = (persona: PersonaView) => {
     setSession((s) => (s ? { ...s, persona } : s));
     setView({ name: 'result' });
   };
+
+  const onboardingScreen = <Onboarding onDone={handleOnboarding} onLogin={handleLogin} accounts={api.accounts} />;
 
   const handleSwipe = async (profileId: string, liked: boolean) => {
     try {
@@ -122,13 +131,15 @@ export default function App() {
       );
       break;
     case 'onboarding':
-      content = <Onboarding onDone={handleOnboarding} />;
+      content = onboardingScreen;
       break;
     case 'questions':
       content = (
         <Questionnaire
-          onDone={handleAnswers}
-          onBack={() => setView(session?.persona ? { name: 'main', tab: 'me' } : { name: 'onboarding' })}
+          start={() => api.startOnboarding()}
+          answer={(a) => api.answerOnboarding(a)}
+          onDone={handlePersona}
+          onBack={session?.persona ? () => setView({ name: 'main', tab: 'me' }) : undefined}
         />
       );
       break;
@@ -150,6 +161,10 @@ export default function App() {
           roomId={view.roomId}
           myNickname={session.user.nickname}
           onBack={() => setView({ name: 'main', tab: 'chats' })}
+          onBlocked={(message) => {
+            setNotice(message);
+            setView({ name: 'main', tab: 'explore' });
+          }}
           onLeave={async () => {
             try {
               await api.leave(view.roomId);
@@ -163,7 +178,7 @@ export default function App() {
       break;
     case 'main': {
       if (!session?.persona) {
-        content = <Onboarding onDone={handleOnboarding} />;
+        content = onboardingScreen;
         break;
       }
       const tab = view.tab;
@@ -224,6 +239,16 @@ export default function App() {
           <Notice tone="warn">
             {error}{' '}
             <button className="link-btn" onClick={() => setError(null)}>
+              닫기
+            </button>
+          </Notice>
+        </div>
+      )}
+      {notice && (
+        <div className="app-error" role="status">
+          <Notice tone="safe">
+            {notice}{' '}
+            <button className="link-btn" onClick={() => setNotice(null)}>
               닫기
             </button>
           </Notice>

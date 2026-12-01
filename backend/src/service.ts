@@ -2,6 +2,15 @@ import { EventEmitter } from 'node:events';
 import { RuleError, type Answer, type Message, type Persona, type Room, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
+import { josa } from './domain/josa.js';
+import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
+import {
+  CRISIS_NOTICE,
+  ROLE_NOTICE,
+  detectPersonalInfo,
+  isCounselingQuestion,
+  isCrisisSignal,
+} from './domain/safety.js';
 import type { AnimalId, MockProfile, Question } from './domain/types.js';
 import { canSee } from './domain/visibility.js';
 import { QUESTION_SECTION, type CardWriter, type Section, type SectionResult } from './persona/cardWriter.js';
@@ -74,6 +83,8 @@ export class BFiveService {
   async createUser(nickname: string, animal: string, password: string): Promise<User> {
     const name = nickname.trim();
     if (name.length < 2 || name.length > 10) throw new HttpError(422, 'invalid_nickname', '닉네임은 2~10자로 정해 주세요.');
+    const pii = detectPersonalInfo(name);
+    if (pii.length) throw new HttpError(422, 'personal_info', '개인정보 대신 별명을 써 주세요.', { kinds: pii });
     if (!ANIMALS.includes(animal as AnimalId)) throw new HttpError(422, 'invalid_animal', '동물 캐릭터를 골라 주세요.');
     const passwordError = validatePasswordPolicy(password);
     if (passwordError) throw new HttpError(422, 'invalid_password', passwordError);
@@ -102,6 +113,14 @@ export class BFiveService {
   private validateAnswer(answer: Answer): void {
     if (answer.text.length > TEXT_MAX) throw new HttpError(422, 'invalid_answer', `답변은 ${TEXT_MAX}자 이내로 적어 주세요.`);
     if (!answer.text.trim()) throw new HttpError(422, 'invalid_answer', '답변을 적어 주세요.');
+    // 카드 작성기(LLM)로 보내기 전에 막는다
+    const pii = detectPersonalInfo(answer.text);
+    if (pii.length) {
+      throw new HttpError(422, 'personal_info', '개인정보는 페르소나 생성에 필요하지 않아요. 지운 뒤 다시 보내 주세요.', {
+        questionId: answer.questionId,
+        kinds: pii,
+      });
+    }
   }
 
   /** 온보딩 진행 상태 조회. 없으면 null (아직 시작 전) */
@@ -180,6 +199,8 @@ export class BFiveService {
   async swipe(user: User, targetId: string, liked: boolean): Promise<Room | null> {
     const target = await this.store.getUser(targetId);
     if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    // 차단한 사이라는 사실은 알리지 않는다
+    if (await this.store.isBlocked(user.id, target.id)) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
     await this.store.swipe(user.id, target.id, liked);
     if (!liked) return null;
     const existing = await this.store.findOpenRoom(user.id, target.id);
@@ -213,14 +234,18 @@ export class BFiveService {
     return { room, messages: await this.store.visibleMessages(room.id, user.id) };
   }
 
-  async sendMessage(user: User, roomId: string, text: string): Promise<Message[]> {
+  async sendMessage(user: User, roomId: string, text: string, confirmPersonalInfo = false): Promise<Message[]> {
     const room = await this.requireRoom(user, roomId);
     const body = text.trim();
     if (!body || body.length > MESSAGE_MAX) throw new HttpError(422, 'invalid_message', `메시지는 1~${MESSAGE_MAX}자로 보내 주세요.`);
+    const pii = detectPersonalInfo(body);
     const created: Message[] = [];
 
     if (room.mode === 'persona') {
       if (room.initiatorId !== user.id) throw new HttpError(403, 'not_initiator', '페르소나와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      if (pii.length) {
+        throw new HttpError(422, 'personal_info', 'AI 페르소나에게는 개인정보를 보내지 않아도 돼요.', { kinds: pii });
+      }
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new HttpError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }
@@ -233,8 +258,21 @@ export class BFiveService {
 
       created.push(await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'persona', body }));
 
+      // AI 페르소나는 상담사가 아니다: 평가·상담성 질문은 LLM에 보내지 않고 역할 안내와 고정 답변을 준다
       let reply: string;
-      reply = await this.engine.reply({ profile, history, userText: body, turn });
+      if (isCounselingQuestion(body)) {
+        created.push(
+          await this.store.addMessage({ roomId: room.id, senderType: 'system', phase: 'persona', kind: 'role', audienceId: user.id, body: ROLE_NOTICE }),
+        );
+        reply = `저는 ${josa(profile.nickname, '을', '를')} 소개하는 AI 페르소나라서, 잘될 확률이나 관계에 대한 판단은 드릴 수 없어요. 대신 서로 좋아하는 것들 이야기해 볼까요?`;
+      } else {
+        reply = await this.engine.reply({ profile, history, userText: body, turn });
+      }
+      if (isCrisisSignal(body)) {
+        created.push(
+          await this.store.addMessage({ roomId: room.id, senderType: 'system', phase: 'persona', kind: 'role', audienceId: user.id, body: CRISIS_NOTICE }),
+        );
+      }
       created.push(await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: reply }));
 
       if (turn + 1 >= MAX_PERSONA_TURNS) {
@@ -254,8 +292,21 @@ export class BFiveService {
       return created;
     }
 
-    // 실제 대화
+    // 실제 대화: 연락처 등은 확인을 거쳐야 보낼 수 있다
+    if (pii.length && !confirmPersonalInfo) {
+      throw new HttpError(
+        409,
+        'personal_info_confirm',
+        '연락처·주소 같은 정보는 충분히 대화하고 신뢰가 쌓인 뒤에 신중하게 공유해 주세요.',
+        { kinds: pii },
+      );
+    }
     created.push(await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'real', body }));
+    if (isCrisisSignal(body)) {
+      created.push(
+        await this.store.addMessage({ roomId: room.id, senderType: 'system', phase: 'real', kind: 'role', audienceId: user.id, body: CRISIS_NOTICE }),
+      );
+    }
     await this.broadcast(room, created);
     await this.maybeSimulatePartner(room, user, body);
     return created;
@@ -280,6 +331,40 @@ export class BFiveService {
       throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
     }
     await this.store.closeRoom(room.id, user.id);
+  }
+
+  // ---------------------------------------------------------------- 신고 · 차단
+  /** 차단: 열린 방을 닫고, 이후 서로 추천에 나오지 않으며 새 방을 열 수 없다. 상대에게 알리지 않는다 */
+  async block(user: User, targetId: string): Promise<void> {
+    const target = await this.store.getUser(targetId);
+    if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '상대를 찾을 수 없어요.');
+    await this.store.block(user.id, target.id);
+  }
+
+  /** 신고: 기록을 남기고 차단도 함께 한다 */
+  async report(
+    user: User,
+    input: { targetId: string; roomId?: string | null; reason: string; detail?: string },
+  ): Promise<void> {
+    if (!isReportReason(input.reason)) throw new HttpError(422, 'invalid_reason', '신고 사유를 골라 주세요.');
+    const detail = (input.detail ?? '').trim();
+    if (detail.length > REPORT_DETAIL_MAX) {
+      throw new HttpError(422, 'invalid_detail', `내용은 ${REPORT_DETAIL_MAX}자 이내로 적어 주세요.`);
+    }
+    const target = await this.store.getUser(input.targetId);
+    if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '상대를 찾을 수 없어요.');
+    let roomId: string | null = null;
+    if (input.roomId) {
+      // 이미 나간(닫힌) 방이어도 두 사람의 방이면 근거로 남긴다
+      const room = await this.store.getRoom(input.roomId);
+      const members = room ? [room.initiatorId, room.partnerId] : [];
+      if (!members.includes(user.id) || !members.includes(target.id)) {
+        throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
+      }
+      roomId = room!.id;
+    }
+    await this.store.addReport({ reporterId: user.id, targetId: target.id, roomId, reason: input.reason, detail });
+    await this.store.block(user.id, target.id);
   }
 
   async listRooms(user: User) {

@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { extractNouns } from '../domain/matching.js';
 import type { Answer, Question } from '../domain/types.js';
 
 /** 꼬리 질문: 불명확한 답변에 대해 사용자에게 다시 던질 질문 */
@@ -142,9 +143,54 @@ export class ClaudeCardWriter implements CardWriter {
   }
 }
 
-/** 카드 작성은 Claude만 수행한다. 키가 없어도 시작하고, 사용 시점에 오류를 뱉는다. */
-export function createCardWriter(): CardWriter {
-  return new ClaudeCardWriter();
+/** 꼬리 질문을 던질 만큼 답변이 짧다고 보는 기준 (공백 제외 글자 수) */
+const MOCK_SHORT_ANSWER = 6;
+
+const clip = (text: string, max = 40) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+/**
+ * 개발용 목업 카드 작성기 (LLM 호출 없음). `CARD_WRITER=mock`일 때만 쓴다.
+ * - 답변이 아주 짧으면(공백 제외 6자 미만) 꼬리 질문을 한 번 던진다
+ * - 취미·가치관은 답변에서 명사를 뽑고, 나머지는 답변을 근거로 한 완화 표현으로 쓴다
+ */
+export class MockCardWriter implements CardWriter {
+  readonly name = 'mock';
+
+  async writeSection(input: SectionInput): Promise<SectionResult> {
+    const text = input.answer.text.trim();
+    if (input.allowFollowUp && text.replace(/\s/g, '').length < MOCK_SHORT_ANSWER) {
+      return {
+        kind: 'followUp',
+        followUp: {
+          questionId: `${input.question.id}_more`,
+          text: `"${clip(text, 20)}"에 대해 조금만 더 자세히 알려 줄래요?`,
+        },
+      };
+    }
+    const nouns = [...new Set(extractNouns(text))];
+    switch (input.section) {
+      case 'hobbies':
+        return { kind: 'section', content: nouns.length ? nouns.slice(0, 5) : [clip(text, 20)] };
+      case 'values':
+        return { kind: 'section', content: nouns.length ? nouns.slice(0, 3) : [clip(text, 20)] };
+      case 'personality':
+        // 배열로 돌려줘야 Q2·Q5 답변이 덮어쓰지 않고 합쳐진다
+        return { kind: 'section', content: [`답변에서 '${clip(text)}' 같은 모습이 보여요.`] };
+      case 'tone':
+        return { kind: 'section', content: `답변을 보면 ${clip(text)} — 이런 말투를 편하게 느끼는 것 같아요.` };
+      case 'ideal':
+        return { kind: 'section', content: clip(text, 200) };
+    }
+  }
+}
+
+/**
+ * 카드 작성기를 고른다.
+ * - 기본: Claude. 키가 없어도 시작하고, 사용 시점에 오류를 뱉는다 (폴백 없음)
+ * - `CARD_WRITER=mock`: 개발용 목업 (명시적으로 켰을 때만)
+ */
+export function createCardWriter(kind = process.env.CARD_WRITER): CardWriter {
+  return kind === 'mock' ? new MockCardWriter() : new ClaudeCardWriter();
 }
 
 /** 메인 질문 id → 카드 섹션 매핑 (온보딩 순서) */

@@ -14,6 +14,12 @@ npm run dev
 
 기본 주소는 `http://localhost:8787`입니다.
 
+API 키 없이 로컬에서 가입 질문까지 해 보려면 목업 카드 작성기를 켜세요 (PowerShell).
+
+```powershell
+$env:CARD_WRITER = "mock"; npm run dev
+```
+
 | 환경 변수 | 설명 | 기본값 |
 | --- | --- | --- |
 | `PORT` | 포트 | `8787` |
@@ -21,6 +27,7 @@ npm run dev
 | `SESSION_SECRET` | 익명 세션 토큰 서명 키. 운영에서는 필수 | 실행마다 무작위 |
 | `ANTHROPIC_API_KEY` | 있으면 Claude API로 페르소나가 답함, 없으면 규칙 기반 목업 | 없음 |
 | `PERSONA_MODEL` | 페르소나 응답 모델 | `claude-opus-5-5` |
+| `CARD_WRITER` | `mock`이면 가입 질문 카드를 LLM 없이 규칙으로 작성 (개발용). 그 외에는 Claude가 작성하며, `ANTHROPIC_API_KEY`가 없으면 가입 질문 답변 시 503 | Claude |
 | `MOCK_REPLY_DELAY_MS` | 가상 프로필 상대의 데모 응답 지연 | `1200` |
 | `CORS_ORIGIN` | 허용할 프론트엔드 주소 | `*` |
 
@@ -69,6 +76,8 @@ src/
 | `POST /api/rooms/:id/messages` | `{ text, confirmPersonalInfo? }` → 새로 생긴 메시지들 |
 | `POST /api/rooms/:id/switch` | 같은 방에서 실제 대화로 전환 → `{ room, messages, safetyTips }` |
 | `POST /api/rooms/:id/leave` | 방 나가기 |
+| `POST /api/blocks` | `{ targetId }` → 204. 열린 방을 닫고, 서로 추천에 나오지 않으며 새 방을 열 수 없다. 상대에게 알리지 않는다 |
+| `POST /api/reports` | `{ targetId, roomId?, reason, detail? }` → `{ blocked: true }`. 사유는 `/api/meta`의 `reportReasons`. 신고하면 차단도 된다 |
 | `WS /ws?token=` | 서버 → 클라이언트 이벤트: `message`, `room` |
 
 메시지 형식: `{ id, roomId, sender: 'me'|'partner'|'persona'|'system', text, phase: 'persona'|'real', kind?, ownerOnly, createdAt }` (보는 사람 기준).

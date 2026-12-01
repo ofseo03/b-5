@@ -1,7 +1,8 @@
 import { useEffect, type ReactNode } from 'react';
 import { getAnimal } from '../data/animals';
 import { SAFETY_TIPS } from '../lib/safety';
-import type { AnimalId, PersonaCard } from '../types';
+import type { PersonaView } from '../api/types';
+import type { AnimalId } from '../types';
 
 export function AnimalAvatar({ animal, size = 48 }: { animal: AnimalId; size?: number }) {
   const a = getAnimal(animal);
@@ -107,7 +108,7 @@ export function PersonaCardView({
   nickname,
   animal,
 }: {
-  persona: PersonaCard;
+  persona: PersonaView;
   nickname: string;
   animal: AnimalId;
 }) {
@@ -137,6 +138,18 @@ export function PersonaCardView({
         <h4>🎈 취미</h4>
         <Tags items={persona.hobbies} variant="plain" />
       </section>
+      {persona.values.length > 0 && (
+        <section className="persona-card__section">
+          <h4>🤝 소중히 여기는 것</h4>
+          <Tags items={persona.values} variant="plain" />
+        </section>
+      )}
+      {persona.ideal && (
+        <section className="persona-card__section">
+          <h4>🌤️ 함께 보내고 싶은 하루</h4>
+          <p>{persona.ideal}</p>
+        </section>
+      )}
       <p className="persona-card__foot">
         답변을 바탕으로 정리한 참고용 요약이에요. 실제 나와 다를 수 있어요.
       </p>

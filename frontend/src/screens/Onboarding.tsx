@@ -6,18 +6,106 @@ import type { AnimalId } from '../types';
 
 const NICK_MIN = 2;
 const NICK_MAX = 10;
+/** 백엔드 비밀번호 정책과 같다: 숫자만, 6~64자 */
+const PW_MIN = 6;
+const PW_MAX = 64;
 
-export function Onboarding({ onDone }: { onDone: (nickname: string, animal: AnimalId) => Promise<void> | void }) {
-  const [step, setStep] = useState<'intro' | 'form'>('intro');
+export function Onboarding({
+  onDone,
+  onLogin,
+  accounts = false,
+}: {
+  onDone: (nickname: string, animal: AnimalId, password: string) => Promise<void> | void;
+  onLogin?: (nickname: string, password: string) => Promise<void> | void;
+  /** true면 비밀번호로 가입하고, 다시 들어올 때 로그인한다 (서버 모드) */
+  accounts?: boolean;
+}) {
+  const [step, setStep] = useState<'intro' | 'form' | 'login'>('intro');
   const [nickname, setNickname] = useState('');
   const [animal, setAnimal] = useState<AnimalId | null>(null);
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
   const trimmed = nickname.trim();
   const pii = detectPersonalInfo(trimmed);
   const lengthOk = trimmed.length >= NICK_MIN && trimmed.length <= NICK_MAX;
-  const canSubmit = lengthOk && pii.length === 0 && animal !== null;
+  const passwordOk =
+    !accounts || (/^\d+$/.test(password) && password.length >= PW_MIN && password.length <= PW_MAX);
+  const canSubmit = lengthOk && pii.length === 0 && animal !== null && passwordOk;
+
+  const run = (fn: () => Promise<void> | void) => {
+    if (busy) return;
+    setBusy(true);
+    setServerError(null);
+    Promise.resolve()
+      .then(fn)
+      .catch((err: unknown) => setServerError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.'))
+      .finally(() => setBusy(false));
+  };
+
+  const passwordField = (purpose: 'new' | 'current') => (
+    <label className="field">
+      <span className="field__label">비밀번호</span>
+      <input
+        className="input"
+        type="password"
+        inputMode="numeric"
+        value={password}
+        maxLength={PW_MAX}
+        placeholder={`숫자 ${PW_MIN}자리 이상`}
+        onChange={(e) => setPassword(e.target.value.replace(/\D/g, ''))}
+        autoComplete={purpose === 'new' ? 'new-password' : 'current-password'}
+        aria-describedby="pw-help"
+      />
+      <span id="pw-help" className="field__help">
+        {purpose === 'new'
+          ? `숫자로만 ${PW_MIN}자리 이상 · 다시 들어올 때 닉네임과 함께 써요`
+          : '가입할 때 정한 숫자 비밀번호'}
+      </span>
+    </label>
+  );
+
+  if (step === 'login') {
+    const canLogin = trimmed.length > 0 && password.length > 0;
+    return (
+      <main className="screen">
+        <h1 className="screen__title">다시 들어오기</h1>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!canLogin || !onLogin) return;
+            run(() => onLogin(trimmed, password));
+          }}
+        >
+          <label className="field">
+            <span className="field__label">닉네임</span>
+            <input
+              className="input"
+              value={nickname}
+              maxLength={NICK_MAX}
+              onChange={(e) => setNickname(e.target.value)}
+              autoComplete="username"
+            />
+          </label>
+          {passwordField('current')}
+          {serverError && <p className="field__help field__help--error">{serverError}</p>}
+          <button className="btn btn--primary btn--block" type="submit" disabled={!canLogin || busy}>
+            로그인
+          </button>
+        </form>
+        <button
+          className="btn btn--ghost btn--block"
+          onClick={() => {
+            setServerError(null);
+            setStep('form');
+          }}
+        >
+          처음이에요 · 새로 만들기
+        </button>
+      </main>
+    );
+  }
 
   if (step === 'intro') {
     return (
@@ -53,6 +141,11 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
         <button className="btn btn--primary btn--block" onClick={() => setStep('form')}>
           시작하기
         </button>
+        {accounts && onLogin && (
+          <button className="btn btn--ghost btn--block" onClick={() => setStep('login')}>
+            이미 만들었어요 · 로그인
+          </button>
+        )}
       </main>
     );
   }
@@ -69,12 +162,8 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!canSubmit || !animal || busy) return;
-          setBusy(true);
-          setServerError(null);
-          Promise.resolve(onDone(trimmed, animal))
-            .catch((err: unknown) => setServerError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.'))
-            .finally(() => setBusy(false));
+          if (!canSubmit || !animal) return;
+          run(() => onDone(trimmed, animal, password));
         }}
       >
         <label className="field">
@@ -114,11 +203,24 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
           </div>
         </fieldset>
 
+        {accounts && passwordField('new')}
+
         {serverError && <p className="field__help field__help--error">{serverError}</p>}
         <button className="btn btn--primary btn--block" type="submit" disabled={!canSubmit || busy}>
           다음: 페르소나 질문
         </button>
       </form>
+      {accounts && onLogin && (
+        <button
+          className="btn btn--ghost btn--block"
+          onClick={() => {
+            setServerError(null);
+            setStep('login');
+          }}
+        >
+          이미 만들었어요 · 로그인
+        </button>
+      )}
     </main>
   );
 }

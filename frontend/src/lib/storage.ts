@@ -10,11 +10,15 @@ export interface AppState {
   /** 넘긴(Yes/No) 프로필 id */
   swiped: { profileId: string; liked: boolean }[];
   rooms: ChatRoom[];
+  /** 차단한 프로필 id */
+  blocked: string[];
+  /** 신고 기록 (데모: 이 기기에만 남는다) */
+  reports: { targetId: string; roomId: string | null; reason: string; detail: string; createdAt: number }[];
 }
 
 const KEY = 'b-five:v1';
 
-export const EMPTY_STATE: AppState = { user: null, swiped: [], rooms: [] };
+export const EMPTY_STATE: AppState = { user: null, swiped: [], rooms: [], blocked: [], reports: [] };
 
 export function loadState(): AppState {
   try {
@@ -25,6 +29,8 @@ export function loadState(): AppState {
       user: parsed.user ?? null,
       swiped: parsed.swiped ?? [],
       rooms: parsed.rooms ?? [],
+      blocked: parsed.blocked ?? [],
+      reports: parsed.reports ?? [],
     };
   } catch {
     return EMPTY_STATE;

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Notice, PersonaCardView, Sheet } from '../components/ui';
-import type { Me } from '../api';
-import type { PersonaCard } from '../types';
+import type { Me, PersonaView } from '../api';
 
 export function MyPage({
   user,
@@ -11,7 +10,7 @@ export function MyPage({
   onReset,
 }: {
   user: Me;
-  persona: PersonaCard;
+  persona: PersonaView;
   mode: 'local' | 'remote';
   onRetakeQuestions: () => void;
   onReset: () => void;

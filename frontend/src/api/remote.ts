@@ -1,5 +1,16 @@
-import type { AnimalId, Answer, ChatMessage, PersonaCard } from '../types';
-import { ApiError, type Api, type ApiEvent, type Me, type Recommendation, type RoomView, type Session } from './types';
+import type { AnimalId, Answer, ChatMessage } from '../types';
+import {
+  ApiError,
+  type Api,
+  type ApiEvent,
+  type Me,
+  type OnboardingQuestion,
+  type OnboardingStep,
+  type PersonaView,
+  type Recommendation,
+  type RoomView,
+  type Session,
+} from './types';
 
 const TOKEN_KEY = 'b-five:token';
 
@@ -20,10 +31,42 @@ function writeToken(token: string | null) {
   }
 }
 
+const toList = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map(String).filter(Boolean) : typeof v === 'string' && v.trim() ? [v.trim()] : [];
+
+/**
+ * 서버 페르소나 카드(취미·성격·말투·가치관·이상형)를 화면용으로 맞춘다.
+ * 카드 작성 에이전트는 섹션을 문자열 하나 또는 배열로 채울 수 있어서 둘 다 받는다.
+ */
+export function toPersonaView(raw: unknown): PersonaView | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw as Record<string, unknown>;
+  return {
+    personality: toList(p.personality),
+    tone: toList(p.tone).join(' '),
+    hobbies: toList(p.hobbies),
+    values: toList(p.values),
+    ideal: toList(p.ideal).join(' '),
+  };
+}
+
+interface Meta {
+  questions: OnboardingQuestion[];
+  maxFollowUps: number;
+}
+
+type ServerStep =
+  | { step: 'question'; nextQuestion: OnboardingQuestion }
+  | { step: 'followUp'; followUp: { questionId: string; text: string } }
+  | { step: 'done'; persona: unknown };
+
 /** 백엔드 API 클라이언트 (REST + WebSocket) */
 export class RemoteApi implements Api {
   readonly mode = 'remote' as const;
+  readonly accounts = true;
   private token = readToken();
+  private meta: Meta | null = null;
+  private followUpsUsed = 0;
   private listeners = new Set<(e: ApiEvent) => void>();
   private ws: WebSocket | null = null;
   private retry = 0;
@@ -53,29 +96,93 @@ export class RemoteApi implements Api {
   async restore(): Promise<Session | null> {
     if (!this.token) return null;
     try {
-      const s = await this.req<Session>('GET', '/api/me');
+      const s = await this.req<{ user: Me; persona: unknown }>('GET', '/api/me');
       this.connect();
-      return s;
+      return { user: s.user, persona: toPersonaView(s.persona) };
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        this.token = null;
-        writeToken(null);
+        this.setToken(null);
         return null;
       }
       throw err;
     }
   }
 
-  async signUp(nickname: string, animal: AnimalId): Promise<Me> {
-    const { user, token } = await this.req<{ user: Me; token: string }>('POST', '/api/users', { nickname, animal });
+  private setToken(token: string | null) {
     this.token = token;
     writeToken(token);
+  }
+
+  async signUp(nickname: string, animal: AnimalId, password = ''): Promise<Me> {
+    const { user, token } = await this.req<{ user: Me; token: string }>('POST', '/api/users', {
+      nickname,
+      animal,
+      password,
+    });
+    this.setToken(token);
     this.connect();
     return user;
   }
 
-  async savePersona(answers: Answer[]): Promise<PersonaCard> {
-    return (await this.req<{ persona: PersonaCard }>('PUT', '/api/me/persona', { answers })).persona;
+  async login(nickname: string, password: string): Promise<Session> {
+    const { token } = await this.req<{ user: Me; token: string }>('POST', '/api/auth/login', { nickname, password });
+    this.setToken(token);
+    const session = await this.restore();
+    if (!session) throw new ApiError(401, 'unauthorized', '다시 로그인해 주세요.');
+    return session;
+  }
+
+  private async loadMeta(): Promise<Meta> {
+    this.meta ??= await this.req<Meta>('GET', '/api/meta');
+    return this.meta;
+  }
+
+  /** 서버 응답을 화면용 단계로 바꾼다. 진행률은 질문 id의 순서로 계산한다 */
+  private async toStep(s: ServerStep): Promise<OnboardingStep> {
+    if (s.step === 'done') {
+      this.followUpsUsed = 0;
+      return { step: 'done', persona: toPersonaView(s.persona)! };
+    }
+    const meta = await this.loadMeta();
+    const progress = (id: string) => ({
+      index: Math.max(0, meta.questions.findIndex((q) => q.id === id.replace(/_more$/, ''))),
+      total: meta.questions.length,
+      followUpsUsed: this.followUpsUsed,
+      maxFollowUps: meta.maxFollowUps,
+    });
+    if (s.step === 'followUp') {
+      return {
+        step: 'followUp',
+        question: { id: s.followUp.questionId, title: s.followUp.text, textPlaceholder: '조금만 더 자세히 알려 주세요' },
+        ...progress(s.followUp.questionId),
+      };
+    }
+    return { step: 'question', question: s.nextQuestion, ...progress(s.nextQuestion.id) };
+  }
+
+  async startOnboarding(): Promise<OnboardingStep> {
+    const res = await this.req<{
+      draft: { followUpsUsed: number } | null;
+      nextQuestion?: OnboardingQuestion;
+      followUp?: { questionId: string; text: string };
+    }>('GET', '/api/me/onboarding');
+    this.followUpsUsed = res.draft?.followUpsUsed ?? 0;
+    if (res.followUp) {
+      // 이미 센 꼬리 질문을 이어서 답하는 중
+      this.followUpsUsed = Math.max(0, this.followUpsUsed - 1);
+      return this.toStep({ step: 'followUp', followUp: res.followUp });
+    }
+    if (res.nextQuestion) return this.toStep({ step: 'question', nextQuestion: res.nextQuestion });
+    throw new ApiError(409, 'onboarding_done', '온보딩 질문에 모두 답했어요.');
+  }
+
+  async answerOnboarding(answer: Answer): Promise<OnboardingStep> {
+    const res = await this.req<ServerStep>('POST', '/api/me/onboarding/answer', {
+      answer: { questionId: answer.questionId, text: answer.text },
+    });
+    const step = await this.toStep(res);
+    if (res.step === 'followUp') this.followUpsUsed += 1;
+    return step;
   }
 
   async recommendations(): Promise<Recommendation[]> {
@@ -113,10 +220,17 @@ export class RemoteApi implements Api {
     await this.req('POST', `/api/rooms/${roomId}/leave`);
   }
 
+  async block(targetId: string) {
+    await this.req('POST', '/api/blocks', { targetId });
+  }
+
+  async report(input: { targetId: string; roomId?: string; reason: string; detail?: string }) {
+    await this.req('POST', '/api/reports', input);
+  }
+
   async deleteAll() {
     await this.req('DELETE', '/api/me');
-    this.token = null;
-    writeToken(null);
+    this.setToken(null);
     this.ws?.close();
     this.ws = null;
   }
