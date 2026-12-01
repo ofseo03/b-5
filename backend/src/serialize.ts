@@ -12,6 +12,7 @@ export function personaDto(p: Persona) {
     tone: p.tone,
     values: p.values,
     ideal: p.ideal,
+    intro: p.intro ?? '',
   };
 }
 

@@ -96,6 +96,16 @@ export class PgStore implements Store {
     }
   }
 
+  async updatePersonaCard(userId: string, card: PersonaCard, intro: string | null) {
+    const { rowCount } = await this.q(
+      `UPDATE personas SET personality = $2, tone = $3, hobbies = $4, "values" = $5, ideal = $6, intro = $7,
+         updated_at = now()
+       WHERE user_id = $1`,
+      [userId, card.personality, card.tone, card.hobbies, card.values, card.ideal, intro],
+    );
+    if (!rowCount) throw new RuleError('invalid', 'persona not found');
+  }
+
   async getPersona(userId: string): Promise<Persona | null> {
     const { rows } = await this.q('SELECT * FROM personas WHERE user_id = $1', [userId]);
     const r = rows[0];

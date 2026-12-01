@@ -1010,3 +1010,19 @@ p {
   z-index: 30;
   padding: 8px 12px 0;
 }
+
+/* 카드 고치기 */
+.edit-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+.edit-row > .input {
+  flex: 1;
+}
+.persona-card__intro {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted, #7a6f66);
+}

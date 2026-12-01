@@ -119,6 +119,7 @@ export function PersonaCardView({
         <div>
           <p className="persona-card__eyebrow">내 페르소나 카드</p>
           <h3 className="persona-card__name">{nickname}</h3>
+          {persona.intro && <p className="persona-card__intro">{persona.intro}</p>}
         </div>
         <AiBadge />
       </header>

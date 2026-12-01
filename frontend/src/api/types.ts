@@ -45,6 +45,8 @@ export interface PersonaView {
   hobbies: string[];
   values: string[];
   ideal: string;
+  /** 추천 카드에 보이는 한 줄 소개 (직접 적는 것, 없으면 빈 문자열) */
+  intro: string;
 }
 
 export interface Session {
@@ -110,6 +112,8 @@ export interface Api {
   startOnboarding(): Promise<OnboardingStep>;
   /** 지금 질문(또는 꼬리 질문)에 답한다 */
   answerOnboarding(answer: Answer): Promise<OnboardingStep>;
+  /** 카드를 직접 고친다 (형식은 그대로, 개인정보·단정 표현은 거절) */
+  updatePersona(card: PersonaView): Promise<PersonaView>;
   recommendations(): Promise<Recommendation[]>;
   swipe(targetId: string, liked: boolean): Promise<RoomView | null>;
   resetPassed(): Promise<void>;

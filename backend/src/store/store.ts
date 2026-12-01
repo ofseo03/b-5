@@ -32,6 +32,8 @@ export interface Store {
   deleteOnboardingDraft(userId: string): Promise<void>;
 
   savePersona(userId: string, answers: Answer[], persona: PersonaCard): Promise<void>;
+  /** 사용자가 고친 카드와 한 줄 소개를 저장한다 (가입 답변은 그대로) */
+  updatePersonaCard(userId: string, card: PersonaCard, intro: string | null): Promise<void>;
   getPersona(userId: string): Promise<Persona | null>;
 
   recommend(userId: string, limit: number): Promise<Recommendation[]>;

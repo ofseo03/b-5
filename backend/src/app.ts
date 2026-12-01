@@ -109,6 +109,27 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     }),
   );
 
+  // 카드 직접 수정 (취미·성격·말투·가치관·하루 + 한 줄 소개)
+  app.put(
+    '/api/me/persona',
+    authed,
+    wrap(async (req, res) => {
+      const list = z.array(z.string()).max(10);
+      const body = z
+        .object({
+          hobbies: list,
+          personality: list,
+          values: list,
+          tone: z.string(),
+          ideal: z.string().default(''),
+          intro: z.string().default(''),
+        })
+        .parse(req.body);
+      const persona = await service.updatePersona(req.user, body);
+      res.json({ persona: personaDto(persona) });
+    }),
+  );
+
   // 온보딩: 정해진 질문을 순서대로 하나씩. 답변마다 섹션 작성·꼬리 질문 판단이 이루어진다.
   app.get(
     '/api/me/onboarding',

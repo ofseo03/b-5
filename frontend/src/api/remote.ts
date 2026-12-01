@@ -47,6 +47,7 @@ export function toPersonaView(raw: unknown): PersonaView | null {
     hobbies: toList(p.hobbies),
     values: toList(p.values),
     ideal: toList(p.ideal).join(' '),
+    intro: toList(p.intro).join(' '),
   };
 }
 
@@ -183,6 +184,11 @@ export class RemoteApi implements Api {
     const step = await this.toStep(res);
     if (res.step === 'followUp') this.followUpsUsed += 1;
     return step;
+  }
+
+  async updatePersona(card: PersonaView): Promise<PersonaView> {
+    const { persona } = await this.req<{ persona: unknown }>('PUT', '/api/me/persona', card);
+    return toPersonaView(persona)!;
   }
 
   async recommendations(): Promise<Recommendation[]> {

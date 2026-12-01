@@ -8,12 +8,14 @@ export function MyPage({
   mode,
   onRetakeQuestions,
   onReset,
+  onEdit,
 }: {
   user: Me;
   persona: PersonaView;
   mode: 'local' | 'remote';
   onRetakeQuestions: () => void;
   onReset: () => void;
+  onEdit: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
   return (
@@ -33,6 +35,9 @@ export function MyPage({
       </Notice>
 
       <div className="bottom-actions bottom-actions--stack">
+        <button className="btn btn--primary btn--block" onClick={onEdit}>
+          ✏️ 카드 고치기
+        </button>
         <button className="btn btn--ghost btn--block" onClick={onRetakeQuestions}>
           질문 다시 답하고 페르소나 새로 만들기
         </button>

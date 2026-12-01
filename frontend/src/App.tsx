@@ -6,6 +6,7 @@ import { ChatRoomScreen } from './screens/ChatRoomScreen';
 import { Explore } from './screens/Explore';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
+import { PersonaEditor } from './screens/PersonaEditor';
 import { PersonaResult } from './screens/PersonaResult';
 import { Questionnaire } from './screens/Questionnaire';
 import type { AnimalId } from './types';
@@ -16,6 +17,7 @@ type View =
   | { name: 'onboarding' }
   | { name: 'questions' }
   | { name: 'result' }
+  | { name: 'editCard'; back: 'result' | 'me' }
   | { name: 'main'; tab: Tab }
   | { name: 'chat'; roomId: string };
 
@@ -151,9 +153,28 @@ export default function App() {
             persona={session.persona}
             onContinue={() => setView({ name: 'main', tab: 'explore' })}
             onRetry={() => setView({ name: 'questions' })}
+            onEdit={() => setView({ name: 'editCard', back: 'result' })}
           />
         ) : null;
       break;
+    case 'editCard': {
+      const back = view.back;
+      const goBack = () => setView(back === 'result' ? { name: 'result' } : { name: 'main', tab: 'me' });
+      content = session?.persona ? (
+        <PersonaEditor
+          user={session.user}
+          persona={session.persona}
+          onSave={(card) => api.updatePersona(card)}
+          onDone={(persona) => {
+            setSession((s) => (s ? { ...s, persona } : s));
+            setNotice('카드를 고쳤어요.');
+            goBack();
+          }}
+          onCancel={goBack}
+        />
+      ) : null;
+      break;
+    }
     case 'chat':
       content = session ? (
         <ChatRoomScreen
@@ -203,6 +224,7 @@ export default function App() {
               persona={session.persona}
               mode={api.mode}
               onRetakeQuestions={() => setView({ name: 'questions' })}
+              onEdit={() => setView({ name: 'editCard', back: 'me' })}
               onReset={handleReset}
             />
           )}

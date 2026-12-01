@@ -116,6 +116,7 @@ describe('RemoteApi — 백엔드 API 모양', () => {
         tone: '다정한 말투',
         values: ['배려'],
         ideal: '전시 보고 카페',
+        intro: '',
       },
     });
     expect(calls.some((c) => c.path === '/api/me/persona')).toBe(false);
@@ -163,6 +164,14 @@ describe('RemoteApi — 백엔드 API 모양', () => {
       'POST /api/rooms/r1/accept',
       'POST /api/rooms/r1/decline',
     ]);
+  });
+
+  it('카드 고치기는 PUT /api/me/persona로 보내고, 한 줄 소개를 받는다', async () => {
+    const card = { hobbies: ['독서'], personality: ['천천히 친해져요'], tone: '다정한 말투', values: [], ideal: '', intro: '안녕하세요' };
+    const calls = fakeServer({ 'PUT /api/me/persona': (body) => ({ persona: body }) });
+    const saved = await new RemoteApi('http://api.test').updatePersona(card);
+    expect(calls[0]).toMatchObject({ method: 'PUT', path: '/api/me/persona', body: card });
+    expect(saved).toEqual(card);
   });
 
   it('비어 있는 페르소나는 null', () => {

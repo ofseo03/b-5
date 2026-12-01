@@ -87,6 +87,24 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect((await api.recommendations()).some((r) => r.profile.id === 'mock-hong')).toBe(false);
   });
 
+  it('카드를 직접 고치면 저장되고, 개인정보·단정 표현은 거절한다', async () => {
+    const api = await ready();
+    const before = (await api.restore())!.persona!;
+    const saved = await api.updatePersona({ ...before, intro: ' 주말엔 카페에서 책 읽어요 ', hobbies: ['보드게임', '보드게임'] });
+    expect(saved).toMatchObject({ intro: '주말엔 카페에서 책 읽어요', hobbies: ['보드게임'] });
+    expect((await api.restore())!.persona).toEqual(saved);
+    await expect(api.updatePersona({ ...saved, intro: '010-1234-5678로 연락 주세요' })).rejects.toMatchObject({
+      code: 'personal_info',
+      details: { field: 'intro' },
+    });
+    await expect(api.updatePersona({ ...saved, personality: ['당신은 외향형입니다'] })).rejects.toMatchObject({
+      code: 'invalid_card',
+      details: { reason: 'assertive_label' },
+    });
+    await expect(api.updatePersona({ ...saved, personality: [] })).rejects.toMatchObject({ details: { reason: 'too_few' } });
+    expect((await api.restore())!.persona).toEqual(saved);
+  });
+
   it('데모 모드는 비밀번호·로그인을 쓰지 않는다', async () => {
     const api = new LocalApi();
     expect(api.accounts).toBe(false);

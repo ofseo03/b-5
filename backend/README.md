@@ -68,6 +68,7 @@ src/
 | `GET /api/meta` | `animals`, `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns`, `safetyTips`, `roleNotice`, `reportReasons` |
 | `POST /api/users` | `{ nickname, animal, password }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID), 개인정보로 보이면 422 `personal_info`. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
 | `POST /api/auth/login` | `{ nickname, password }` → `{ user, token }`. 틀리면 401 `invalid_credentials` |
+| `PUT /api/me/persona` | 카드 직접 고치기 `{ hobbies[], personality[], tone, values[], ideal, intro }` → `{ persona }`. 취미 5개·성격 1~3개·가치관 3개까지, 한 줄 소개 60자. 개인정보 422 `personal_info`, 단정 표현·개수·길이 422 `invalid_card` (`details: { field, reason }`) |
 | `GET /api/me` | `{ user, persona }`. 페르소나 카드: `{ hobbies[], personality[], tone, values[], ideal }` (온보딩 전이면 `null`) |
 | `DELETE /api/me` | 내 데이터 모두 삭제 |
 | `GET /api/me/onboarding` | 진행 상태. `{ draft: null, nextQuestion }` (시작 전) 또는 `{ draft: { card, answered, followUpsUsed }, nextQuestion \| followUp }` |

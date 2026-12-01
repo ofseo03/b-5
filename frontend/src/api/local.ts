@@ -1,6 +1,7 @@
 import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
 import { MAX_FOLLOW_UPS, QUESTIONS } from '../data/questions';
 import { REPORT_DETAIL_MAX, REPORT_REASONS } from '../data/reportReasons';
+import { normalizeCard, validateCard } from '../lib/cardEdit';
 import { addMessages, createRoom, makeMessage, startRealChat, visibleMessages } from '../lib/chatRoom';
 import { uid } from '../lib/id';
 import { josa } from '../lib/josa';
@@ -24,13 +25,14 @@ import {
 } from './types';
 
 /** 데모용 페르소나 카드를 화면용으로 바꾼다 */
-export function localPersonaView(persona: PersonaCard, ideal = ''): PersonaView {
+export function localPersonaView(persona: PersonaCard, ideal = '', intro = ''): PersonaView {
   return {
     personality: persona.personality,
     tone: persona.tone,
     hobbies: persona.hobbies,
     values: persona.values,
     ideal,
+    intro,
   };
 }
 
@@ -129,7 +131,7 @@ export class LocalApi implements Api {
 
   private personaView(): PersonaView | null {
     const u = this.state.user;
-    return u ? localPersonaView(u.persona, u.ideal ?? '') : null;
+    return u ? localPersonaView(u.persona, u.ideal ?? '', u.intro ?? '') : null;
   }
 
   async login(): Promise<Session> {
@@ -211,6 +213,19 @@ export class LocalApi implements Api {
     this.commit(this.draft && this.draft.id !== this.state.user?.id ? { ...EMPTY_STATE, user } : { ...this.state, user });
     this.draft = null;
     return persona;
+  }
+
+  async updatePersona(input: PersonaView): Promise<PersonaView> {
+    const u = this.requireUser();
+    const card = normalizeCard(input);
+    const problem = validateCard(card);
+    if (problem) {
+      const code = problem.code === 'personal_info' ? 'personal_info' : 'invalid_card';
+      throw new ApiError(422, code, problem.message, { field: problem.field, reason: problem.code });
+    }
+    const persona = { ...u.persona, personality: card.personality, tone: card.tone, hobbies: card.hobbies, values: card.values };
+    this.commit({ ...this.state, user: { ...u, persona, ideal: card.ideal, intro: card.intro } });
+    return this.personaView()!;
   }
 
   async recommendations(): Promise<Recommendation[]> {

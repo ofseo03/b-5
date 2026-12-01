@@ -3,6 +3,7 @@ import { RuleError, type Answer, type Message, type Persona, type Room, type Use
 import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { josa } from './domain/josa.js';
+import { normalizeCard, validateCard, type CardEdit } from './domain/cardEdit.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import {
   CRISIS_NOTICE,
@@ -198,6 +199,20 @@ export class BFiveService {
     }
     return { step: 'question', question: next };
   }
+  /** 사용자가 카드를 직접 고친다: 형식은 유지하고, 개인정보·단정 표현·길이를 검사한다 */
+  async updatePersona(user: User, input: CardEdit): Promise<Persona> {
+    if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
+    const card = normalizeCard(input);
+    const problem = validateCard(card);
+    if (problem) {
+      const code = problem.code === 'personal_info' ? 'personal_info' : 'invalid_card';
+      throw new HttpError(422, code, problem.message, { field: problem.field, reason: problem.code });
+    }
+    const { intro, ...rest } = card;
+    await this.store.updatePersonaCard(user.id, rest, intro || null);
+    return (await this.store.getPersona(user.id))!;
+  }
+
   // ---------------------------------------------------------------- explore
   async recommendations(user: User, limit = 20) {
     if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');

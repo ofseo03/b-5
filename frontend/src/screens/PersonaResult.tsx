@@ -6,11 +6,13 @@ export function PersonaResult({
   persona,
   onContinue,
   onRetry,
+  onEdit,
 }: {
   user: Me;
   persona: PersonaView;
   onContinue: () => void;
   onRetry: () => void;
+  onEdit: () => void;
 }) {
   return (
     <main className="screen">
@@ -24,6 +26,9 @@ export function PersonaResult({
       <div className="bottom-actions bottom-actions--stack">
         <button className="btn btn--primary btn--block" onClick={onContinue}>
           프로필 둘러보기
+        </button>
+        <button className="btn btn--ghost btn--block" onClick={onEdit}>
+          ✏️ 카드 고치기
         </button>
         <button className="btn btn--ghost btn--block" onClick={onRetry}>
           질문 다시 답하기
