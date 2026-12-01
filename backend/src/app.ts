@@ -10,9 +10,9 @@ import { messageDto, personaDto, recommendationDto, roomDto, userDto } from './s
 import { HttpError, type BFiveService } from './service.js';
 
 type Authed = Request & { user: User };
-/** 질문 직렬화: followUp 함수는 JSON으로 못 보내니 hasFollowUp 여부만 넘긴다 */
-function questionDto({ followUp, ...q }: Question) {
-  return { ...q, hasFollowUp: Boolean(followUp) };
+/** 질문 직렬화: 꼬리 질문은 LLM(cardWriter)이 답변마다 판단하므로 어떤 질문이든 나올 수 있다 */
+function questionDto(q: Question) {
+  return { ...q, hasFollowUp: true };
 }
 
 

@@ -24,15 +24,6 @@ export interface Question {
   helper?: string;
   /** 자유 서술 입력칸 */
   textPlaceholder?: string;
-  /** 답변에 따라 꼬리 질문을 만들어 낸다. 없으면 null */
-  followUp?: (answer: Answer) => FollowUpQuestion | null;
-}
-
-export interface FollowUpQuestion {
-  id: string;
-  parentId: string;
-  title: string;
-  textPlaceholder: string;
 }
 
 export interface Answer {

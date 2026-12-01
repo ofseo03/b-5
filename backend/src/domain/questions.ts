@@ -12,15 +12,6 @@ export const QUESTIONS: Question[] = [
     id: 'weekend',
     title: '쉬는 날엔 주로 어떻게 보내요?',
     textPlaceholder: '예: 요즘은 주말에 집에서 영화를 몰아 봐요',
-    followUp: (a) =>
-      a.text.trim().length < 15
-        ? {
-            id: 'weekend_more',
-            parentId: 'weekend',
-            title: '조금만 더 자세히 알려 줄래요? 그 시간에 주로 뭘 하는지 궁금해요.',
-            textPlaceholder: '예: 카페에서 책 읽거나 한강 따라 자전거 타요',
-          }
-        : null,
   },
   {
     id: 'social',
@@ -47,14 +38,5 @@ export const QUESTIONS: Question[] = [
     id: 'ideal',
     title: '마음이 맞는 사람과 보내고 싶은 하루를 자유롭게 적어 주세요.',
     textPlaceholder: '예: 오후에 전시 보고, 조용한 카페에서 이야기 나누기',
-    followUp: (a) =>
-      a.text.trim().length < 15
-        ? {
-            id: 'ideal_more',
-            parentId: 'ideal',
-            title: '조금 더 그려 볼까요? 그날은 어떤 분위기였으면 좋겠어요?',
-            textPlaceholder: '예: 서두르지 않고 편하게 웃을 수 있는 분위기',
-          }
-        : null,
   },
 ];
