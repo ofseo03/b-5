@@ -1,8 +1,7 @@
-import { getMockProfile } from '../data/mockProfiles';
 import { AnimalAvatar } from '../components/ui';
-import type { ChatRoom } from '../types';
+import type { RoomView } from '../api';
 
-export function ChatList({ rooms, onOpen }: { rooms: ChatRoom[]; onOpen: (roomId: string) => void }) {
+export function ChatList({ rooms, onOpen }: { rooms: RoomView[]; onOpen: (roomId: string) => void }) {
   if (rooms.length === 0) {
     return (
       <section className="tab-body tab-body--center">
@@ -15,16 +14,15 @@ export function ChatList({ rooms, onOpen }: { rooms: ChatRoom[]; onOpen: (roomId
     );
   }
   const sorted = [...rooms].sort(
-    (a, b) => (b.messages.at(-1)?.createdAt ?? b.createdAt) - (a.messages.at(-1)?.createdAt ?? a.createdAt),
+    (a, b) => (b.lastMessage?.createdAt ?? b.createdAt) - (a.lastMessage?.createdAt ?? a.createdAt),
   );
   return (
     <section className="tab-body">
       <h1 className="screen__title">대화방</h1>
       <ul className="room-list">
         {sorted.map((r) => {
-          const p = getMockProfile(r.partnerId);
-          if (!p) return null;
-          const last = [...r.messages].reverse().find((m) => m.sender !== 'system');
+          const p = r.partner;
+          const last = r.lastMessage;
           return (
             <li key={r.id}>
               <button className="room-item" onClick={() => onOpen(r.id)}>

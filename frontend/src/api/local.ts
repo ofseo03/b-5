@@ -1,0 +1,237 @@
+import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
+import { addMessages, createRoom, makeMessage, startRealChat, visibleMessages } from '../lib/chatRoom';
+import { uid } from '../lib/id';
+import { josa } from '../lib/josa';
+import { rankProfiles } from '../lib/matching';
+import { buildPersona } from '../lib/persona';
+import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
+import { CRISIS_NOTICE, ROLE_NOTICE, detectPersonalInfo, isCounselingQuestion, isCrisisSignal } from '../lib/safety';
+import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
+import type { AnimalId, Answer, ChatMessage, ChatRoom } from '../types';
+import { ApiError, type Api, type ApiEvent, type Me, type Recommendation, type RoomView, type Session } from './types';
+
+/**
+ * 브라우저 안에서만 동작하는 데모용 데이터 계층.
+ * 백엔드와 같은 규칙·오류 코드를 쓰며, 상대는 모두 가상 프로필이다.
+ */
+export class LocalApi implements Api {
+  readonly mode = 'local' as const;
+  private state: AppState = loadState();
+  private listeners = new Set<(e: ApiEvent) => void>();
+  /** 가입 질문을 마치기 전까지는 저장하지 않는다 (원래 흐름과 같음) */
+  private draft: Me | null = null;
+
+  constructor(private delays = { persona: 900, partner: 1400 }) {}
+
+  private commit(next: AppState) {
+    this.state = next;
+    saveState(next);
+  }
+
+  private emit(e: ApiEvent) {
+    this.listeners.forEach((l) => l(e));
+  }
+
+  private later(fn: () => void, ms: number) {
+    if (ms <= 0) fn();
+    else setTimeout(fn, ms);
+  }
+
+  private requireUser() {
+    if (!this.state.user) throw new ApiError(401, 'unauthorized', '다시 시작해 주세요.');
+    return this.state.user;
+  }
+
+  private requireRoom(roomId: string): ChatRoom {
+    const room = this.state.rooms.find((r) => r.id === roomId);
+    if (!room) throw new ApiError(404, 'not_found', '대화방을 찾을 수 없어요.');
+    return room;
+  }
+
+  private updateRoom(roomId: string, fn: (r: ChatRoom) => ChatRoom): ChatRoom {
+    let updated!: ChatRoom;
+    this.commit({
+      ...this.state,
+      rooms: this.state.rooms.map((r) => (r.id === roomId ? (updated = fn(r)) : r)),
+    });
+    return updated;
+  }
+
+  private view(room: ChatRoom): RoomView {
+    const p = getMockProfile(room.partnerId)!;
+    const last = [...room.messages].reverse().find((m) => m.sender !== 'system') ?? null;
+    return {
+      id: room.id,
+      partner: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
+      role: 'initiator',
+      mode: room.mode,
+      personaTurns: room.personaTurns,
+      maxPersonaTurns: MAX_PERSONA_TURNS,
+      createdAt: room.createdAt,
+      realStartedAt: room.realStartedAt ?? null,
+      lastMessage: last,
+    };
+  }
+
+  async restore(): Promise<Session | null> {
+    const u = this.state.user;
+    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona } : null;
+  }
+
+  async signUp(nickname: string, animal: AnimalId): Promise<Me> {
+    const pii = detectPersonalInfo(nickname);
+    if (pii.length) throw new ApiError(422, 'personal_info', '개인정보 대신 별명을 써 주세요.', { kinds: pii });
+    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal };
+    return this.draft;
+  }
+
+  async savePersona(answers: Answer[]) {
+    const base = this.draft ?? this.state.user;
+    if (!base) throw new ApiError(401, 'unauthorized', '다시 시작해 주세요.');
+    const persona = buildPersona(answers);
+    const user = { id: base.id, nickname: base.nickname, animal: base.animal, persona, createdAt: Date.now() };
+    // 새로 가입했다면 이전 기록은 비우고 시작한다
+    this.commit(this.draft && this.draft.id !== this.state.user?.id ? { ...EMPTY_STATE, user } : { ...this.state, user });
+    this.draft = null;
+    return persona;
+  }
+
+  async recommendations(): Promise<Recommendation[]> {
+    const user = this.requireUser();
+    const exclude = [...this.state.swiped.map((s) => s.profileId), ...this.state.rooms.map((r) => r.partnerId)];
+    return rankProfiles(user.persona, MOCK_PROFILES, exclude).map((m) => {
+      const p = getMockProfile(m.profileId)!;
+      return {
+        profile: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
+        score: m.score,
+        common: m.common,
+        different: m.different,
+      };
+    });
+  }
+
+  async swipe(targetId: string, liked: boolean): Promise<RoomView | null> {
+    this.requireUser();
+    if (!getMockProfile(targetId)) throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    const swiped = [...this.state.swiped.filter((s) => s.profileId !== targetId), { profileId: targetId, liked }];
+    if (!liked) {
+      this.commit({ ...this.state, swiped });
+      return null;
+    }
+    const room = this.state.rooms.find((r) => r.partnerId === targetId) ?? createRoom(targetId);
+    const rooms = this.state.rooms.some((r) => r.id === room.id) ? this.state.rooms : [...this.state.rooms, room];
+    this.commit({ ...this.state, swiped, rooms });
+    return this.view(room);
+  }
+
+  async resetPassed() {
+    this.commit({ ...this.state, swiped: this.state.swiped.filter((s) => s.liked) });
+  }
+
+  async listRooms() {
+    return this.state.rooms.map((r) => this.view(r));
+  }
+
+  async getRoom(roomId: string) {
+    const room = this.requireRoom(roomId);
+    return { room: this.view(room), messages: visibleMessages(room, 'me') };
+  }
+
+  async send(roomId: string, text: string, confirmPersonalInfo = false) {
+    const room = this.requireRoom(roomId);
+    const profile = getMockProfile(room.partnerId)!;
+    const body = text.trim();
+    if (!body) throw new ApiError(422, 'invalid_message', '메시지를 입력해 주세요.');
+    const pii = detectPersonalInfo(body);
+
+    if (room.mode === 'persona') {
+      if (pii.length) throw new ApiError(422, 'personal_info', 'AI 페르소나에게는 개인정보를 보내지 않아도 돼요.', { kinds: pii });
+      if (room.personaTurns >= MAX_PERSONA_TURNS) {
+        throw new ApiError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
+      }
+      const turn = room.personaTurns;
+      const counseling = isCounselingQuestion(body);
+      const created: ChatMessage[] = [makeMessage('me', body, 'persona')];
+      if (counseling) created.push(makeMessage('system', ROLE_NOTICE, 'persona', { kind: 'role', ownerOnly: true }));
+      if (isCrisisSignal(body)) created.push(makeMessage('system', CRISIS_NOTICE, 'persona', { kind: 'role', ownerOnly: true }));
+      const updated = this.updateRoom(room.id, (r) => ({ ...addMessages(r, ...created), personaTurns: r.personaTurns + 1 }));
+
+      const replyText = counseling
+        ? `저는 ${josa(profile.nickname, '을', '를')} 소개하는 AI 페르소나라서, 잘될 확률이나 관계에 대한 판단은 드릴 수 없어요. 대신 서로 좋아하는 것들 이야기해 볼까요?`
+        : replyAsPersona(profile, body, turn).text;
+      this.later(() => {
+        const reply = makeMessage('persona', replyText, 'persona');
+        const extra =
+          turn + 1 >= MAX_PERSONA_TURNS
+            ? [
+                makeMessage(
+                  'system',
+                  `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가거나, 방을 나가 다음 프로필을 볼 수 있어요.`,
+                  'persona',
+                  { kind: 'notice', ownerOnly: true },
+                ),
+              ]
+            : [];
+        if (!this.state.rooms.some((r) => r.id === room.id)) return;
+        this.updateRoom(room.id, (r) => addMessages(r, reply, ...extra));
+        for (const m of [reply, ...extra]) this.emit({ type: 'message', roomId: room.id, message: m });
+      }, this.delays.persona);
+      return { room: this.view(updated), messages: created };
+    }
+
+    if (pii.length && !confirmPersonalInfo) {
+      throw new ApiError(409, 'personal_info_confirm', '연락처·주소 같은 정보는 충분히 대화하고 신뢰가 쌓인 뒤에 신중하게 공유해 주세요.', { kinds: pii });
+    }
+    const created = [makeMessage('me', body, 'real')];
+    if (isCrisisSignal(body)) created.push(makeMessage('system', CRISIS_NOTICE, 'real', { kind: 'role', ownerOnly: true }));
+    const updated = this.updateRoom(room.id, (r) => addMessages(r, ...created));
+    this.simulatePartner(room.id, body);
+    return { room: this.view(updated), messages: created };
+  }
+
+  async switchToReal(roomId: string) {
+    const room = this.requireRoom(roomId);
+    if (room.mode === 'real') return { room: this.view(room), messages: visibleMessages(room, 'me') };
+    const updated = this.updateRoom(roomId, (r) =>
+      addMessages(
+        startRealChat(r),
+        makeMessage('system', '데모 버전에서는 실제 상대의 응답을 테스트용 가상 데이터로 보여 드려요.', 'real', {
+          kind: 'notice',
+          ownerOnly: true,
+        }),
+      ),
+    );
+    this.emit({ type: 'room', roomId });
+    this.simulatePartner(roomId, '');
+    return { room: this.view(updated), messages: visibleMessages(updated, 'me') };
+  }
+
+  private simulatePartner(roomId: string, text: string) {
+    const room = this.requireRoom(roomId);
+    const profile = getMockProfile(room.partnerId)!;
+    const count = room.messages.filter((m) => m.sender === 'partner').length;
+    this.later(() => {
+      if (!this.state.rooms.some((r) => r.id === roomId)) return;
+      const m = makeMessage('partner', simulatePartnerReply(profile, text, count), 'real');
+      this.updateRoom(roomId, (r) => addMessages(r, m));
+      this.emit({ type: 'message', roomId, message: m });
+    }, this.delays.partner);
+  }
+
+  async leave(roomId: string) {
+    this.requireRoom(roomId);
+    this.commit({ ...this.state, rooms: this.state.rooms.filter((r) => r.id !== roomId) });
+  }
+
+  async deleteAll() {
+    clearState();
+    this.state = EMPTY_STATE;
+  }
+
+  subscribe(listener: (e: ApiEvent) => void) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+}

@@ -1,0 +1,235 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ApiError, createApi, type Recommendation, type RoomView, type Session } from './api';
+import { Notice } from './components/ui';
+import { ChatList } from './screens/ChatList';
+import { ChatRoomScreen } from './screens/ChatRoomScreen';
+import { Explore } from './screens/Explore';
+import { MyPage } from './screens/MyPage';
+import { Onboarding } from './screens/Onboarding';
+import { PersonaResult } from './screens/PersonaResult';
+import { Questionnaire } from './screens/Questionnaire';
+import type { AnimalId, Answer } from './types';
+
+type Tab = 'explore' | 'chats' | 'me';
+type View =
+  | { name: 'loading' }
+  | { name: 'onboarding' }
+  | { name: 'questions' }
+  | { name: 'result' }
+  | { name: 'main'; tab: Tab }
+  | { name: 'chat'; roomId: string };
+
+export default function App() {
+  const api = useMemo(() => createApi(), []);
+  const [session, setSession] = useState<Session | null>(null);
+  const [view, setView] = useState<View>({ name: 'loading' });
+  const [queue, setQueue] = useState<Recommendation[]>([]);
+  const [rooms, setRooms] = useState<RoomView[]>([]);
+  const [hasPassed, setHasPassed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fail = (err: unknown) => {
+    if (err instanceof ApiError && err.status === 401) {
+      setSession(null);
+      setView({ name: 'onboarding' });
+      return;
+    }
+    setError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.');
+  };
+
+  useEffect(() => {
+    api
+      .restore()
+      .then((s) => {
+        setSession(s);
+        setView(s?.persona ? { name: 'main', tab: 'explore' } : { name: 'onboarding' });
+      })
+      .catch((err) => {
+        setView({ name: 'onboarding' });
+        fail(err);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
+
+  const refresh = useCallback(async () => {
+    if (!session?.persona) return;
+    try {
+      const [q, r] = await Promise.all([api.recommendations(), api.listRooms()]);
+      setQueue(q);
+      setRooms(r);
+    } catch (err) {
+      fail(err);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, session?.persona]);
+
+  useEffect(() => {
+    if (view.name === 'main') void refresh();
+  }, [view, refresh]);
+
+  // 상대가 실제 대화를 시작하면 대화방 목록에 새 방이 생긴다
+  useEffect(
+    () =>
+      api.subscribe((e) => {
+        if (view.name === 'main') void api.listRooms().then(setRooms).catch(() => {});
+        void e;
+      }),
+    [api, view.name],
+  );
+
+  const handleOnboarding = async (nickname: string, animal: AnimalId) => {
+    const user = await api.signUp(nickname, animal);
+    setSession({ user, persona: null });
+    setView({ name: 'questions' });
+  };
+
+  const handleAnswers = async (answers: Answer[]) => {
+    const persona = await api.savePersona(answers);
+    setSession((s) => (s ? { ...s, persona } : s));
+    setView({ name: 'result' });
+  };
+
+  const handleSwipe = async (profileId: string, liked: boolean) => {
+    try {
+      const room = await api.swipe(profileId, liked);
+      if (!liked) setHasPassed(true);
+      setQueue((q) => q.filter((x) => x.profile.id !== profileId));
+      if (room) setView({ name: 'chat', roomId: room.id });
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const handleReset = async () => {
+    try {
+      await api.deleteAll();
+    } catch (err) {
+      fail(err);
+    }
+    setSession(null);
+    setQueue([]);
+    setRooms([]);
+    setView({ name: 'onboarding' });
+  };
+
+  let content: ReactNode;
+  switch (view.name) {
+    case 'loading':
+      content = (
+        <main className="screen screen--center">
+          <p className="center muted">불러오는 중…</p>
+        </main>
+      );
+      break;
+    case 'onboarding':
+      content = <Onboarding onDone={handleOnboarding} />;
+      break;
+    case 'questions':
+      content = (
+        <Questionnaire
+          onDone={handleAnswers}
+          onBack={() => setView(session?.persona ? { name: 'main', tab: 'me' } : { name: 'onboarding' })}
+        />
+      );
+      break;
+    case 'result':
+      content =
+        session?.persona ? (
+          <PersonaResult
+            user={session.user}
+            persona={session.persona}
+            onContinue={() => setView({ name: 'main', tab: 'explore' })}
+            onRetry={() => setView({ name: 'questions' })}
+          />
+        ) : null;
+      break;
+    case 'chat':
+      content = session ? (
+        <ChatRoomScreen
+          api={api}
+          roomId={view.roomId}
+          myNickname={session.user.nickname}
+          onBack={() => setView({ name: 'main', tab: 'chats' })}
+          onLeave={async () => {
+            try {
+              await api.leave(view.roomId);
+            } catch (err) {
+              fail(err);
+            }
+            setView({ name: 'main', tab: 'explore' });
+          }}
+        />
+      ) : null;
+      break;
+    case 'main': {
+      if (!session?.persona) {
+        content = <Onboarding onDone={handleOnboarding} />;
+        break;
+      }
+      const tab = view.tab;
+      content = (
+        <div className="main">
+          {tab === 'explore' && (
+            <Explore
+              queue={queue}
+              onSwipe={handleSwipe}
+              hasPassed={hasPassed}
+              onResetPassed={async () => {
+                await api.resetPassed().catch(fail);
+                setHasPassed(false);
+                void refresh();
+              }}
+            />
+          )}
+          {tab === 'chats' && <ChatList rooms={rooms} onOpen={(id) => setView({ name: 'chat', roomId: id })} />}
+          {tab === 'me' && (
+            <MyPage
+              user={session.user}
+              persona={session.persona}
+              mode={api.mode}
+              onRetakeQuestions={() => setView({ name: 'questions' })}
+              onReset={handleReset}
+            />
+          )}
+          <nav className="tabbar" aria-label="주요 메뉴">
+            {(
+              [
+                ['explore', '🐾', '둘러보기'],
+                ['chats', '💬', '대화방'],
+                ['me', '🪪', '내 카드'],
+              ] as const
+            ).map(([id, icon, label]) => (
+              <button
+                key={id}
+                className={`tabbar__item${tab === id ? ' is-active' : ''}`}
+                aria-current={tab === id ? 'page' : undefined}
+                onClick={() => setView({ name: 'main', tab: id })}
+              >
+                <span aria-hidden>{icon}</span>
+                {label}
+                {id === 'chats' && rooms.length > 0 && <i className="tabbar__dot">{rooms.length}</i>}
+              </button>
+            ))}
+          </nav>
+        </div>
+      );
+      break;
+    }
+  }
+
+  return (
+    <div className="app">
+      {error && (
+        <div className="app-error" role="alert">
+          <Notice tone="warn">
+            {error}{' '}
+            <button className="link-btn" onClick={() => setError(null)}>
+              닫기
+            </button>
+          </Notice>
+        </div>
+      )}
+      {content}
+    </div>
+  );
+}

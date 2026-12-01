@@ -16,12 +16,14 @@ export function Questionnaire({
   onDone,
   onBack,
 }: {
-  onDone: (answers: Answer[]) => void;
+  onDone: (answers: Answer[]) => Promise<void> | void;
   onBack: () => void;
 }) {
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [steps, setSteps] = useState<Step[]>([{ kind: 'main', q: QUESTIONS[0] }]);
   const [index, setIndex] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const step = steps[index];
   const qid = step.q.id;
@@ -71,7 +73,11 @@ export function Questionnaire({
     const nextMain = QUESTIONS[mainIndex + 1];
     if (upcoming.length === 0 && !nextMain) {
       const ordered = [...base].map((s) => committed[s.q.id]).filter(Boolean);
-      onDone(ordered);
+      setBusy(true);
+      setServerError(null);
+      Promise.resolve(onDone(ordered))
+        .catch((err: unknown) => setServerError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.'))
+        .finally(() => setBusy(false));
       return;
     }
     if (upcoming.length === 0 && nextMain) upcoming.push({ kind: 'main', q: nextMain });
@@ -151,8 +157,9 @@ export function Questionnaire({
         <Notice tone="warn">개인정보는 페르소나 생성에 필요하지 않아요. 지운 뒤 계속할 수 있어요.</Notice>
       )}
 
+      {serverError && <Notice tone="warn">{serverError}</Notice>}
       <div className="bottom-actions">
-        <button className="btn btn--primary btn--block" onClick={next} disabled={!valid}>
+        <button className="btn btn--primary btn--block" onClick={next} disabled={!valid || busy}>
           {isLast ? '내 페르소나 만들기' : step.kind === 'follow' && !current.text.trim() ? '건너뛰기' : '다음'}
         </button>
       </div>
