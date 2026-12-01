@@ -113,6 +113,18 @@ export class BFiveService {
     return credential!.user;
   }
 
+  /** 비밀번호 바꾸기: 지금 비밀번호를 확인하고, 새 비밀번호는 가입과 같은 정책을 따른다 */
+  async changePassword(user: User, currentPassword: string, newPassword: string): Promise<void> {
+    const credential = await this.store.getUserByNickname(user.nickname);
+    const ok = credential?.user.id === user.id && (await verifyPassword(currentPassword, credential.passwordHash));
+    // 401은 로그아웃으로 처리되므로 403으로 알린다
+    if (!ok) throw new HttpError(403, 'wrong_password', '지금 비밀번호가 맞지 않아요.');
+    const policyError = validatePasswordPolicy(newPassword);
+    if (policyError) throw new HttpError(422, 'invalid_password', policyError);
+    if (newPassword === currentPassword) throw new HttpError(422, 'same_password', '지금과 다른 비밀번호로 정해 주세요.');
+    await this.store.setPasswordHash(user.id, await hashPassword(newPassword));
+  }
+
   async requireUser(id: string): Promise<User> {
     const user = await this.store.getUser(id);
     if (!user) throw new HttpError(401, 'unauthorized', '다시 시작해 주세요.');

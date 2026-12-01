@@ -180,6 +180,16 @@ describe('RemoteApi — 백엔드 API 모양', () => {
     expect(calls[0]).toMatchObject({ method: 'GET', path: '/api/rooms/r1/icebreakers' });
   });
 
+  it('비밀번호 바꾸기는 PUT /api/me/password', async () => {
+    const calls = fakeServer({ 'PUT /api/me/password': () => ({}) });
+    await new RemoteApi('http://api.test').changePassword('123456', '24681357');
+    expect(calls[0]).toMatchObject({
+      method: 'PUT',
+      path: '/api/me/password',
+      body: { currentPassword: '123456', newPassword: '24681357' },
+    });
+  });
+
   it('비어 있는 페르소나는 null', () => {
     expect(toPersonaView(null)).toBeNull();
   });

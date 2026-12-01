@@ -225,6 +225,7 @@ export default function App() {
               mode={api.mode}
               onRetakeQuestions={() => setView({ name: 'questions' })}
               onEdit={() => setView({ name: 'editCard', back: 'me' })}
+              onChangePassword={(current, next) => api.changePassword(current, next)}
               onReset={handleReset}
             />
           )}

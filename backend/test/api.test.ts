@@ -98,6 +98,26 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
   });
 
+  describe('비밀번호 바꾸기', () => {
+    const change = (auth: object, currentPassword: string, newPassword: string) =>
+      request(app).put('/api/me/password').set(auth).send({ currentPassword, newPassword });
+
+    it('지금 비밀번호가 맞으면 바뀌고, 새 비밀번호로만 로그인된다', async () => {
+      const { auth } = await signUp(app, '비번수달');
+      await change(auth, '123456', '24681357').expect(204);
+      await login(app, '비번수달', '123456').expect(401);
+      await login(app, '비번수달', '24681357').expect(200);
+    });
+
+    it('지금 비밀번호가 틀리거나, 정책에 안 맞거나, 같은 비밀번호면 거절한다', async () => {
+      const { auth } = await signUp(app, '비번곰');
+      expect((await change(auth, '999999', '24681357').expect(403)).body.error.code).toBe('wrong_password');
+      expect((await change(auth, '123456', '12ab').expect(422)).body.error.code).toBe('invalid_password');
+      expect((await change(auth, '123456', '123456').expect(422)).body.error.code).toBe('same_password');
+      await login(app, '비번곰', '123456').expect(200);
+    });
+  });
+
   describe('가입 질문 · 페르소나 (순차 온보딩)', () => {
     it('질문은 자유 서술 전용이고, 텍스트 없는 답변은 거절한다', async () => {
       // 질문 DTO에 선택지 관련 필드가 없다

@@ -139,6 +139,10 @@ export class LocalApi implements Api {
     throw new ApiError(400, 'not_supported', '데모 모드에서는 로그인 없이 이 기기에 저장돼요.');
   }
 
+  async changePassword(): Promise<void> {
+    throw new ApiError(400, 'not_supported', '데모 모드에서는 비밀번호를 쓰지 않아요.');
+  }
+
   private step(): OnboardingStep {
     const o = this.onboarding!;
     const answered = (id: string) => o.answers.some((a) => a.questionId === id);

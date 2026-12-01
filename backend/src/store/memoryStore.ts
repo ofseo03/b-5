@@ -56,6 +56,11 @@ export class MemoryStore implements Store {
     return user;
   }
 
+  async setPasswordHash(userId: string, passwordHash: string) {
+    if (!this.users.has(userId)) throw new RuleError('invalid', 'user not found');
+    this.passwordHashes.set(userId, passwordHash);
+  }
+
   async getUserByNickname(nickname: string) {
     const user = [...this.users.values()].find((u) => u.nickname === nickname.trim() && !u.isMock);
     if (!user) return null;

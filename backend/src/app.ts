@@ -100,6 +100,16 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     }),
   );
 
+  app.put(
+    '/api/me/password',
+    authed,
+    wrap(async (req, res) => {
+      const body = z.object({ currentPassword: z.string(), newPassword: z.string() }).parse(req.body);
+      await service.changePassword(req.user, body.currentPassword, body.newPassword);
+      res.status(204).end();
+    }),
+  );
+
   app.delete(
     '/api/me',
     authed,

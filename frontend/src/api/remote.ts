@@ -133,6 +133,10 @@ export class RemoteApi implements Api {
     return session;
   }
 
+  async changePassword(currentPassword: string, newPassword: string) {
+    await this.req('PUT', '/api/me/password', { currentPassword, newPassword });
+  }
+
   private async loadMeta(): Promise<Meta> {
     this.meta ??= await this.req<Meta>('GET', '/api/meta');
     return this.meta;

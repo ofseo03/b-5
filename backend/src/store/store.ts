@@ -24,6 +24,8 @@ export interface Store {
   /** 닉네임(ID)으로 자격 증명 조회. 없으면 null */
   getUserByNickname(nickname: string): Promise<{ user: User; passwordHash: string } | null>;
   getUser(id: string): Promise<User | null>;
+  /** 비밀번호 해시를 바꾼다 */
+  setPasswordHash(userId: string, passwordHash: string): Promise<void>;
   /** 사용자와 관련 데이터를 모두 지운다 */
   deleteUser(id: string): Promise<void>;
 

@@ -108,6 +108,8 @@ export interface Api {
   restore(): Promise<Session | null>;
   signUp(nickname: string, animal: AnimalId, password?: string): Promise<Me>;
   login(nickname: string, password: string): Promise<Session>;
+  /** 비밀번호 바꾸기 (서버 모드) */
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
   /** 온보딩을 시작하거나 이어서 한다 */
   startOnboarding(): Promise<OnboardingStep>;
   /** 지금 질문(또는 꼬리 질문)에 답한다 */

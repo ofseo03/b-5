@@ -34,6 +34,11 @@ export class PgStore implements Store {
   }
 
   /** 닉네임(ID) + 비밀번호 해시 조회. users 테이블에 password_hash 컬럼이 필요하다 (스키마 마이그레이션 예정) */
+  async setPasswordHash(userId: string, passwordHash: string) {
+    const { rowCount } = await this.q('UPDATE users SET password_hash = $2 WHERE id = $1 AND NOT is_mock', [userId, passwordHash]);
+    if (!rowCount) throw new RuleError('invalid', 'user not found');
+  }
+
   async getUserByNickname(nickname: string) {
     const { rows } = await this.q(
       'SELECT * FROM users WHERE btrim(nickname) = $1 AND deleted_at IS NULL AND password_hash IS NOT NULL',
