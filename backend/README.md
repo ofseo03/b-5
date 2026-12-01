@@ -78,7 +78,9 @@ src/
 | `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화가 시작된 방만 보임) |
 | `GET /api/rooms/:id` | `{ room, messages }` — 공개 규칙을 적용한 메시지 |
 | `POST /api/rooms/:id/messages` | `{ text, confirmPersonalInfo? }` → 201 `{ room, messages }` (새로 생긴 메시지들). 페르소나에게 개인정보 422 `personal_info`, 실제 대화에서 확인 없이 연락처 409 `personal_info_confirm`, 모의 대화 5회 초과 409 `persona_turn_limit` |
-| `POST /api/rooms/:id/switch` | 같은 방에서 실제 대화로 전환 → `{ room, messages, safetyTips }` |
+| `POST /api/rooms/:id/switch` | '대화하기' = 실제 대화 **요청** (initiator만) → `{ room, messages, safetyTips }`. `room.realRequestedAt`이 채워지고, 상대 목록에 요청이 나타난다. 가상 프로필은 바로 수락해 `mode: 'real'` |
+| `POST /api/rooms/:id/accept` | 요청을 받은 사람(partner)이 수락 → 같은 방에서 실제 대화 시작 `{ room, messages, safetyTips }`. 요청이 없으면 409 `real_not_requested` |
+| `POST /api/rooms/:id/decline` | partner가 거절 → 204, 방이 닫힌다 (요청한 쪽에는 나간 방과 같게 410) |
 | `POST /api/rooms/:id/leave` | 방 나가기 |
 | `POST /api/blocks` | `{ targetId }` → 204. 열린 방을 닫고, 서로 추천에 나오지 않으며 새 방을 열 수 없다. 상대에게 알리지 않는다 |
 | `POST /api/reports` | `{ targetId, roomId?, reason, detail? }` → `{ blocked: true }`. 사유는 `/api/meta`의 `reportReasons`. 신고하면 차단도 된다 |
@@ -90,7 +92,8 @@ src/
 - **페르소나 모의 대화:** 관심(Yes)을 보낸 사람만, 최대 5회. 5회째에는 본인 전용 안내를 붙입니다.
 - **역할 제한:** "잘될 확률" 같은 평가·상담성 질문에는 LLM을 부르지 않고, 본인에게만 보이는 역할 안내와 고정 답변을 보냅니다. 위기 신호에는 상담 기관 안내를 붙입니다.
 - **개인정보:** 페르소나에게 보내는 메시지와 가입 답변에 연락처 등이 있으면 거절합니다. 실제 대화에서는 확인(`confirmPersonalInfo`)을 거쳐야 보낼 수 있습니다.
-- **공개 규칙:** 실제 대화 전에는 상대에게 방의 존재도, 메시지도 보이지 않습니다. 전환 후에는 같은 방의 페르소나 대화까지 보입니다. 본인 전용 안내는 계속 비공개입니다. REST 응답과 WebSocket 모두 같은 규칙(`domain/visibility.ts`)을 따릅니다.
+- **실제 대화 요청:** '대화하기'는 요청을 보내고, 상대가 수락해야 같은 방에서 실제 대화가 시작됩니다. 요청을 받은 상대에게는 방이 목록에 보이지만, 수락 전에는 메시지가 보이지 않습니다.
+- **공개 규칙:** 실제 대화 요청 전에는 상대에게 방의 존재도, 메시지도 보이지 않습니다. 전환 후에는 같은 방의 페르소나 대화까지 보입니다. 본인 전용 안내는 계속 비공개입니다. REST 응답과 WebSocket 모두 같은 규칙(`domain/visibility.ts`)을 따릅니다.
 - **1:1 전용:** 초대·그룹·위치·공유 API는 없습니다.
 
 ### 페르소나 카드 작성

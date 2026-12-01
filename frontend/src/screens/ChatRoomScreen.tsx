@@ -41,7 +41,9 @@ export function ChatRoomScreen({
   const [pending, setPending] = useState(false);
   const [awaiting, setAwaiting] = useState<null | 'persona' | 'partner'>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | 'switch' | 'safety' | 'leave' | 'menu' | 'pii' | 'report' | 'block'>(null);
+  const [sheet, setSheet] = useState<
+    null | 'switch' | 'safety' | 'leave' | 'menu' | 'pii' | 'report' | 'block' | 'requested' | 'decline'
+  >(null);
   const [reportReason, setReportReason] = useState<ReportReason | null>(null);
   const [reportDetail, setReportDetail] = useState('');
   const [sheetError, setSheetError] = useState<string | null>(null);
@@ -109,6 +111,10 @@ export function ChatRoomScreen({
   const isPersona = room.mode === 'persona';
   const isInitiator = room.role === 'initiator';
   const canPersona = isPersona && room.personaTurns < room.maxPersonaTurns;
+  /** 내가 '대화하기'로 요청을 보냈고 아직 수락 전 */
+  const requestSent = isPersona && isInitiator && room.realRequestedAt !== null;
+  /** 상대가 나에게 실제 대화를 요청했고 내 답을 기다리는 중 (partner는 요청받은 방만 볼 수 있다) */
+  const requestReceived = isPersona && !isInitiator;
   const inputDisabled = (isPersona && !canPersona) || partnerView || pending;
   const messages = partnerView ? partnerPreview(room, all) : all;
   const typing = pending || awaiting !== null;
@@ -177,10 +183,42 @@ export function ChatRoomScreen({
       const res = await api.switchToReal(room.id);
       setRoom(res.room);
       setAll((list) => merge(list, res.messages));
+      if (res.room.mode !== 'real') {
+        setSheet('requested');
+        return;
+      }
       if (profile.isMock && !res.messages.some((m) => m.sender === 'partner')) setAwaiting('partner');
       later(() => setAwaiting(null), 6000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '전환하지 못했어요.');
+      setError(err instanceof Error ? err.message : '요청하지 못했어요.');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const acceptRequest = async () => {
+    setError(null);
+    setPending(true);
+    try {
+      const res = await api.acceptReal(room.id);
+      setRoom(res.room);
+      setAll(res.messages);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '수락하지 못했어요.');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const declineRequest = async () => {
+    setSheetError(null);
+    setPending(true);
+    try {
+      await api.declineReal(room.id);
+      setSheet(null);
+      onBlocked('요청을 거절했어요. 이 대화방은 닫혔어요.');
+    } catch (err) {
+      setSheetError(err instanceof Error ? err.message : '거절하지 못했어요.');
     } finally {
       setPending(false);
     }
@@ -195,18 +233,25 @@ export function ChatRoomScreen({
         <AnimalAvatar animal={profile.animal} size={36} />
         <div className="chat__who">
           <strong>{profile.nickname}</strong>
-          <span className="small muted">{isPersona ? '상대의 AI 페르소나' : '실제 상대'}</span>
+          <span className="small muted">
+            {requestReceived ? '실제 대화 요청' : isPersona ? '상대의 AI 페르소나' : '실제 상대'}
+          </span>
         </div>
         <button className="btn btn--ghost btn--sm" onClick={() => setSheet('menu')} aria-label="메뉴">
           ⋯
         </button>
       </header>
 
-      {isPersona ? (
+      {requestReceived ? (
+        <div className="chat__status chat__status--ai" role="status">
+          <span>💌 실제 대화 요청을 받았어요</span>
+        </div>
+      ) : isPersona ? (
         <div className="chat__status chat__status--ai" role="status">
           <AiBadge fixed />
           <span>
             모의 대화 {room.personaTurns}/{room.maxPersonaTurns} · 🔒 나만 보는 대화
+            {requestSent && ' · 💌 요청 보냄'}
           </span>
         </div>
       ) : (
@@ -234,68 +279,134 @@ export function ChatRoomScreen({
         </div>
       )}
 
-      <div className="chat__list" ref={listRef}>
-        {messages.map((m) => (
-          <MessageBubble
-            key={m.id}
-            m={m}
-            partnerName={profile.nickname}
-            myName={myNickname}
-            partnerView={partnerView}
-            ownPersona={!isInitiator}
-          />
-        ))}
-        {messages.length === 0 && partnerView && <p className="muted small center">표시할 메시지가 없어요</p>}
-        {typing && !partnerView && (
-          <div className={`bubble-row bubble-row--them`}>
-            <div className={`bubble bubble--${isPersona ? 'persona' : 'partner'} typing`}>
-              <span />
-              <span />
-              <span />
-            </div>
+      {requestReceived && (
+        <div className="chat__list">
+          <Notice title={`💌 ${profile.nickname} 님이 실제 대화를 요청했어요`}>
+            {profile.nickname} 님은 나의 <b>AI 페르소나</b>와 미리 대화해 봤어요. 수락하면 <b>이 채팅방</b>에서 실제
+            대화가 시작되고, 그동안 나눈 페르소나 대화를 두 사람 모두 볼 수 있어요.
+          </Notice>
+          {profile.intro && <p className="muted center">“{profile.intro}”</p>}
+          <Notice tone="safe" title="🛡️ 안전 수칙">
+            <SafetyTipList />
+          </Notice>
+          {error && <p className="field__help field__help--error">{error}</p>}
+          <div className="bottom-actions bottom-actions--stack">
+            <button className="btn btn--primary btn--block" onClick={() => void acceptRequest()} disabled={pending}>
+              수락하고 대화 시작
+            </button>
+            <button
+              className="btn btn--ghost btn--block"
+              onClick={() => {
+                setSheetError(null);
+                setSheet('decline');
+              }}
+              disabled={pending}
+            >
+              이번엔 거절할게요
+            </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      <footer className="chat__footer">
-        {isPersona && (
-          <button className="btn btn--talk btn--block" onClick={() => setSheet('switch')}>
-            💬 대화하기 <span className="small">— 실제 상대와 이 방에서 이어가기</span>
-          </button>
-        )}
-        {error && <p className="field__help field__help--error">{error}</p>}
-        <form
-          className="composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            send();
-          }}
-        >
-          <input
-            className="input composer__input"
-            value={text}
-            maxLength={MSG_MAX}
-            disabled={inputDisabled}
-            onChange={(e) => {
-              setText(e.target.value);
-              if (error) setError(null);
+      {!requestReceived && (
+        <div className="chat__list" ref={listRef}>
+          {messages.map((m) => (
+            <MessageBubble
+              key={m.id}
+              m={m}
+              partnerName={profile.nickname}
+              myName={myNickname}
+              partnerView={partnerView}
+              ownPersona={!isInitiator}
+            />
+          ))}
+          {messages.length === 0 && partnerView && <p className="muted small center">표시할 메시지가 없어요</p>}
+          {typing && !partnerView && (
+            <div className={`bubble-row bubble-row--them`}>
+              <div className={`bubble bubble--${isPersona ? 'persona' : 'partner'} typing`}>
+                <span />
+                <span />
+                <span />
+              </div>
+            </div>
+          )}
+        </div>
+
+      )}
+
+      {!requestReceived && (
+        <footer className="chat__footer">
+          {isPersona &&
+            (requestSent ? (
+              <button className="btn btn--talk btn--block" onClick={() => setSheet('requested')}>
+                💌 요청 보냄 <span className="small">— 상대의 수락을 기다리는 중</span>
+              </button>
+            ) : (
+              <button className="btn btn--talk btn--block" onClick={() => setSheet('switch')}>
+                💬 대화하기 <span className="small">— 실제 상대에게 이 방에서 대화 요청</span>
+              </button>
+            ))}
+          {error && <p className="field__help field__help--error">{error}</p>}
+          <form
+            className="composer"
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
             }}
-            placeholder={
-              partnerView
-                ? '미리보기 중에는 보낼 수 없어요'
-                : isPersona
-                  ? canPersona
-                    ? `AI 페르소나에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
-                    : "모의 대화를 모두 사용했어요. '대화하기'를 눌러 보세요"
-                  : '메시지 보내기'
-            }
-            aria-label="메시지 입력"
-          />
-          <button className="btn btn--primary composer__send" type="submit" disabled={inputDisabled || !text.trim()}>
-            전송
+          >
+            <input
+              className="input composer__input"
+              value={text}
+              maxLength={MSG_MAX}
+              disabled={inputDisabled}
+              onChange={(e) => {
+                setText(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder={
+                partnerView
+                  ? '미리보기 중에는 보낼 수 없어요'
+                  : isPersona
+                    ? canPersona
+                      ? `AI 페르소나에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
+                      : "모의 대화를 모두 사용했어요. '대화하기'를 눌러 보세요"
+                    : '메시지 보내기'
+              }
+              aria-label="메시지 입력"
+            />
+            <button className="btn btn--primary composer__send" type="submit" disabled={inputDisabled || !text.trim()}>
+              전송
+            </button>
+          </form>
+        </footer>
+      )}
+
+      <Sheet open={sheet === 'requested'} title="실제 대화를 요청했어요" onClose={() => setSheet(null)}>
+        <ul className="plain-list">
+          <li>{profile.nickname} 님이 수락하면 이 채팅방에서 실제 대화가 시작돼요.</li>
+          <li>기다리는 동안에도 AI 페르소나와 남은 모의 대화를 이어갈 수 있어요.</li>
+          <li>상대가 이번엔 거절하면 이 방은 닫혀요.</li>
+        </ul>
+        <button className="btn btn--primary btn--block" onClick={() => setSheet(null)}>
+          확인
+        </button>
+      </Sheet>
+
+      <Sheet open={sheet === 'decline'} title="이번 요청을 거절할까요?" onClose={() => setSheet(null)}>
+        <ul className="plain-list">
+          <li>이 채팅방이 닫히고, 상대에게는 방이 닫힌 것으로만 보여요.</li>
+          <li>상대가 나의 AI 페르소나와 나눈 대화는 보지 않게 돼요.</li>
+        </ul>
+        {sheetError && <Notice tone="warn">{sheetError}</Notice>}
+        <div className="bottom-actions bottom-actions--stack">
+          <button className="btn btn--danger btn--block" onClick={() => void declineRequest()} disabled={pending}>
+            거절하기
           </button>
-        </form>
-      </footer>
+          <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
+            취소
+          </button>
+        </div>
+      </Sheet>
 
       <Sheet open={sheet === 'menu'} title="대화방 메뉴" onClose={() => setSheet(null)}>
         <div className="menu-list">
@@ -393,6 +504,11 @@ export function ChatRoomScreen({
             <li>
               새 방이 아닌 <b>이 채팅방</b>에서 이어지며, 지금까지의 페르소나 대화가 <b>상대에게도 공개</b>돼요.
             </li>
+            <li>
+              {profile.isMock
+                ? '테스트용 가상 프로필은 요청을 바로 수락해요.'
+                : `${profile.nickname} 님이 수락하면 실제 대화가 시작돼요. 기다리는 동안에도 페르소나와 대화할 수 있어요.`}
+            </li>
           </ul>
         </Notice>
         <Notice tone="safe" title="🛡️ 안전 수칙">
@@ -400,7 +516,7 @@ export function ChatRoomScreen({
         </Notice>
         <div className="bottom-actions bottom-actions--stack">
           <button className="btn btn--primary btn--block" onClick={confirmSwitch}>
-            확인했어요, 실제 대화 시작
+            확인했어요, 실제 대화 요청하기
           </button>
           <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
             아직은 페르소나와 더 이야기할래요

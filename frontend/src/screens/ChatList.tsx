@@ -30,13 +30,19 @@ export function ChatList({ rooms, onOpen }: { rooms: RoomView[]; onOpen: (roomId
                 <div className="room-item__body">
                   <div className="room-item__top">
                     <strong>{p.nickname}</strong>
-                    {r.mode === 'persona' ? (
-                      <span className="pill pill--ai">🤖 AI 페르소나</span>
-                    ) : (
+                    {r.mode === 'real' ? (
                       <span className="pill pill--real">👤 실제 대화</span>
+                    ) : r.role === 'partner' ? (
+                      <span className="pill pill--real">💌 대화 요청</span>
+                    ) : (
+                      <span className="pill pill--ai">🤖 AI 페르소나{r.realRequestedAt ? ' · 요청 보냄' : ''}</span>
                     )}
                   </div>
-                  <p className="room-item__last">{last?.text ?? '대화를 시작해 보세요'}</p>
+                  <p className="room-item__last">
+                    {r.mode === 'persona' && r.role === 'partner'
+                      ? '실제 대화를 요청했어요. 눌러서 수락하거나 거절할 수 있어요.'
+                      : (last?.text ?? '대화를 시작해 보세요')}
+                  </p>
                 </div>
               </button>
             </li>

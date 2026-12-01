@@ -32,6 +32,8 @@ export interface RoomView {
   personaTurns: number;
   maxPersonaTurns: number;
   createdAt: number;
+  /** initiator가 '대화하기'로 실제 대화를 요청한 시각 (partner가 수락하면 시작) */
+  realRequestedAt: number | null;
   realStartedAt: number | null;
   lastMessage?: ChatMessage | null;
 }
@@ -114,7 +116,12 @@ export interface Api {
   listRooms(): Promise<RoomView[]>;
   getRoom(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
   send(roomId: string, text: string, confirmPersonalInfo?: boolean): Promise<{ room: RoomView; messages: ChatMessage[] }>;
+  /** '대화하기': 실제 대화 요청 (가상 프로필은 바로 수락해 실제 대화가 시작된다) */
   switchToReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
+  /** 요청을 받은 사람(partner)이 수락한다 */
+  acceptReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
+  /** 요청을 받은 사람(partner)이 거절한다. 방이 닫힌다 */
+  declineReal(roomId: string): Promise<void>;
   leave(roomId: string): Promise<void>;
   /** 차단: 열린 방이 닫히고, 서로 추천에 나오지 않는다. 상대에게 알리지 않는다 */
   block(targetId: string): Promise<void>;

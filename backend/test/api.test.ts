@@ -275,9 +275,22 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(404);
       await send(other.auth, roomId, '끼어들기').expect(404);
 
+      // '대화하기' = 요청. 상대 목록에 요청이 나타나지만, 수락 전에는 메시지를 볼 수 없다
       const sw = await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
-      expect(sw.body.room).toMatchObject({ id: roomId, mode: 'real' });
+      expect(sw.body.room).toMatchObject({ id: roomId, mode: 'persona' });
+      expect(sw.body.room.realRequestedAt).toEqual(expect.any(Number));
       expect(sw.body.safetyTips.length).toBeGreaterThan(3);
+      const pending = await request(app).get('/api/rooms').set(other.auth).expect(200);
+      expect(pending.body.items).toMatchObject([{ id: roomId, role: 'partner', mode: 'persona' }]);
+      const peek = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
+      expect(peek.body.messages).toEqual([]);
+      await send(other.auth, roomId, '수락 전에 끼어들기').expect(403);
+      // 요청 중에도 initiator는 페르소나와 계속 대화할 수 있다
+      await send(me.auth, roomId, '요청 보낸 뒤 한마디').expect(201);
+
+      const acc = await request(app).post(`/api/rooms/${roomId}/accept`).set(other.auth).expect(200);
+      expect(acc.body.room).toMatchObject({ id: roomId, mode: 'real', role: 'partner' });
+      expect(acc.body.safetyTips.length).toBeGreaterThan(3);
 
       const seen = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
       expect(seen.body.room).toMatchObject({ id: roomId, role: 'partner', mode: 'real' });
@@ -292,6 +305,34 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await send(other.auth, roomId, '안녕하세요!').expect(201);
       const mine = await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(200);
       expect(mine.body.messages.at(-1)).toMatchObject({ sender: 'partner', text: '안녕하세요!', phase: 'real' });
+    });
+
+    it('요청 규칙: initiator만 요청, partner만 수락·거절, 요청 없이는 수락 불가', async () => {
+      const me = await onboard(app, '산책하는 수달');
+      const other = await onboard(app, '책 읽는 곰');
+      const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
+      const roomId = body.room.id;
+      // 요청 전에는 partner에게 방이 없는 것과 같다
+      await request(app).post(`/api/rooms/${roomId}/accept`).set(other.auth).expect(404);
+      await request(app).post(`/api/rooms/${roomId}/accept`).set(me.auth).expect(403);
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      // 다시 눌러도 같은 요청
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(other.auth).expect(403);
+      await request(app).post(`/api/rooms/${roomId}/decline`).set(me.auth).expect(403);
+    });
+
+    it('거절하면 방이 닫히고, 요청한 쪽에는 나간 방처럼 보인다', async () => {
+      const me = await onboard(app, '산책하는 수달');
+      const other = await onboard(app, '책 읽는 곰');
+      const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
+      const roomId = body.room.id;
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      await request(app).post(`/api/rooms/${roomId}/decline`).set(other.auth).expect(204);
+      for (const who of [me, other]) {
+        await request(app).get(`/api/rooms/${roomId}`).set(who.auth).expect(410);
+        expect((await request(app).get('/api/rooms').set(who.auth)).body.items).toEqual([]);
+      }
     });
 
     it('가상 프로필 상대는 실제 대화에서 데모 응답을 보낸다', async () => {
@@ -328,6 +369,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const other = await onboard(app, '책 읽는 곰');
       const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
       await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth).expect(200);
+      await request(app).post(`/api/rooms/${body.room.id}/accept`).set(other.auth).expect(200);
       return { me, other, roomId: body.room.id as string };
     }
 

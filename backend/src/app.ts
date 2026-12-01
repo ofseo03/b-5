@@ -221,12 +221,35 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     '/api/rooms/:id/switch',
     authed,
     wrap(async (req, res) => {
-      const { room, messages } = await service.startRealChat(req.user, String(req.params.id));
+      // '대화하기': 실제 대화 요청 (가상 프로필은 바로 수락)
+      const { room, messages } = await service.requestRealChat(req.user, String(req.params.id));
       res.json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
         messages: messages.map((m) => messageDto(m, req.user.id)),
         safetyTips: SAFETY_TIPS,
       });
+    }),
+  );
+
+  app.post(
+    '/api/rooms/:id/accept',
+    authed,
+    wrap(async (req, res) => {
+      const { room, messages } = await service.acceptRealChat(req.user, String(req.params.id));
+      res.json({
+        room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
+        messages: messages.map((m) => messageDto(m, req.user.id)),
+        safetyTips: SAFETY_TIPS,
+      });
+    }),
+  );
+
+  app.post(
+    '/api/rooms/:id/decline',
+    authed,
+    wrap(async (req, res) => {
+      await service.declineRealChat(req.user, String(req.params.id));
+      res.status(204).end();
     }),
   );
 

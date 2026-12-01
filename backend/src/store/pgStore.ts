@@ -211,6 +211,11 @@ export class PgStore implements Store {
     return toMessage(rows[0]);
   }
 
+  async requestRealChat(roomId: string, userId: string) {
+    const { rows } = await this.q('SELECT * FROM request_real_chat($1, $2)', [roomId, userId]);
+    return toRoom(rows[0]);
+  }
+
   async startRealChat(roomId: string, userId: string) {
     const { rows } = await this.q('SELECT * FROM start_real_chat($1, $2)', [roomId, userId]);
     return toRoom(rows[0]);
@@ -266,6 +271,7 @@ function toRoom(r: any): Room {
     partnerId: r.partner_id,
     mode: r.mode,
     personaTurns: r.persona_turns,
+    realRequestedAt: r.real_requested_at ?? null,
     realStartedAt: r.real_started_at,
     closedAt: r.closed_at,
     createdAt: r.created_at,
@@ -296,6 +302,9 @@ const MESSAGE_CODES: [RegExp, RuleError['code']][] = [
   [/chat_rooms_one_open_pair/, 'room_exists'],
   [/follow-up questions/, 'follow_up_limit'],
   [/blocked each other/, 'blocked'],
+  [/only the initiator requests/, 'not_initiator'],
+  [/only the partner accepts/, 'not_member'],
+  [/was not requested/, 'real_not_requested'],
 ];
 
 function toRuleError(err: unknown): unknown {

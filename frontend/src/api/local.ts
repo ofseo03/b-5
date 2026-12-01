@@ -115,6 +115,8 @@ export class LocalApi implements Api {
       personaTurns: room.personaTurns,
       maxPersonaTurns: MAX_PERSONA_TURNS,
       createdAt: room.createdAt,
+      // 데모 상대는 모두 가상 프로필이라 요청하면 바로 수락한다
+      realRequestedAt: room.realStartedAt ?? null,
       realStartedAt: room.realStartedAt ?? null,
       lastMessage: last,
     };
@@ -325,6 +327,14 @@ export class LocalApi implements Api {
     this.emit({ type: 'room', roomId });
     this.simulatePartner(roomId, '');
     return { room: this.view(updated), messages: visibleMessages(updated, 'me') };
+  }
+
+  async acceptReal(): Promise<{ room: RoomView; messages: ChatMessage[] }> {
+    throw new ApiError(404, 'not_found', '데모 모드에서는 받은 요청이 없어요.');
+  }
+
+  async declineReal(): Promise<void> {
+    throw new ApiError(404, 'not_found', '데모 모드에서는 받은 요청이 없어요.');
   }
 
   private simulatePartner(roomId: string, text: string) {

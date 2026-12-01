@@ -46,6 +46,9 @@ export interface Store {
   closeRoom(roomId: string, userId: string): Promise<void>;
 
   addMessage(message: NewMessage): Promise<Message>;
+  /** initiator가 실제 대화를 요청한다. 이미 요청했으면 그대로 */
+  requestRealChat(roomId: string, userId: string): Promise<Room>;
+  /** partner가 요청을 수락해 같은 방에서 실제 대화를 시작한다. 요청이 없으면 거절 */
   startRealChat(roomId: string, userId: string): Promise<Room>;
   visibleMessages(roomId: string, viewerId: string): Promise<Message[]>;
   /** 페르소나 응답 생성용: 페르소나 단계 대화 기록 */

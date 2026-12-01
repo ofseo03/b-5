@@ -12,7 +12,7 @@ import {
   isCrisisSignal,
 } from './domain/safety.js';
 import type { AnimalId, MockProfile, Question } from './domain/types.js';
-import { canSee } from './domain/visibility.js';
+import { canSee, canSeeRoom } from './domain/visibility.js';
 import { QUESTION_SECTION, type CardWriter, type Section, type SectionResult } from './persona/cardWriter.js';
 import type { PersonaEngine } from './persona/engine.js';
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './password.js';
@@ -231,8 +231,8 @@ export class BFiveService {
     if (!room || (room.initiatorId !== user.id && room.partnerId !== user.id)) {
       throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
     }
-    // 실제 대화 전에는 partner에게 방의 존재도 알리지 않는다
-    if (room.partnerId === user.id && room.mode !== 'real') throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
+    // 실제 대화를 요청받기 전에는 partner에게 방의 존재도 알리지 않는다 (닫힌 방이어도)
+    if (!canSeeRoom({ ...room, closedAt: null }, user.id)) throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
     if (room.closedAt) throw new HttpError(410, 'room_closed', '이미 나간 대화방이에요.');
     return room;
   }
@@ -320,17 +320,55 @@ export class BFiveService {
     return created;
   }
 
-  async startRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+  /**
+   * '대화하기': initiator가 실제 대화를 요청한다. 같은 방에서 partner가 수락하면 시작된다.
+   * 가상 프로필은 바로 수락한다 (데모).
+   */
+  async requestRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
     const before = await this.requireRoom(user, roomId);
-    const room = await this.store.startRealChat(before.id, user.id);
-    if (before.mode === 'persona') {
-      for (const id of [room.initiatorId, room.partnerId]) this.emit({ type: 'room', userId: id, room });
-      const all = await this.store.visibleMessages(room.id, room.partnerId);
-      const transition = all.filter((m) => m.kind === 'transition');
-      await this.broadcast(room, transition);
-      await this.maybeSimulatePartner(room, user, '');
+    if (before.mode === 'real') return { room: before, messages: await this.store.visibleMessages(before.id, user.id) };
+    if (before.initiatorId !== user.id) {
+      throw new HttpError(403, 'not_initiator', '실제 대화 요청은 상대에게 관심을 보낸 사람만 할 수 있어요.');
     }
+    const requested = await this.store.requestRealChat(before.id, user.id);
+    const partner = await this.store.getUser(requested.partnerId);
+    if (partner?.isMock) {
+      await this.beginRealChat(requested, partner.id);
+      await this.maybeSimulatePartner((await this.store.getRoom(requested.id))!, user, '');
+    } else if (!before.realRequestedAt) {
+      // 상대 목록에 요청이 나타나도록 알린다 (메시지는 수락 전까지 보이지 않는다)
+      for (const id of [requested.initiatorId, requested.partnerId]) this.emit({ type: 'room', userId: id, room: requested });
+    }
+    const room = (await this.store.getRoom(requested.id))!;
     return { room, messages: await this.store.visibleMessages(room.id, user.id) };
+  }
+
+  /** partner가 요청을 수락: 같은 방에서 실제 대화가 시작되고, 두 사람 모두 이전 대화를 볼 수 있다 */
+  async acceptRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+    const before = await this.requireRoom(user, roomId);
+    if (before.mode === 'real') return { room: before, messages: await this.store.visibleMessages(before.id, user.id) };
+    if (before.partnerId !== user.id) throw new HttpError(403, 'not_partner', '요청을 받은 사람만 수락할 수 있어요.');
+    if (!before.realRequestedAt) throw new HttpError(409, 'real_not_requested', '아직 실제 대화 요청이 없어요.');
+    const room = await this.beginRealChat(before, user.id);
+    return { room, messages: await this.store.visibleMessages(room.id, user.id) };
+  }
+
+  /** partner가 요청을 거절: 방이 닫힌다. initiator에게는 방을 나간 것과 같게 보인다 */
+  async declineRealChat(user: User, roomId: string): Promise<void> {
+    const room = await this.requireRoom(user, roomId);
+    if (room.partnerId !== user.id) throw new HttpError(403, 'not_partner', '요청을 받은 사람만 거절할 수 있어요.');
+    if (room.mode === 'real') throw new HttpError(409, 'real_started', '이미 실제 대화가 시작됐어요. 방 나가기를 이용해 주세요.');
+    if (!room.realRequestedAt) throw new HttpError(409, 'real_not_requested', '아직 실제 대화 요청이 없어요.');
+    await this.store.closeRoom(room.id, user.id);
+    this.emit({ type: 'room', userId: room.initiatorId, room: { ...room, closedAt: new Date() } });
+  }
+
+  private async beginRealChat(before: Room, partnerId: string): Promise<Room> {
+    const room = await this.store.startRealChat(before.id, partnerId);
+    for (const id of [room.initiatorId, room.partnerId]) this.emit({ type: 'room', userId: id, room });
+    const all = await this.store.visibleMessages(room.id, room.partnerId);
+    await this.broadcast(room, all.filter((m) => m.kind === 'transition'));
+    return room;
   }
 
   async leave(user: User, roomId: string) {
@@ -377,7 +415,7 @@ export class BFiveService {
 
   async listRooms(user: User) {
     const rooms = await this.store.listRooms(user.id);
-    return rooms.filter((r) => r.initiatorId === user.id || r.mode === 'real');
+    return rooms.filter((r) => canSeeRoom(r, user.id));
   }
 
   // ---------------------------------------------------------------- helpers

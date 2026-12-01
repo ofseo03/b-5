@@ -119,7 +119,10 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     const room = (await api.swipe('mock-hong', true))!;
     await api.send(room.id, '안녕하세요');
     const sw = await api.switchToReal(room.id);
+    // 데모 상대는 가상 프로필이라 요청하면 바로 수락된다
     expect(sw.room).toMatchObject({ id: room.id, mode: 'real' });
+    expect(sw.room.realRequestedAt).toEqual(expect.any(Number));
+    await expect(api.acceptReal()).rejects.toMatchObject({ code: 'not_found' });
     const { messages } = await api.getRoom(room.id);
     expect(messages.some((m) => m.kind === 'transition')).toBe(true);
     expect(messages.at(-1)?.sender).toBe('partner');

@@ -19,6 +19,8 @@ export interface Room {
   partnerId: string;
   mode: 'persona' | 'real';
   personaTurns: number;
+  /** initiator가 실제 대화를 요청한 시각. partner가 수락하면 실제 대화가 시작된다 */
+  realRequestedAt: Date | null;
   realStartedAt: Date | null;
   closedAt: Date | null;
   createdAt: Date;
@@ -75,6 +77,7 @@ export class RuleError extends Error {
       | 'room_exists'
       | 'follow_up_limit'
       | 'blocked'
+      | 'real_not_requested'
       | 'invalid',
     message: string,
   ) {

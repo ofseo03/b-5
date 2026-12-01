@@ -147,6 +147,24 @@ describe('RemoteApi — 백엔드 API 모양', () => {
     ]);
   });
 
+  it('실제 대화 요청은 /switch, 수락·거절은 /accept·/decline으로 보낸다', async () => {
+    const room = { id: 'r1', mode: 'real', realRequestedAt: 1 };
+    const calls = fakeServer({
+      'POST /api/rooms/r1/switch': () => ({ room: { ...room, mode: 'persona' }, messages: [] }),
+      'POST /api/rooms/r1/accept': () => ({ room, messages: [] }),
+      'POST /api/rooms/r1/decline': () => ({}),
+    });
+    const api = new RemoteApi('http://api.test');
+    expect((await api.switchToReal('r1')).room.mode).toBe('persona');
+    expect((await api.acceptReal('r1')).room.mode).toBe('real');
+    await api.declineReal('r1');
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST /api/rooms/r1/switch',
+      'POST /api/rooms/r1/accept',
+      'POST /api/rooms/r1/decline',
+    ]);
+  });
+
   it('비어 있는 페르소나는 null', () => {
     expect(toPersonaView(null)).toBeNull();
   });

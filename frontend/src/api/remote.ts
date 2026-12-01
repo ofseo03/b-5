@@ -216,6 +216,14 @@ export class RemoteApi implements Api {
     return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/switch`);
   }
 
+  acceptReal(roomId: string) {
+    return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/accept`);
+  }
+
+  async declineReal(roomId: string) {
+    await this.req('POST', `/api/rooms/${roomId}/decline`);
+  }
+
   async leave(roomId: string) {
     await this.req('POST', `/api/rooms/${roomId}/leave`);
   }

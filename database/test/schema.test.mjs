@@ -179,7 +179,12 @@ describe('채팅방', () => {
     expect(await visible(room.id, HONG)).toHaveLength(0);
     await expect(say(room.id, me, '실제 대화', 'real')).rejects.toThrow(/has not started/);
 
-    const switched = (await db.query('SELECT * FROM start_real_chat($1, $2)', [room.id, me])).rows[0];
+    // 요청만으로는 아무것도 보이지 않고, partner가 수락해야 같은 방에서 전환된다
+    const requested = (await db.query('SELECT * FROM request_real_chat($1, $2)', [room.id, me])).rows[0];
+    expect(requested.mode).toBe('persona');
+    expect(requested.real_requested_at).not.toBeNull();
+    expect(await visible(room.id, HONG)).toHaveLength(0);
+    const switched = (await db.query('SELECT * FROM start_real_chat($1, $2)', [room.id, HONG])).rows[0];
     expect(switched.id).toBe(room.id);
     expect(switched.mode).toBe('real');
 
@@ -204,10 +209,25 @@ describe('채팅방', () => {
     const me = await newUser();
     const stranger = await newUser('지나가는 곰', 'bear');
     const room = await newRoom(me, HONG);
-    await db.query('SELECT start_real_chat($1, $2)', [room.id, me]);
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await db.query('SELECT start_real_chat($1, $2)', [room.id, HONG]);
     await expect(say(room.id, stranger, '끼어들기', 'real')).rejects.toThrow(/1:1 only/);
     expect(await visible(room.id, stranger)).toHaveLength(0);
     await expect(db.query('SELECT start_real_chat($1, $2)', [room.id, stranger])).rejects.toThrow(/not a room member/);
+  });
+
+  it('실제 대화는 initiator가 요청하고 partner만 수락한다', async () => {
+    const me = await newUser();
+    const room = await newRoom(me, HONG);
+    await expect(db.query('SELECT start_real_chat($1, $2)', [room.id, HONG])).rejects.toThrow(/was not requested/);
+    await expect(db.query('SELECT request_real_chat($1, $2)', [room.id, HONG])).rejects.toThrow(/only the initiator/);
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await expect(db.query('SELECT start_real_chat($1, $2)', [room.id, me])).rejects.toThrow(/only the partner/);
+    // 요청 없이 mode만 바꿀 수 없다
+    const other = await newRoom(await newUser('책 읽는 곰', 'bear'), YOUNGHEE);
+    await expect(
+      db.query("UPDATE chat_rooms SET mode = 'real', real_started_at = now() WHERE id = $1", [other.id]),
+    ).rejects.toThrow(/chat_rooms_real_needs_request/);
   });
 
   it('메시지는 수정할 수 없고, 닫힌 방에는 쓸 수 없다', async () => {
