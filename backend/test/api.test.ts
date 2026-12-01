@@ -94,6 +94,27 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
   });
 
   describe('가입 질문 · 페르소나 (순차 온보딩)', () => {
+    it('질문은 자유 서술 전용이고, 텍스트 없는 답변은 거절한다', async () => {
+      // 질문 DTO에 선택지 관련 필드가 없다
+      const meta = await request(app).get('/api/meta').expect(200);
+      for (const q of meta.body.questions) {
+        expect(q.choices).toBeUndefined();
+        expect(q.select).toBeUndefined();
+        expect(typeof q.textPlaceholder).toBe('string');
+      }
+
+      // 빈 텍스트 → 422, 예전 선택지 필드를 얹어도 무시된다
+      const { auth } = await signUp(app, '자유서술수달');
+      const empty = await request(app).post('/api/me/onboarding/answer').set(auth).send({ answer: { questionId: 'weekend', text: '' } }).expect(422);
+      expect(empty.body.error.code).toBe('invalid_answer');
+      const legacy = await request(app)
+        .post('/api/me/onboarding/answer')
+        .set(auth)
+        .send({ answer: { questionId: 'weekend', choiceIds: ['movie'], text: '주말엔 카페에서 책을 읽어요' } });
+      // 카드 작성기가 없으면 card_writer_failed(503), 있으면 200 — 어느 쪽이든 검증은 통과해야 한다
+      expect([200, 503]).toContain(legacy.status);
+    });
+
     it('정해진 질문을 순서대로 하나씩 받아 다섯 섹션 카드를 완성한다', async () => {
       const { auth } = await signUp(app);
       for (const [i, answer] of ANSWERS.entries()) {
@@ -136,7 +157,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(first.body.followUp).toMatchObject({ questionId: 'weekend_more' });
 
       // 꼬리 질문에 답하면 다음 정해진 질문(social)이 온다
-      const second = await answerOnboarding(followUpApp, auth, { questionId: 'weekend_more', choiceIds: [], text: '요즘은 소설을 많이 읽어요' }).expect(200);
+      const second = await answerOnboarding(followUpApp, auth, { questionId: 'weekend_more', text: '요즘은 소설을 많이 읽어요' }).expect(200);
       expect(second.body.step).toBe('question');
       expect(second.body.nextQuestion.id).toBe('social');
 

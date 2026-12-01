@@ -18,24 +18,12 @@ export interface Animal {
 /** 대화 말투 스타일 (페르소나 응답 톤 결정) */
 export type ToneStyle = 'warm' | 'calm' | 'playful' | 'polite';
 
-export interface Choice {
-  id: string;
-  label: string;
-  /** 이 선택지가 가리키는 키워드 (관심사·가치관 매칭용) */
-  keyword?: string;
-}
-
 export interface Question {
   id: string;
   title: string;
   helper?: string;
-  /** single: 하나만, multi: 여러 개(최대 maxSelect), none: 자유 서술만 */
-  select: 'single' | 'multi' | 'none';
-  maxSelect?: number;
-  choices: Choice[];
-  /** 자유 서술 입력칸 (선택) */
+  /** 자유 서술 입력칸 */
   textPlaceholder?: string;
-  textRequired?: boolean;
   /** 답변에 따라 꼬리 질문을 만들어 낸다. 없으면 null */
   followUp?: (answer: Answer) => FollowUpQuestion | null;
 }
@@ -49,7 +37,7 @@ export interface FollowUpQuestion {
 
 export interface Answer {
   questionId: string;
-  choiceIds: string[];
+  /** 사용자가 직접 입력한 자연어 답변 */
   text: string;
 }
 

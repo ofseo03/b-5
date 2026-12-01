@@ -75,8 +75,8 @@ export class PgStore implements Store {
       for (const a of answers) {
         const parent = QUESTIONS.some((q) => q.id === a.questionId) ? null : a.questionId.replace(/_more$/, '');
         await client.query(
-          'INSERT INTO persona_answers (user_id, question_id, parent_id, choice_ids, answer_text) VALUES ($1, $2, $3, $4, $5)',
-          [userId, a.questionId, parent, a.choiceIds, a.text],
+          'INSERT INTO persona_answers (user_id, question_id, parent_id, answer_text) VALUES ($1, $2, $3, $4)',
+          [userId, a.questionId, parent, a.text],
         );
       }
       await client.query(

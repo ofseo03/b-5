@@ -18,7 +18,6 @@ function questionDto({ followUp, ...q }: Question) {
 
 const answerSchema = z.object({
   questionId: z.string().max(40),
-  choiceIds: z.array(z.string().max(40)).max(10),
   text: z.string().max(200).default(''),
 });
 

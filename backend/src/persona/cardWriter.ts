@@ -47,13 +47,11 @@ export interface SectionInput {
 /** 유저 프롬프트: 질문과 답변을 정리해 넘긴다 */
 export function buildSectionPrompt(input: SectionInput): string {
   const question = input.question;
-  const picked = input.answer.choiceIds.join(', ');
   return [
     `## 질문 (${question.id})`,
     question.title,
     '',
     '## 사용자의 답변',
-    picked ? `[선택: ${picked}]` : '',
     input.answer.text,
     '',
     '## 지금까지 작성된 카드 초안',
@@ -66,8 +64,8 @@ export function buildSectionPrompt(input: SectionInput): string {
 const SECTION_SPEC: Record<Section, string> = {
   hobbies: '취미 목록 (문자열 배열, 최대 5개). 답변에서 드러난 취미를 한국어 라벨로 쓴다',
   personality: '성격 특징 (문자열 하나). 답변에서 드러난 성향을 한국어 한 문장으로 쓴다',
-  tone: '편한 말투 설명 (문자열 하나). 사용자가 고른 말투 선택지를 반영한 설명을 쓴다',
-  values: '관계에서 소중히 여기는 것 (문자열 배열, 최대 3개). 사용자가 고른 선택지 라벨을 그대로 쓴다',
+  tone: '편한 말투 설명 (문자열 하나). 답변에서 드러난 말투를 반영한 설명을 쓴다',
+  values: '관계에서 소중히 여기는 것 (문자열 배열, 최대 3개). 답변에서 드러난 가치관을 한국어 라벨로 쓴다',
   ideal: '마음 맞는 사람과 보내고 싶은 하루 (문자열 하나). 사용자의 서술을 다듬어 한 문단으로 쓴다',
 };
 

@@ -98,16 +98,10 @@ export class BFiveService {
     return user;
   }
   // ---------------------------------------------------------------- persona
-  /** 온보딩 답변 하나를 검증한다 (메인 질문) */
-  private validateAnswer(question: Question, answer: Answer): void {
+  /** 온보딩 답변 하나를 검증한다 (메인 질문·꼬리 질문 공통) */
+  private validateAnswer(answer: Answer): void {
     if (answer.text.length > TEXT_MAX) throw new HttpError(422, 'invalid_answer', `답변은 ${TEXT_MAX}자 이내로 적어 주세요.`);
-    const valid = new Set(question.choices.map((c) => c.id));
-    if (answer.choiceIds.some((c) => !valid.has(c))) throw new HttpError(422, 'invalid_answer', `알 수 없는 선택지: ${question.id}`);
-    if (question.select === 'single' && answer.choiceIds.length !== 1) throw new HttpError(422, 'invalid_answer', '하나를 골라 주세요.');
-    if (question.select === 'multi' && (answer.choiceIds.length < 1 || answer.choiceIds.length > (question.maxSelect ?? Infinity))) {
-      throw new HttpError(422, 'invalid_answer', '선택 개수를 확인해 주세요.');
-    }
-    if (question.textRequired && !answer.text.trim()) throw new HttpError(422, 'invalid_answer', '답변을 적어 주세요.');
+    if (!answer.text.trim()) throw new HttpError(422, 'invalid_answer', '답변을 적어 주세요.');
   }
 
   /** 온보딩 진행 상태 조회. 없으면 null (아직 시작 전) */
@@ -127,6 +121,7 @@ export class BFiveService {
 
     let question: { id: string; title: string };
     let section: Section;
+    this.validateAnswer(answer);
     if (draft.pendingFollowUp) {
       // 꼬리 질문에 대한 답변 차례
       if (answer.questionId !== draft.pendingFollowUp.questionId) {
@@ -138,7 +133,6 @@ export class BFiveService {
       const next = QUESTIONS.find((q) => !draft.answers.some((a) => a.questionId === q.id));
       if (!next) throw new HttpError(409, 'onboarding_done', '온보딩 질문에 모두 답했어요.');
       if (answer.questionId !== next.id) throw new HttpError(422, 'invalid_answer', '질문 순서대로 답해 주세요.');
-      this.validateAnswer(next, answer);
       question = next;
       section = QUESTION_SECTION[next.id];
     }

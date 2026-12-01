@@ -6,12 +6,12 @@ import { ClaudeCardWriter } from '../src/persona/cardWriter.js';
 
 /** 가입 질문 답변 (온보딩은 이 순서대로 하나씩 제출된다) */
 export const ANSWERS = [
-  { questionId: 'weekend', choiceIds: ['cafe', 'book', 'exhibit'], text: '' },
-  { questionId: 'social', choiceIds: ['slow'], text: '' },
-  { questionId: 'tone', choiceIds: ['warm'], text: '' },
-  { questionId: 'values', choiceIds: ['care', 'talk', 'taste'], text: '' },
-  { questionId: 'conflict', choiceIds: ['think'], text: '' },
-  { questionId: 'ideal', choiceIds: [], text: '전시 보고 카페에서 천천히 이야기 나누기' },
+  { questionId: 'weekend', text: '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요' },
+  { questionId: 'social', text: '천천히 친해지는 편이에요' },
+  { questionId: 'tone', text: '다정하고 부드러운 말투가 편해요' },
+  { questionId: 'values', text: '배려와 대화, 취향 공유를 소중하게 생각해요' },
+  { questionId: 'conflict', text: '생각을 정리한 뒤 이야기하는 편이에요' },
+  { questionId: 'ideal', text: '전시 보고 카페에서 천천히 이야기 나누기' },
 ];
 
 export const HONG = '00000000-0000-4000-8000-000000000001';
@@ -80,7 +80,7 @@ export function makeCardWriterWithFollowUp() {
 }
 
 /** 온보딩 답변 하나를 제출한다 */
-export function answerOnboarding(app: Express, auth: Record<string, string>, answer: { questionId: string; choiceIds: string[]; text?: string }) {
+export function answerOnboarding(app: Express, auth: Record<string, string>, answer: { questionId: string; text: string }) {
   return request(app).post('/api/me/onboarding/answer').set(auth).send({ answer });
 }
 
