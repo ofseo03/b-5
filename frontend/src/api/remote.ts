@@ -1,5 +1,15 @@
-import type { AnimalId, Answer, ChatMessage, PersonaCard } from '../types';
-import { ApiError, type Api, type ApiEvent, type Me, type Recommendation, type RoomView, type Session } from './types';
+import type { Answer, AnimalId, ChatMessage } from '../types';
+import {
+  ApiError,
+  type Api,
+  type ApiEvent,
+  type Me,
+  type OnboardingResult,
+  type OnboardingState,
+  type Recommendation,
+  type RoomView,
+  type Session,
+} from './types';
 
 const TOKEN_KEY = 'b-five:token';
 
@@ -79,6 +89,14 @@ export class RemoteApi implements Api {
     return '';
   }
 
+  async getOnboarding(): Promise<OnboardingState> {
+    return this.req<OnboardingState>('GET', '/api/me/onboarding');
+  }
+
+  async answerOnboarding(answer: Answer): Promise<OnboardingResult> {
+    return this.req<OnboardingResult>('POST', '/api/me/onboarding/answer', { answer });
+  }
+
   async setStatus(_text: string): Promise<void> {
     throw new ApiError(501, 'status_unsupported', '상태 메시지는 아직 서버에서 지원하지 않아요.');
   }
@@ -89,10 +107,6 @@ export class RemoteApi implements Api {
     writeToken(token);
     this.connect();
     return this.req<Session>('GET', '/api/me');
-  }
-
-  async savePersona(answers: Answer[]): Promise<PersonaCard> {
-    return (await this.req<{ persona: PersonaCard }>('PUT', '/api/me/persona', { answers })).persona;
   }
 
   async recommendations(): Promise<Recommendation[]> {

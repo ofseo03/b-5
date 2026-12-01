@@ -1,7 +1,8 @@
-import type { Answer, PersonaCard, ToneStyle } from '../types';
-import { josa } from './josa';
+import type { Answer, PersonaCard } from '../types';
 
-/** 자유 서술에서 찾아낼 관심사 키워드 사전 */
+/**
+ * 자유 서술에서 찾아낼 관심사 키워드 사전
+ */
 const TEXT_KEYWORDS: { keyword: string; hobby: string; re: RegExp }[] = [
   { keyword: '영화', hobby: '영화·드라마', re: /(영화|드라마|넷플|ott|시리즈|애니)/i },
   { keyword: '카페', hobby: '카페 탐방', re: /(카페|커피|디저트|빵집)/ },
@@ -14,12 +15,12 @@ const TEXT_KEYWORDS: { keyword: string; hobby: string; re: RegExp }[] = [
   { keyword: '음악', hobby: '음악 감상', re: /(음악|노래|플레이리스트|페스티벌|악기)/ },
 ];
 
-const TONE_TEXT: Record<ToneStyle, string> = {
-  warm: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
-  calm: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
-  playful: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
-  polite: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
-};
+const TONE_TEXT = [
+  { text: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.', re: /(다정|부드럽|포근|따뜻)/ },
+  { text: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.', re: /(차분|담백|조용|과하지 않)/ },
+  { text: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.', re: /(유쾌|장난|재미|밝게)/ },
+  { text: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.', re: /(예의|정중|공손|존댓)/ },
+];
 
 /** 자유 서술 답변에서 성향 문구를 고르는 정규식 사전 */
 const SOCIAL_PATTERNS: { text: string; re: RegExp }[] = [
@@ -34,13 +35,6 @@ const CONFLICT_PATTERNS: { text: string; re: RegExp }[] = [
   { text: '생각을 정리한 뒤 이야기하는 편으로 보여요.', re: /(정리한 뒤|정리하고|정리한 다음|가다듬)/ },
   { text: '상대 이야기를 먼저 들어 보려는 모습이 보여요.', re: /(먼저 들|들어 보|경청|듣고 나)/ },
   { text: '가볍게 웃으며 분위기를 풀어 가는 여유가 보여요.', re: /(웃으며|웃으면서|가볍게|유머로)/ },
-];
-
-const TONE_PATTERNS: { style: ToneStyle; re: RegExp }[] = [
-  { style: 'warm', re: /(다정|부드럽|포근|따뜻)/ },
-  { style: 'calm', re: /(차분|담백|조용|과하지 않)/ },
-  { style: 'playful', re: /(유쾌|장난|재미|밝게)/ },
-  { style: 'polite', re: /(예의|정중|공손|존댓)/ },
 ];
 
 const VALUE_PATTERNS: { keyword: string; re: RegExp }[] = [
@@ -68,45 +62,39 @@ export function extractKeywords(text: string): { keyword: string; hobby: string 
 }
 
 /**
- * 가입 질문 답변으로 고정 형식(성격·말투·취미) 페르소나 카드를 만든다.
+ * 온보딩 답변으로 5섹션 페르소나 카드를 만든다 (데모 전용).
+ * 실제 서비스에서는 백엔드 LLM(cardWriter)이 답변마다 섹션을 작성한다 — 이 빌더는 그 모양을 따른다.
  * 모든 문구는 "~ 경향이 보여요" 같은 완화 표현만 사용한다.
  */
 export function buildPersona(answers: Answer[]): PersonaCard {
+  const weekend = find(answers, 'weekend');
   const social = find(answers, 'social');
   const tone = find(answers, 'tone');
   const values = find(answers, 'values');
   const conflict = find(answers, 'conflict');
+  const ideal = find(answers, 'ideal');
 
-  const freeText = answers.map((a) => a.text).join(' ');
-  const textKeywords = extractKeywords(freeText);
-
-  const hobbies = uniq(textKeywords.map((k) => k.hobby)).slice(0, 5);
-  const interests = uniq(textKeywords.map((k) => k.keyword));
-
-  const valueKeywords = values
-    ? VALUE_PATTERNS.filter((p) => p.re.test(values.text)).map((p) => p.keyword)
-    : [];
+  const weekendText = [weekend?.text, find(answers, 'weekend_more')?.text].filter(Boolean).join(' ');
+  const hobbies = uniq(extractKeywords(weekendText).map((k) => k.hobby)).slice(0, 5);
 
   const personality = [
     social ? SOCIAL_PATTERNS.find((p) => p.re.test(social.text))?.text : undefined,
     conflict ? CONFLICT_PATTERNS.find((p) => p.re.test(conflict.text))?.text : undefined,
   ].filter((s): s is string => Boolean(s));
 
-  if (valueKeywords.length > 0) {
-    personality.push(`관계에서 ${josa(valueKeywords.join('·'), '을', '를')} 소중히 여기는 것 같아요.`);
-  }
-  if (personality.length === 0) {
-    personality.push('답변이 더 쌓이면 성격 경향을 보여 드릴게요.');
-  }
+  const valueKeywords = values
+    ? VALUE_PATTERNS.filter((p) => p.re.test(values.text)).map((p) => p.keyword).slice(0, 3)
+    : [];
 
-  const toneStyle = (tone ? TONE_PATTERNS.find((p) => p.re.test(tone.text))?.style : undefined) ?? 'warm';
+  if (valueKeywords.length > 0) {
+    personality.push('관계에서 소중히 여기는 것이 드러나요.');
+  }
 
   return {
-    personality,
-    tone: TONE_TEXT[toneStyle] ?? TONE_TEXT.warm,
-    toneStyle: TONE_TEXT[toneStyle] ? toneStyle : 'warm',
     hobbies: hobbies.length > 0 ? hobbies : ['아직 탐색 중'],
-    interests,
+    personality: personality.length > 0 ? personality : ['답변이 더 쌓이면 성격 경향을 보여 드릴게요.'],
+    tone: (tone ? TONE_TEXT.find((p) => p.re.test(tone.text))?.text : undefined) ?? '편안한 말투를 좋아하는 것 같아요.',
     values: valueKeywords,
+    ideal: ideal?.text.trim() || '아직 그려 보지 못한 하루예요.',
   };
 }

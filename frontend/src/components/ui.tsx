@@ -133,6 +133,14 @@ export function PersonaCardView({
         <h4>🎈 취미</h4>
         <Tags items={persona.hobbies} variant="plain" />
       </section>
+      <section className="persona-card__section">
+        <h4>🌱 관계 가치관</h4>
+        <Tags items={persona.values} variant="plain" />
+      </section>
+      <section className="persona-card__section">
+        <h4>✨ 이상적인 하루</h4>
+        <p>{persona.ideal}</p>
+      </section>
     </article>
   );
 }

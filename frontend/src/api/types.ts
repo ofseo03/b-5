@@ -57,9 +57,38 @@ export class ApiError extends Error {
 
 /**
  * 화면이 쓰는 데이터 계층.
- * - LocalApi: 브라우저 안에서만 동작 (가상 프로필 + 규칙 기반 페르소나, localStorage)
- * - RemoteApi: 백엔드 API + WebSocket
+ * - LocalApi: 브라우저 안에서만 동작 (가상 프로필 + 데모용 온보딩, localStorage)
+ * - RemoteApi: 백엔드 API + WebSocket (PR6 계약: 온보딩 답변마다 LLM이 섹션 작성·꼬리 질문 판단)
  */
+
+/** 온보딩 질문 DTO (백엔드 questionDto와 동일 모양) */
+export interface OnboardingQuestion {
+  id: string;
+  title: string;
+  helper?: string;
+  textPlaceholder?: string;
+  hasFollowUp?: boolean;
+}
+
+/** 진행 중인 꼬리 질문 — 문장은 백엔드 LLM이 만든다 */
+export interface FollowUpPrompt {
+  questionId: string;
+  text: string;
+}
+
+/** GET /api/me/onboarding 응답 */
+export interface OnboardingState {
+  draft: { card: unknown; answered: string[]; followUpsUsed: number } | null;
+  followUp?: FollowUpPrompt;
+  nextQuestion?: OnboardingQuestion;
+}
+
+/** POST /api/me/onboarding/answer 응답 */
+export type OnboardingResult =
+  | { step: 'followUp'; followUp: FollowUpPrompt }
+  | { step: 'question'; nextQuestion: OnboardingQuestion }
+  | { step: 'done'; persona: PersonaCard };
+
 export interface Api {
   readonly mode: 'local' | 'remote';
   restore(): Promise<Session | null>;
@@ -68,7 +97,10 @@ export interface Api {
   /** 내 상태 메시지 (한 줄 소개) */
   getStatus(): Promise<string>;
   setStatus(text: string): Promise<void>;
-  savePersona(answers: Answer[]): Promise<PersonaCard>;
+  /** 온보딩 진행 상태: 대기 중 꼬리 질문 또는 다음 질문 */
+  getOnboarding(): Promise<OnboardingState>;
+  /** 온보딩 답변 하나를 제출 — 꼬리 질문/다음 질문/완료를 응답으로 받는다 */
+  answerOnboarding(answer: Answer): Promise<OnboardingResult>;
   recommendations(): Promise<Recommendation[]>;
   swipe(targetId: string, liked: boolean): Promise<RoomView | null>;
   resetPassed(): Promise<void>;

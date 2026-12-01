@@ -1,28 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { MOCK_PROFILES } from '../../data/mockProfiles';
-import { MAX_FOLLOW_UPS, QUESTIONS } from '../../data/questions';
+import { QUESTIONS } from '../../data/questions';
 import type { Answer } from '../../types';
 import { addMessages, canTalkToPersona, createRoom, makeMessage, startRealChat, visibleMessages } from '../chatRoom';
-import { keywordMatch, rankProfiles } from '../matching';
+import { cardNouns, keywordMatch, rankProfiles } from '../matching';
 import { buildPersona } from '../persona';
 import { MAX_PERSONA_TURNS, replyAsPersona } from '../personaChat';
 import { SAFETY_TIPS, detectPersonalInfo, hasAssertiveLabel, isCounselingQuestion } from '../safety';
 
 const sampleAnswers: Answer[] = [
-  { questionId: 'weekend', choiceIds: [], text: '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요' },
-  { questionId: 'weekend_more', choiceIds: [], text: '요즘은 소설을 많이 읽어요' },
-  { questionId: 'social', choiceIds: [], text: '천천히 친해지는 편이에요' },
-  { questionId: 'tone', choiceIds: [], text: '다정하고 부드러운 말투가 편해요' },
-  { questionId: 'values', choiceIds: [], text: '배려와 대화, 취향 공유를 소중하게 생각해요' },
-  { questionId: 'conflict', choiceIds: [], text: '생각을 정리한 뒤 이야기하는 편이에요' },
-  { questionId: 'ideal', choiceIds: [], text: '전시 보고 카페에서 천천히 이야기 나누기' },
+  { questionId: 'weekend', text: '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요' },
+  { questionId: 'weekend_more', text: '요즘은 소설을 많이 읽어요' },
+  { questionId: 'social', text: '천천히 친해지는 편이에요' },
+  { questionId: 'tone', text: '다정하고 부드러운 말투가 편해요' },
+  { questionId: 'values', text: '배려와 대화, 취향 공유를 소중하게 생각해요' },
+  { questionId: 'conflict', text: '생각을 정리한 뒤 이야기하는 편이에요' },
+  { questionId: 'ideal', text: '전시 보고 카페에서 천천히 이야기 나누기' },
 ];
 
 describe('가입 질문', () => {
-  it('꼬리 질문을 만드는 메인 질문 수가 최대 꼬리 질문 수를 넘지 않거나, 흐름에서 2개로 제한된다', () => {
-    expect(MAX_FOLLOW_UPS).toBe(2);
-    const withFollowUp = QUESTIONS.filter((q) => q.followUp);
-    expect(withFollowUp.length).toBeLessThanOrEqual(MAX_FOLLOW_UPS);
+  it('질문은 자유 서술 자연어만 받는다 — 선택지 필드가 없다', () => {
+    expect(QUESTIONS.length).toBe(6);
+    for (const q of QUESTIONS) {
+      expect('choices' in q && (q as { choices?: unknown }).choices).toBeFalsy();
+      expect(q.title).toBeTruthy();
+    }
   });
 
   it('페르소나에 필요 없는 개인정보 질문(이름·나이·연락처·위치 등)이 없다', () => {
@@ -34,12 +36,12 @@ describe('가입 질문', () => {
 describe('페르소나 카드', () => {
   const persona = buildPersona(sampleAnswers);
 
-  it('성격·말투·취미 고정 형식을 갖춘다', () => {
+  it('5섹션(취미·성격·말투·가치관·이상형) 고정 형식을 갖춘다', () => {
     expect(persona.personality.length).toBeGreaterThan(0);
     expect(persona.tone).toBeTruthy();
     expect(persona.hobbies).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시·공연']));
-    expect(persona.toneStyle).toBe('warm');
     expect(persona.values).toEqual(expect.arrayContaining(['배려', '대화', '취향 공유']));
+    expect(persona.ideal).toBe('전시 보고 카페에서 천천히 이야기 나누기');
   });
 
   it('단정적 표현 없이 완화 표현만 쓴다', () => {
@@ -60,8 +62,13 @@ describe('페르소나 카드', () => {
   });
 });
 
-describe('키워드 일치도', () => {
+describe('명사 코사인 일치도', () => {
   const me = buildPersona(sampleAnswers);
+
+  it('카드 텍스트에서 명사형을 추출한다', () => {
+    const nouns = cardNouns(me);
+    expect(nouns).toEqual(expect.arrayContaining(['카페', '독서', '전시']));
+  });
 
   it('0~100 범위이며 공통점/차이점을 돌려준다', () => {
     const m = keywordMatch(me, MOCK_PROFILES[2].persona); // 이영희: 카페·독서·전시

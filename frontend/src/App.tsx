@@ -7,7 +7,7 @@ import { Explore } from './screens/Explore';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
 import { Questionnaire } from './screens/Questionnaire';
-import type { AnimalId, Answer } from './types';
+import type { AnimalId, PersonaCard } from './types';
 
 type Tab = 'explore' | 'chats' | 'me';
 type View =
@@ -100,8 +100,7 @@ export default function App() {
     setView(s.persona ? { name: 'main', tab: 'explore' } : { name: 'questions' });
   };
 
-  const handleAnswers = async (answers: Answer[]) => {
-    const persona = await api.savePersona(answers);
+  const handleAnswers = async (persona: PersonaCard) => {
     setSession((s) => (s ? { ...s, persona } : s));
   };
 
@@ -143,6 +142,7 @@ export default function App() {
     case 'questions':
       content = session ? (
         <Questionnaire
+          api={api}
           animal={session.user.animal}
           nickname={session.user.nickname}
           onDone={handleAnswers}
