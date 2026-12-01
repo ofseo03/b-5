@@ -127,7 +127,11 @@ export function Onboarding({
         >
           <span className="nav-preview__title">회원가입</span>
         </div>
-        <div className="hero__orbit" aria-hidden>
+        <div
+          className="hero__orbit"
+          aria-hidden
+          style={{ opacity: 0.9 - 0.75 * progress /* 드래그 중 궤도가 페이드아웃 — 미리보기 패널과 겹치지 않게 */ }}
+        >
           <span className="hero__orbit-pos" style={{ '--step': '0' } as CSSProperties}>
             <span className="hero__orbit-item">🐱</span>
           </span>

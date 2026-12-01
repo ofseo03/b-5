@@ -685,11 +685,14 @@ p {
    드래그 중 clip-path로 서랍처럼 열리고, opacity는 드래그 거리에 비례해 페이드인/아웃된다 */
 .nav-preview--left,
 .nav-preview--right {
+  /* 궤도(동물 아바타·궤도선)보다 위 — 궤도가 패널을 가리지 않게 */
+  z-index: 1;
   top: 50%;
   bottom: auto;
   width: 200px;
   padding: 14px 18px;
   transform: translateY(-50%);
+  box-shadow: var(--shadow);
   transition: opacity 0.15s ease;
   align-items: flex-start;
 }
