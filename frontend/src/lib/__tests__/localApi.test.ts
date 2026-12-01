@@ -3,13 +3,14 @@ import { ApiError } from '../../api/types';
 import { LocalApi } from '../../api/local';
 import type { Answer } from '../../types';
 
+const t = (questionId: string, text: string): Answer => ({ questionId, choiceIds: [], text });
 const ANSWERS: Answer[] = [
-  { questionId: 'weekend', choiceIds: ['cafe', 'book', 'exhibit'], text: '' },
-  { questionId: 'social', choiceIds: ['slow'], text: '' },
-  { questionId: 'tone', choiceIds: ['warm'], text: '' },
-  { questionId: 'values', choiceIds: ['care', 'talk', 'taste'], text: '' },
-  { questionId: 'conflict', choiceIds: ['think'], text: '' },
-  { questionId: 'ideal', choiceIds: [], text: '전시 보고 카페에서 천천히 이야기 나누기' },
+  t('weekend', '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요'),
+  t('social', '천천히 친해지는 편이에요'),
+  t('tone', '다정하고 부드러운 말투가 편해요'),
+  t('values', '배려와 대화, 취향 공유를 소중하게 생각해요'),
+  t('conflict', '생각을 정리한 뒤 이야기하는 편이에요'),
+  t('ideal', '전시 보고 카페에서 천천히 이야기 나누기'),
 ];
 
 async function ready() {
@@ -39,14 +40,14 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     let step = await api.startOnboarding();
     const seen: string[] = [];
     let followUps = 0;
-    // 꼬리 질문이 나오는 답(선택지만 고르고 서술은 비움, 짧은 이상형)을 일부러 준다
+    // 아주 짧은 답 세 개(카페, 다정, 산책)를 일부러 준다 → 꼬리 질문은 앞의 두 개까지만
     const reply: Record<string, Answer> = {
-      weekend: { questionId: 'weekend', choiceIds: ['cafe'], text: '' },
-      social: { questionId: 'social', choiceIds: ['slow'], text: '' },
-      tone: { questionId: 'tone', choiceIds: ['warm'], text: '' },
-      values: { questionId: 'values', choiceIds: ['care'], text: '' },
-      conflict: { questionId: 'conflict', choiceIds: ['think'], text: '' },
-      ideal: { questionId: 'ideal', choiceIds: [], text: '산책' },
+      weekend: t('weekend', '카페'),
+      social: t('social', '천천히 친해지는 편이에요'),
+      tone: t('tone', '다정'),
+      values: t('values', '배려와 대화를 소중하게 생각해요'),
+      conflict: t('conflict', '생각을 정리한 뒤 이야기해요'),
+      ideal: t('ideal', '산책'),
     };
     await expect(api.answerOnboarding(reply.social)).rejects.toMatchObject({ code: 'invalid_answer' });
     while (step.step !== 'done') {
@@ -60,7 +61,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
         step = await api.answerOnboarding(reply[id]);
       }
     }
-    expect(seen).toEqual(['weekend', 'weekend_more', 'social', 'tone', 'values', 'conflict', 'ideal', 'ideal_more']);
+    expect(seen).toEqual(['weekend', 'weekend_more', 'social', 'tone', 'tone_more', 'values', 'conflict', 'ideal']);
     expect(followUps).toBe(2);
     expect(step.persona.hobbies).toContain('카페 탐방');
     expect((await api.restore())?.persona).toEqual(step.persona);

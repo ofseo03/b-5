@@ -33,15 +33,23 @@ export type OnboardingResult =
   | { step: 'followUp'; followUp: { questionId: string; text: string } }
   | { step: 'done'; persona: Persona };
 
-/** 섹션 내용을 카드 초안에 반영한다 (배열 섹션은 병합, 문자열 섹션은 교체) */
-function applySection(card: OnboardingDraft['card'], section: Section, content: string[] | string): OnboardingDraft['card'] {
+/** 카드에서 배열로 저장하는 섹션 (PersonaCard 타입·DB 컬럼과 같음) */
+const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
+
+/**
+ * 섹션 내용을 카드 초안에 반영한다.
+ * 작성기가 어떤 모양으로 돌려주든 카드 타입에 맞춘다: 목록 섹션은 합치고(중복 제거), 문장 섹션은 바꾼다.
+ * (성격은 Q2·Q5 두 답변에서 채워지므로 덮어쓰면 안 된다)
+ */
+export function applySection(card: OnboardingDraft['card'], section: Section, content: string[] | string): OnboardingDraft['card'] {
   const next = { ...card };
-  if (Array.isArray(content)) {
-    const prev = Array.isArray(next[section]) ? (next[section] as string[]) : [];
+  if (LIST_SECTIONS.has(section)) {
+    const items = (Array.isArray(content) ? content : [content]).map((x) => String(x).trim()).filter(Boolean);
+    const prev = next[section] as string[];
     const limit = section === 'hobbies' ? 5 : 3;
-    (next[section] as string[]) = Array.from(new Set([...prev, ...content])).slice(0, limit);
+    (next[section] as string[]) = Array.from(new Set([...prev, ...items])).slice(0, limit);
   } else {
-    (next[section] as string) = String(content);
+    (next[section] as string) = (Array.isArray(content) ? content.join(' ') : String(content)).trim();
   }
   return next;
 }

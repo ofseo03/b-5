@@ -64,7 +64,7 @@ export function buildSectionPrompt(input: SectionInput): string {
 
 const SECTION_SPEC: Record<Section, string> = {
   hobbies: '취미 목록 (문자열 배열, 최대 5개). 답변에서 드러난 취미를 한국어 라벨로 쓴다',
-  personality: '성격 특징 (문자열 하나). 답변에서 드러난 성향을 한국어 한 문장으로 쓴다',
+  personality: "성격 특징 (문자열 배열, 1~2개). 답변에서 드러난 성향을 '…경향이 보여요'처럼 단정하지 않는 한국어 문장으로 쓴다",
   tone: '편한 말투 설명 (문자열 하나). 답변에서 드러난 말투를 반영한 설명을 쓴다',
   values: '관계에서 소중히 여기는 것 (문자열 배열, 최대 3개). 답변에서 드러난 가치관을 한국어 라벨로 쓴다',
   ideal: '마음 맞는 사람과 보내고 싶은 하루 (문자열 하나). 사용자의 서술을 다듬어 한 문단으로 쓴다',
@@ -93,7 +93,7 @@ export function sectionSystemPrompt(input: SectionInput): string {
     `- 지금까지의 ${input.section} 초안이 있다면 그 내용과 합쳐 중복 없이 정리한다.`,
     followUpRule,
     '',
-    input.section === 'hobbies' || input.section === 'values'
+    input.section === 'hobbies' || input.section === 'values' || input.section === 'personality'
       ? '작성할 때는 다음 JSON 형식으로만 답한다 (다른 텍스트 없이): {"content": ["..."]}'
       : '작성할 때는 다음 JSON 형식으로만 답한다 (다른 텍스트 없이): {"content": "..."}',
   ].join('\n');

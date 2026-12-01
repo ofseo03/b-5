@@ -28,6 +28,7 @@ $env:CARD_WRITER = "mock"; npm run dev
 | `ANTHROPIC_API_KEY` | 있으면 Claude API로 페르소나가 답함, 없으면 규칙 기반 목업 | 없음 |
 | `PERSONA_MODEL` | 페르소나 응답 모델 | `claude-opus-5-5` |
 | `CARD_WRITER` | `mock`이면 가입 질문 카드를 LLM 없이 규칙으로 작성 (개발용). 그 외에는 Claude가 작성하며, `ANTHROPIC_API_KEY`가 없으면 가입 질문 답변 시 503 | Claude |
+| `CARD_MODEL` | 카드 작성 모델 (Claude 작성기일 때) | `claude-opus-5-5` |
 | `MOCK_REPLY_DELAY_MS` | 가상 프로필 상대의 데모 응답 지연 | `1200` |
 | `CORS_ORIGIN` | 허용할 프론트엔드 주소 | `*` |
 
@@ -51,7 +52,7 @@ TEST_DATABASE_URL=postgres://bfive:bfive@localhost:5432/bfive_api npm test
 src/
   domain/      프론트엔드와 같은 규칙: 질문, 페르소나 생성, 키워드 일치도, 안전 규칙, 공개 규칙(visibility.ts)
   store/       Store 인터페이스, MemoryStore(개발·테스트), PgStore(PostgreSQL)
-  persona/     페르소나 응답 엔진: Claude API / 규칙 기반 목업
+  persona/     페르소나 응답 엔진(engine.ts)과 카드 작성기(cardWriter.ts): Claude API / 규칙 기반 목업
   service.ts   서비스 규칙 (모의 대화 5회, 역할 안내, 개인정보 차단, 같은 방 전환)
   app.ts       REST API
   realtime.ts  WebSocket 이벤트 전달
@@ -59,21 +60,24 @@ src/
 
 ## API
 
-인증은 `POST /api/users`가 돌려주는 익명 토큰을 `Authorization: Bearer <token>`으로 보냅니다. 오류는 `{ "error": { "code", "message", "details"? } }` 형식입니다.
+인증은 `POST /api/users`(가입) 또는 `POST /api/auth/login`(로그인)이 돌려주는 토큰을 `Authorization: Bearer <token>`으로 보냅니다. 오류는 `{ "error": { "code", "message", "details"? } }` 형식입니다.
 
 | 메서드 · 경로 | 설명 |
 | --- | --- |
-| `GET /api/meta` | 동물 캐릭터, 가입 질문, 꼬리 질문·모의 대화 제한, 안전 수칙, 역할 안내 문구 |
-| `POST /api/users` | `{ nickname, animal }` → `{ user, token }`. 닉네임 2~10자, 개인정보로 보이면 422 |
-| `GET /api/me` | 내 프로필과 페르소나 카드 |
+| `GET /api/health` | `{ ok: true }` |
+| `GET /api/meta` | `animals`, `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns`, `safetyTips`, `roleNotice`, `reportReasons` |
+| `POST /api/users` | `{ nickname, animal, password }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID), 개인정보로 보이면 422 `personal_info`. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
+| `POST /api/auth/login` | `{ nickname, password }` → `{ user, token }`. 틀리면 401 `invalid_credentials` |
+| `GET /api/me` | `{ user, persona }`. 페르소나 카드: `{ hobbies[], personality[], tone, values[], ideal }` (온보딩 전이면 `null`) |
 | `DELETE /api/me` | 내 데이터 모두 삭제 |
-| `PUT /api/me/persona` | `{ answers: [{ questionId, choiceIds, text }] }` → `{ persona }`. 꼬리 질문은 `<질문id>_more`, 최대 2개 |
+| `GET /api/me/onboarding` | 진행 상태. `{ draft: null, nextQuestion }` (시작 전) 또는 `{ draft: { card, answered, followUpsUsed }, nextQuestion \| followUp }` |
+| `POST /api/me/onboarding/answer` | `{ answer: { questionId, text } }` → `{ step: 'question', nextQuestion }` / `{ step: 'followUp', followUp: { questionId, text } }` / `{ step: 'done', persona }`. 질문 순서대로 하나씩, 꼬리 질문은 `<질문id>_more`로 최대 2개. 개인정보가 있으면 카드 작성 전에 422 `personal_info`. 카드 작성 실패는 503 `card_writer_failed` |
 | `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote, common, different }] }` |
 | `POST /api/swipes` | `{ targetId, liked }`. Yes면 페르소나 대화방 `{ room }` 생성 |
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
 | `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화가 시작된 방만 보임) |
 | `GET /api/rooms/:id` | `{ room, messages }` — 공개 규칙을 적용한 메시지 |
-| `POST /api/rooms/:id/messages` | `{ text, confirmPersonalInfo? }` → 새로 생긴 메시지들 |
+| `POST /api/rooms/:id/messages` | `{ text, confirmPersonalInfo? }` → 201 `{ room, messages }` (새로 생긴 메시지들). 페르소나에게 개인정보 422 `personal_info`, 실제 대화에서 확인 없이 연락처 409 `personal_info_confirm`, 모의 대화 5회 초과 409 `persona_turn_limit` |
 | `POST /api/rooms/:id/switch` | 같은 방에서 실제 대화로 전환 → `{ room, messages, safetyTips }` |
 | `POST /api/rooms/:id/leave` | 방 나가기 |
 | `POST /api/blocks` | `{ targetId }` → 204. 열린 방을 닫고, 서로 추천에 나오지 않으며 새 방을 열 수 없다. 상대에게 알리지 않는다 |
@@ -88,6 +92,9 @@ src/
 - **개인정보:** 페르소나에게 보내는 메시지와 가입 답변에 연락처 등이 있으면 거절합니다. 실제 대화에서는 확인(`confirmPersonalInfo`)을 거쳐야 보낼 수 있습니다.
 - **공개 규칙:** 실제 대화 전에는 상대에게 방의 존재도, 메시지도 보이지 않습니다. 전환 후에는 같은 방의 페르소나 대화까지 보입니다. 본인 전용 안내는 계속 비공개입니다. REST 응답과 WebSocket 모두 같은 규칙(`domain/visibility.ts`)을 따릅니다.
 - **1:1 전용:** 초대·그룹·위치·공유 API는 없습니다.
+
+### 페르소나 카드 작성
+가입 질문 답변 하나마다 카드 작성기가 해당 섹션을 채우거나 꼬리 질문을 정합니다. 기본은 Claude(`CARD_MODEL`, 기본 `claude-opus-5-5`)이며, 키가 없으면 답변 시 503을 돌려줍니다(대체 없음). `CARD_WRITER=mock`이면 규칙으로 작성합니다(개발용). 취미·성격·가치관은 목록으로 합치고, 말투·하루는 문장 하나로 둡니다.
 
 ### Claude API 페르소나
 `ANTHROPIC_API_KEY`가 있으면 `claude-opus-5-5`가 `low` effort로 짧게 답합니다. 시스템 프롬프트에 페르소나 카드와 역할 제한(상담·평가 금지, 카드에 없는 사실을 지어내지 않기, 개인정보·위치·외부 링크 금지, 단정 표현 금지)을 담습니다. 응답 거절에는 서버 측 fallback(`fallbacks: "default"`)을 켜 두었습니다. 그래도 거절되거나 호출이 실패하면 목업 응답으로 대신합니다.

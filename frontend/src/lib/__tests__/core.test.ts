@@ -8,21 +8,31 @@ import { buildPersona } from '../persona';
 import { MAX_PERSONA_TURNS, replyAsPersona } from '../personaChat';
 import { SAFETY_TIPS, detectPersonalInfo, hasAssertiveLabel, isCounselingQuestion } from '../safety';
 
+const a = (questionId: string, text: string): Answer => ({ questionId, choiceIds: [], text });
 const sampleAnswers: Answer[] = [
-  { questionId: 'weekend', choiceIds: ['cafe', 'book', 'exhibit'], text: '' },
-  { questionId: 'weekend_more', choiceIds: [], text: '요즘은 소설을 많이 읽어요' },
-  { questionId: 'social', choiceIds: ['slow'], text: '' },
-  { questionId: 'tone', choiceIds: ['warm'], text: '' },
-  { questionId: 'values', choiceIds: ['care', 'talk', 'taste'], text: '' },
-  { questionId: 'conflict', choiceIds: ['think'], text: '' },
-  { questionId: 'ideal', choiceIds: [], text: '전시 보고 카페에서 천천히 이야기 나누기' },
+  a('weekend', '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요'),
+  a('weekend_more', '요즘은 소설을 많이 읽어요'),
+  a('social', '천천히 친해지는 편이에요'),
+  a('tone', '다정하고 부드러운 말투가 편해요'),
+  a('values', '배려와 대화, 취향 공유를 소중하게 생각해요'),
+  a('conflict', '생각을 정리한 뒤 이야기하는 편이에요'),
+  a('ideal', '전시 보고 카페에서 천천히 이야기 나누기'),
 ];
 
 describe('가입 질문', () => {
-  it('꼬리 질문을 만드는 메인 질문 수가 최대 꼬리 질문 수를 넘지 않거나, 흐름에서 2개로 제한된다', () => {
+  it('서버와 같은 질문 6개, 모두 자유 서술이고 선택지가 없다', () => {
     expect(MAX_FOLLOW_UPS).toBe(2);
-    const withFollowUp = QUESTIONS.filter((q) => q.followUp);
-    expect(withFollowUp.length).toBeLessThanOrEqual(MAX_FOLLOW_UPS);
+    expect(QUESTIONS.map((q) => q.id)).toEqual(['weekend', 'social', 'tone', 'values', 'conflict', 'ideal']);
+    for (const q of QUESTIONS) {
+      expect(q.choices).toEqual([]);
+      expect(q.textRequired).toBe(true);
+    }
+  });
+
+  it('아주 짧은 답변에만 꼬리 질문을 만든다 (횟수 제한은 흐름에서 2개)', () => {
+    const q = QUESTIONS[0];
+    expect(q.followUp?.(a('weekend', '게임'))).toMatchObject({ id: 'weekend_more', parentId: 'weekend' });
+    expect(q.followUp?.(a('weekend', '주말엔 보드게임 카페에 가요'))).toBeNull();
   });
 
   it('페르소나에 필요 없는 개인정보 질문(이름·나이·연락처·위치 등)이 없다', () => {
@@ -39,7 +49,8 @@ describe('페르소나 카드', () => {
     expect(persona.tone).toBeTruthy();
     expect(persona.hobbies).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시·공연']));
     expect(persona.toneStyle).toBe('warm');
-    expect(persona.values).toEqual(['배려', '대화', '취향 공유']);
+    expect(persona.values).toEqual(expect.arrayContaining(['배려', '대화', '취향 공유']));
+    expect(persona.personality).toHaveLength(2);
   });
 
   it('단정적 표현 없이 완화 표현만 쓴다', () => {
