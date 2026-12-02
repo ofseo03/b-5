@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import { ANIMALS, getAnimal } from '../data/animals';
-import { AnimalAvatar } from '../components/ui';
+import { AnimalAvatar, StarDust } from '../components/ui';
 import type { AnimalId } from '../types';
 
 const NICK_MIN = 2;
@@ -116,6 +116,7 @@ export function Onboarding({
           setNavDx(0);
         }}
       >
+        <StarDust />
         <div
           className="nav-preview nav-preview--right"
           style={{
