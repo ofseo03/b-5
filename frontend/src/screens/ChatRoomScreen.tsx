@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type RoomView } from '../api';
 import { AnimalAvatar, Notice, Sheet } from '../components/ui';
+import { haptic, prefersReducedMotion } from '../lib/motion';
+import { markRoomRead } from '../lib/unread';
 import type { ChatMessage } from '../types';
 
 const MSG_MAX = 300;
@@ -33,8 +35,11 @@ export function ChatRoomScreen({
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<null | 'switch' | 'leave' | 'menu' | 'pii'>(null);
   const [roleToast, setRoleToast] = useState(false);
+  const [unreadBelow, setUnreadBelow] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const timers = useRef<number[]>([]);
+  const isNearBottomRef = useRef(true);
+  const forceScrollRef = useRef(true);
 
   const later = (fn: () => void, ms: number) => {
     timers.current.push(window.setTimeout(fn, ms));
@@ -56,9 +61,11 @@ export function ChatRoomScreen({
       if (e.roomId !== roomId) return;
       if (e.type === 'room') return void reload();
       setAll((list) => merge(list, [e.message]));
+      if (!isNearBottomRef.current && e.message.sender !== 'me') {
+        setUnreadBelow((n) => n + 1);
+      }
       if (e.message.sender === 'persona') {
         setAwaiting(null);
-        setRoom((r) => (r ? { ...r } : r));
       }
       if (e.message.sender === 'partner') setAwaiting(null);
     });
@@ -70,7 +77,27 @@ export function ChatRoomScreen({
   }, [api, roomId, reload]);
 
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
+    isNearBottomRef.current = true;
+    forceScrollRef.current = true;
+    setUnreadBelow(0);
+  }, [roomId]);
+
+  useEffect(() => {
+    if (!room) return;
+    const latestTs = all[all.length - 1]?.createdAt ?? 0;
+    markRoomRead(roomId, Math.max(Date.now(), latestTs));
+  }, [roomId, room, all]);
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    if (forceScrollRef.current || isNearBottomRef.current) {
+      forceScrollRef.current = false;
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
+    }
   }, [all.length, pending, awaiting]);
 
   if (loadError) {
@@ -103,6 +130,8 @@ export function ChatRoomScreen({
     const value = text.trim();
     if (!value || inputDisabled) return;
     setError(null);
+    forceScrollRef.current = true;
+    setUnreadBelow(0);
     setPending(true);
     try {
       const res = await api.send(room.id, value, force);
@@ -128,6 +157,8 @@ export function ChatRoomScreen({
 
   const confirmSwitch = async () => {
     setSheet(null);
+    forceScrollRef.current = true;
+    setUnreadBelow(0);
     setPending(true);
     try {
       const res = await api.switchToReal(room.id);
@@ -169,7 +200,16 @@ export function ChatRoomScreen({
         </div>
       )}
 
-      <div className="chat__list" ref={listRef}>
+      <div
+        className="chat__list"
+        ref={listRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          isNearBottomRef.current = nearBottom;
+          if (nearBottom) setUnreadBelow(0);
+        }}
+      >
         {messages.map((m) => (
           <MessageBubble
             key={m.id}
@@ -189,6 +229,24 @@ export function ChatRoomScreen({
           </div>
         )}
       </div>
+
+      {unreadBelow > 0 && (
+        <button
+          type="button"
+          className="chat__jump"
+          onClick={() => {
+            haptic(8);
+            setUnreadBelow(0);
+            forceScrollRef.current = true;
+            listRef.current?.scrollTo({
+              top: listRef.current.scrollHeight,
+              behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+            });
+          }}
+        >
+          새 메시지 {unreadBelow > 1 ? `${unreadBelow}개 ` : ''}↓
+        </button>
+      )}
 
       <footer className="chat__footer">
         {isPersona && (

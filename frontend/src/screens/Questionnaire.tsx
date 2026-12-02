@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimalAvatar } from '../components/ui';
+import { AnimalAvatar, StarDust } from '../components/ui';
 import { QUESTIONS } from '../data/questions';
+import { haptic } from '../lib/motion';
 import { detectPersonalInfo } from '../lib/safety';
 import type { AnimalId, PersonaCard } from '../types';
 import type { Api, FollowUpPrompt, OnboardingQuestion } from '../api/types';
@@ -136,6 +137,7 @@ export function Questionnaire({
             .then(() => {
               timer.current = window.setTimeout(() => {
                 timer.current = null;
+                haptic([12, 40, 18]);
                 setPhase('done');
               }, 900);
             })
@@ -179,6 +181,7 @@ export function Questionnaire({
     const done = phase === 'done';
     return (
       <main className="screen screen--center">
+        <StarDust count={10} />
         <div className={`q-orbit${done ? ' q-orbit--done' : ''}`}>
           <span className="q-orbit__ring" aria-hidden />
           <span className="q-orbit__spin q-orbit__spin--1">
