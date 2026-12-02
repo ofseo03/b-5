@@ -70,7 +70,35 @@ export function Explore({
 
   if (!top || !profile) {
     return (
-      <section className="tab-body tab-body--center">
+      <section
+        className="tab-body tab-body--center tab-body--vnav"
+        onPointerDown={(e) => {
+          // setPointerCapture는 쓰지 않는다 — 안쪽 '다시 보기' 버튼의 클릭을 가로채지 않게
+          start.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerMove={(e) => {
+          if (start.current === null) return;
+          setDx(e.clientX - start.current.x);
+          setDy(e.clientY - start.current.y);
+        }}
+        onPointerUp={() => {
+          const movedX = dx;
+          const movedY = dy;
+          start.current = null;
+          setDx(0);
+          setDy(0);
+          // 카드가 없어도 탭 이동 스와이프는 그대로 작동한다
+          if (Math.abs(movedY) > SWIPE_THRESHOLD && Math.abs(movedY) > Math.abs(movedX) * AXIS_BIAS) {
+            if (movedY < 0) onSwipeUp();
+            else onSwipeDown();
+          }
+        }}
+        onPointerCancel={() => {
+          start.current = null;
+          setDx(0);
+          setDy(0);
+        }}
+      >
         <div className="empty">
           <div className="empty__emoji">🐾</div>
           <h2>지금은 더 볼 프로필이 없어요</h2>
