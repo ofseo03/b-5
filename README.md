@@ -6,14 +6,36 @@
 
 > 성공 기준: 처음 쓰는 사용자가 30분 안에 내 페르소나를 만들고, 상대 AI 페르소나와 첫 대화를 시작할 수 있어야 합니다.
 
-## 실행
+## 저장소 구성
+
+| 폴더 | 브랜치 | 내용 |
+| --- | --- | --- |
+| `frontend/` | `프론트앤드` | 모바일 우선 웹앱 (Vite + React + TypeScript) |
+| `backend/` | `백앤드` | API 서버 (Express + WebSocket, Claude API 페르소나) — `backend/README.md` |
+| `database/` | `데이터베이스` | PostgreSQL 스키마·마이그레이션·가상 프로필 시드 — `database/README.md` |
+
+세 브랜치는 각자 자기 폴더만 바꾸므로 따로 머지할 수 있습니다.
+
+## 실행 (프론트엔드)
+
+```bash
+cd frontend
+```
 
 ```bash
 npm install
 ```
 
+데모 모드: 서버 없이 브라우저 안에서만 동작합니다 (가상 프로필, 규칙 기반 페르소나, localStorage).
+
 ```bash
 npm run dev
+```
+
+서버 모드: 백엔드 API에 연결합니다. 실제 사용자끼리 실시간으로 대화할 수 있습니다.
+
+```bash
+VITE_API_URL=http://localhost:8787 npm run dev
 ```
 
 ```bash
@@ -26,6 +48,11 @@ npm run build
 
 휴대폰 세로 화면(최대 너비 480px) 기준으로 설계했습니다. 데스크톱에서는 개발자 도구의 모바일 뷰로 확인하세요.
 
+### 전체 스택 실행 순서
+1. `database/`: PostgreSQL에 마이그레이션과 시드 적용 (`DATABASE_URL=... npm run seed`)
+2. `backend/`: `DATABASE_URL=... npm run dev` (없으면 메모리 저장소로 동작)
+3. `frontend/`: `VITE_API_URL=http://localhost:8787 npm run dev`
+
 ## 핵심 흐름
 
 | 단계 | 화면 | 구현 내용 |
@@ -34,21 +61,21 @@ npm run build
 | 2. 가입 질문 · 페르소나 생성 | `Questionnaire`, `PersonaResult` | 반구조화 질문 6개(선택지 + 자유 서술), 꼬리 질문 최대 2개, 성격·말투·취미 고정 형식 카드 |
 | 3. 프로필 스와이프 | `Explore` | 키워드 일치도 순 정렬(“참고용” 병기), 공통점·차이점 태그, 드래그/버튼으로 Yes·No |
 | 4. AI 페르소나 모의 대화 | `ChatRoomScreen` | 최대 5회, "AI 페르소나" 배지 상단 고정, 평가·상담성 질문 시 역할 안내 |
-| 5. 실제 대화 전환 | `ChatRoomScreen` | '대화하기' 버튼 상시 활성, 같은 방에서 전환, 전환 알림·안전 수칙, 공개 범위 변경, 방 나가기 |
+| 5. 실제 대화 전환 | `ChatRoomScreen` | '대화하기' 버튼 상시 활성 → 상대에게 요청, 상대가 수락하면 같은 방에서 전환(거절하면 방이 닫힘, 가상 프로필은 바로 수락), 전환 알림·안전 수칙, 공개 범위 변경, 방 나가기 |
 
 ### 대화 공개 규칙
 - 실제 대화가 시작되기 전: 페르소나와의 대화는 **본인만** 볼 수 있습니다.
 - 실제 대화가 시작된 후: 같은 방의 이전 대화를 **양쪽 모두** 볼 수 있습니다.
 - 본인에게만 띄운 안내(역할 안내 등)는 계속 비공개입니다.
 - 대화방 메뉴의 "상대에게 보이는 화면 미리보기"로 규칙을 직접 확인할 수 있습니다.
-- 구현: `src/lib/chatRoom.ts`의 `visibleMessages()`
+- 구현: 프론트엔드 `frontend/src/lib/chatRoom.ts`, 백엔드 `backend/src/domain/visibility.ts`, DB `visible_messages()` — 세 곳 모두 같은 규칙
 
 ## 안전 · 가드레일
 
 - 단정적 성향 문구 금지 → "답변에서 이런 경향이 보여요" 같은 완화 표현만 사용 (테스트로 검사)
 - AI 페르소나는 연애·심리 상담사가 아님을 안내, "잘될 확률" 등 평가 질문에 역할 안내 표시
 - 실제 대화 전환 시 오프라인 만남 안전 수칙 표시, 대화 중에도 상단에서 다시 볼 수 있음
-- **만들지 않는 것** (`src/lib/__tests__/guardrails.test.ts`로 검사)
+- **만들지 않는 것** (`frontend/src/lib/__tests__/guardrails.test.ts`로 검사)
   - 페르소나에 필요 없는 개인정보 입력 필드
   - 그룹 채팅·제3자 참여 (1:1만 지원)
   - GPS·거리 표시·위치 기반 추천
@@ -56,14 +83,15 @@ npm run build
 
 ## 데이터
 
-- 서버 없이 브라우저 `localStorage`에만 저장합니다 (닉네임, 동물 캐릭터, 페르소나 카드, 스와이프 기록, 대화방).
-- 추천 프로필과 대화 상대는 모두 `src/data/mockProfiles.ts`의 **가짜 데이터**(홍길동, 김철수, 이영희 …)입니다.
-- AI 페르소나 응답과 실제 상대 응답은 데모용 규칙 기반 엔진(`src/lib/personaChat.ts`)으로 시뮬레이션합니다. 실제 LLM이나 실시간 서버로 바꿀 때도 같은 역할 제한·공개 규칙을 지켜야 합니다.
+- 데모 모드는 서버 없이 브라우저 `localStorage`에만 저장합니다. 서버 모드는 닉네임·동물 캐릭터·가입 답변·페르소나 카드·스와이프·대화만 서버에 저장합니다.
+- 추천 프로필은 `frontend/src/data/mockProfiles.ts`, `database/seeds/`의 **가짜 데이터**(홍길동, 김철수, 이영희 …)입니다.
+- 데모 모드의 AI 페르소나와 가상 프로필 상대의 "실제 대화"는 규칙 기반 엔진으로 시뮬레이션합니다. 서버 모드에서 `ANTHROPIC_API_KEY`를 설정하면 페르소나는 Claude API로 답합니다.
 
-## 구조
+## 프론트엔드 구조
 
 ```
-src/
+frontend/src/
+  api/         데이터 계층: LocalApi(데모, 브라우저 안) / RemoteApi(백엔드 REST + WebSocket)
   data/        동물 캐릭터, 가입 질문, 테스트용 가상 프로필
   lib/         페르소나 생성, 키워드 매칭, 모의 대화 엔진, 채팅방·공개 규칙, 안전 규칙, 저장
   screens/     온보딩 · 질문 · 페르소나 결과 · 둘러보기 · 대화방 목록 · 대화방 · 내 카드

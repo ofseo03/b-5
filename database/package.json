@@ -1,0 +1,19 @@
+{
+  "name": "b-five-database",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "B-Five PostgreSQL 스키마 · 마이그레이션 · 테스트용 시드",
+  "scripts": {
+    "migrate": "node scripts/migrate.mjs",
+    "seed": "node scripts/migrate.mjs --seed",
+    "reset": "node scripts/migrate.mjs --reset --seed",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "vitest": "^5.0.0"
+  }
+}

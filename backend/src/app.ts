@@ -1,0 +1,373 @@
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { z } from 'zod';
+import type { TokenSigner } from './auth.js';
+import { ANIMALS } from './domain/animals.js';
+import { RuleError, type User } from './domain/model.js';
+import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
+import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
+import { REPORT_REASONS } from './domain/report.js';
+import { ROLE_NOTICE, SAFETY_TIPS } from './domain/safety.js';
+import type { Question } from './domain/types.js';
+import { messageDto, personaDto, recommendationDto, roomDto, userDto } from './serialize.js';
+import { HttpError, type BFiveService } from './service.js';
+
+type Authed = Request & { user: User };
+/** 질문 직렬화: 꼬리 질문은 LLM(cardWriter)이 답변마다 판단하므로 어떤 질문이든 나올 수 있다 */
+function questionDto(q: Question) {
+  return { ...q, hasFollowUp: true };
+}
+
+
+const answerSchema = z.object({
+  questionId: z.string().max(40),
+  text: z.string().max(200).default(''),
+});
+
+export function createApp(service: BFiveService, signer: TokenSigner, { corsOrigin = process.env.CORS_ORIGIN ?? '*' } = {}) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '32kb' }));
+
+  app.use((req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', corsOrigin);
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    if (req.method === 'OPTIONS') return void res.sendStatus(204);
+    next();
+  });
+
+  const wrap =
+    (fn: (req: Authed, res: Response) => Promise<unknown>) => (req: Request, res: Response, next: NextFunction) =>
+      fn(req as Authed, res).catch(next);
+
+  const authed = (req: Request, _res: Response, next: NextFunction) => {
+    const header = req.headers.authorization;
+    const userId = signer.verify(header?.startsWith('Bearer ') ? header.slice(7) : null);
+    if (!userId) return next(new HttpError(401, 'unauthorized', '다시 시작해 주세요.'));
+    service
+      .requireUser(userId)
+      .then((user) => {
+        (req as Authed).user = user;
+        next();
+      })
+      .catch(next);
+  };
+
+  // -------------------------------------------------------------- public
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.get('/api/meta', (_req, res) => {
+    res.json({
+      animals: ANIMALS,
+      questions: QUESTIONS.map(questionDto),
+      maxFollowUps: MAX_FOLLOW_UPS,
+      maxPersonaTurns: MAX_PERSONA_TURNS,
+      safetyTips: SAFETY_TIPS,
+      roleNotice: ROLE_NOTICE,
+      reportReasons: REPORT_REASONS,
+    });
+  });
+
+  app.post(
+    '/api/users',
+    wrap(async (req, res) => {
+      const body = z
+        .object({ nickname: z.string(), animal: z.string(), password: z.string() })
+        .parse(req.body);
+      const user = await service.createUser(body.nickname, body.animal, body.password);
+      res.status(201).json({ user: userDto(user), token: signer.sign(user.id) });
+    }),
+  );
+
+  app.post(
+    '/api/auth/login',
+    wrap(async (req, res) => {
+      const body = z.object({ nickname: z.string(), password: z.string() }).parse(req.body);
+      const user = await service.login(body.nickname, body.password);
+      res.json({ user: userDto(user), token: signer.sign(user.id) });
+    }),
+  );
+
+  // -------------------------------------------------------------- me
+  app.get(
+    '/api/me',
+    authed,
+    wrap(async (req, res) => {
+      const persona = await service.store.getPersona(req.user.id);
+      res.json({ user: userDto(req.user), persona: persona ? personaDto(persona) : null });
+    }),
+  );
+
+  app.put(
+    '/api/me/password',
+    authed,
+    wrap(async (req, res) => {
+      const body = z.object({ currentPassword: z.string(), newPassword: z.string() }).parse(req.body);
+      await service.changePassword(req.user, body.currentPassword, body.newPassword);
+      res.status(204).end();
+    }),
+  );
+
+  app.delete(
+    '/api/me',
+    authed,
+    wrap(async (req, res) => {
+      await service.store.deleteUser(req.user.id);
+      res.status(204).end();
+    }),
+  );
+
+  // 카드 직접 수정 (취미·성격·말투·가치관·하루 + 한 줄 소개)
+  app.put(
+    '/api/me/persona',
+    authed,
+    wrap(async (req, res) => {
+      const list = z.array(z.string()).max(10);
+      const body = z
+        .object({
+          hobbies: list,
+          personality: list,
+          values: list,
+          tone: z.string(),
+          ideal: z.string().default(''),
+          intro: z.string().default(''),
+        })
+        .parse(req.body);
+      const persona = await service.updatePersona(req.user, body);
+      res.json({ persona: personaDto(persona) });
+    }),
+  );
+
+  // 온보딩: 정해진 질문을 순서대로 하나씩. 답변마다 섹션 작성·꼬리 질문 판단이 이루어진다.
+  app.get(
+    '/api/me/onboarding',
+    authed,
+    wrap(async (req, res) => {
+      const draft = await service.getOnboarding(req.user);
+      if (!draft) return res.json({ draft: null, nextQuestion: questionDto(QUESTIONS[0]) });
+      const nextQuestion = QUESTIONS.find((q) => !draft.answers.some((a) => a.questionId === q.id));
+      res.json({
+        draft: { card: draft.card, answered: draft.answers.map((a) => a.questionId), followUpsUsed: draft.followUpsUsed },
+        ...(draft.pendingFollowUp
+          ? { followUp: draft.pendingFollowUp }
+          : nextQuestion
+            ? { nextQuestion: questionDto(nextQuestion) }
+            : {}),
+      });
+    }),
+  );
+
+  app.post(
+    '/api/me/onboarding/answer',
+    authed,
+    wrap(async (req, res) => {
+      const { answer } = z.object({ answer: answerSchema }).parse(req.body);
+      const result = await service.answerOnboarding(req.user, answer);
+      if (result.step === 'followUp') return res.json({ step: 'followUp', followUp: result.followUp });
+      if (result.step === 'question') return res.json({ step: 'question', nextQuestion: questionDto(result.question) });
+      res.json({ step: 'done', persona: personaDto(result.persona) });
+    }),
+  );
+
+  // -------------------------------------------------------------- explore
+  app.get(
+    '/api/recommendations',
+    authed,
+    wrap(async (req, res) => {
+      const { items, daily } = await service.recommendations(req.user);
+      res.json({ items: items.map(recommendationDto), daily });
+    }),
+  );
+
+  app.post(
+    '/api/swipes',
+    authed,
+    wrap(async (req, res) => {
+      const body = z.object({ targetId: z.string().uuid(), liked: z.boolean() }).parse(req.body);
+      const room = await service.swipe(req.user, body.targetId, body.liked);
+      res.status(201).json({ room: room ? roomDto(room, req.user.id, await service.publicProfile(room.partnerId)) : null });
+    }),
+  );
+
+  app.delete(
+    '/api/swipes/passed',
+    authed,
+    wrap(async (req, res) => {
+      await service.store.resetPassed(req.user.id);
+      res.status(204).end();
+    }),
+  );
+
+  // -------------------------------------------------------------- rooms
+  const partnerOf = (room: { initiatorId: string; partnerId: string }, viewer: string) =>
+    service.publicProfile(room.initiatorId === viewer ? room.partnerId : room.initiatorId);
+
+  app.get(
+    '/api/rooms',
+    authed,
+    wrap(async (req, res) => {
+      const rooms = await service.listRooms(req.user);
+      const items = await Promise.all(
+        rooms.map(async (r) => {
+          const last = (await service.store.visibleMessages(r.id, req.user.id)).filter((m) => m.senderType !== 'system').at(-1);
+          return {
+            ...roomDto(r, req.user.id, await partnerOf(r, req.user.id)),
+            lastMessage: last ? messageDto(last, req.user.id) : null,
+          };
+        }),
+      );
+      res.json({ items });
+    }),
+  );
+
+  app.get(
+    '/api/rooms/:id',
+    authed,
+    wrap(async (req, res) => {
+      const { room, messages } = await service.messages(req.user, String(req.params.id));
+      res.json({
+        room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
+        messages: messages.map((m) => messageDto(m, req.user.id)),
+      });
+    }),
+  );
+
+  app.get(
+    '/api/rooms/:id/icebreakers',
+    authed,
+    wrap(async (req, res) => {
+      res.json({ items: await service.icebreakers(req.user, String(req.params.id)) });
+    }),
+  );
+
+  app.post(
+    '/api/rooms/:id/messages',
+    authed,
+    wrap(async (req, res) => {
+      const body = z.object({ text: z.string(), confirmPersonalInfo: z.boolean().optional() }).parse(req.body);
+      const created = await service.sendMessage(req.user, String(req.params.id), body.text, body.confirmPersonalInfo);
+      const room = await service.requireRoom(req.user, String(req.params.id));
+      res.status(201).json({
+        room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
+        messages: created.map((m) => messageDto(m, req.user.id)),
+      });
+    }),
+  );
+
+  app.post(
+    '/api/rooms/:id/switch',
+    authed,
+    wrap(async (req, res) => {
+      // '대화하기': 실제 대화 요청 (가상 프로필은 바로 수락)
+      const { room, messages } = await service.requestRealChat(req.user, String(req.params.id));
+      res.json({
+        room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
+        messages: messages.map((m) => messageDto(m, req.user.id)),
+        safetyTips: SAFETY_TIPS,
+      });
+    }),
+  );
+
+  app.post(
+    '/api/rooms/:id/accept',
+    authed,
+    wrap(async (req, res) => {
+      const { room, messages } = await service.acceptRealChat(req.user, String(req.params.id));
+      res.json({
+        room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
+        messages: messages.map((m) => messageDto(m, req.user.id)),
+        safetyTips: SAFETY_TIPS,
+      });
+    }),
+  );
+
+  app.post(
+    '/api/rooms/:id/decline',
+    authed,
+    wrap(async (req, res) => {
+      await service.declineRealChat(req.user, String(req.params.id));
+      res.status(204).end();
+    }),
+  );
+
+  app.post(
+    '/api/rooms/:id/leave',
+    authed,
+    wrap(async (req, res) => {
+      await service.leave(req.user, String(req.params.id));
+      res.status(204).end();
+    }),
+  );
+
+  // -------------------------------------------------------------- 신고 · 차단
+  app.post(
+    '/api/blocks',
+    authed,
+    wrap(async (req, res) => {
+      const body = z.object({ targetId: z.string().uuid() }).parse(req.body);
+      await service.block(req.user, body.targetId);
+      res.status(204).end();
+    }),
+  );
+
+  app.get(
+    '/api/blocks',
+    authed,
+    wrap(async (req, res) => {
+      res.json({ items: await service.listBlocks(req.user) });
+    }),
+  );
+
+  app.delete(
+    '/api/blocks/:targetId',
+    authed,
+    wrap(async (req, res) => {
+      await service.unblock(req.user, String(req.params.targetId));
+      res.status(204).end();
+    }),
+  );
+
+  app.post(
+    '/api/reports',
+    authed,
+    wrap(async (req, res) => {
+      const body = z
+        .object({
+          targetId: z.string().uuid(),
+          roomId: z.string().uuid().nullish(),
+          reason: z.string(),
+          detail: z.string().optional(),
+        })
+        .parse(req.body);
+      await service.report(req.user, body);
+      res.status(201).json({ blocked: true });
+    }),
+  );
+
+  // -------------------------------------------------------------- errors
+  app.use((_req, res) => {
+    res.status(404).json({ error: { code: 'not_found', message: '없는 경로예요.' } });
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof HttpError) {
+      return void res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
+    }
+    if (err instanceof z.ZodError) {
+      return void res.status(400).json({ error: { code: 'bad_request', message: '요청 형식을 확인해 주세요.', details: err.issues } });
+    }
+    if (err instanceof RuleError) {
+      const status = err.code === 'not_member' ? 404 : err.code === 'room_closed' ? 410 : 409;
+      return void res.status(status).json({ error: { code: err.code, message: err.message } });
+    }
+    if ((err as { type?: string })?.type === 'entity.parse.failed') {
+      return void res.status(400).json({ error: { code: 'bad_request', message: 'JSON 형식이 아니에요.' } });
+    }
+    console.error(err);
+    res.status(500).json({ error: { code: 'internal', message: '잠시 후 다시 시도해 주세요.' } });
+  });
+
+  return app;
+}

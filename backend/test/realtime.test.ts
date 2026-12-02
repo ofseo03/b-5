@@ -1,0 +1,85 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import request from 'supertest';
+import { afterEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { createApp } from '../src/app.js';
+import { TokenSigner } from '../src/auth.js';
+
+import { MockPersonaEngine } from '../src/persona/engine.js';
+import { attachRealtime } from '../src/realtime.js';
+import { BFiveService } from '../src/service.js';
+import { MemoryStore } from '../src/store/memoryStore.js';
+import { makeCardWriter, onboard } from './helpers.js';
+
+let server: Server;
+let rt: ReturnType<typeof attachRealtime>;
+
+afterEach(async () => {
+  await rt?.close();
+  await new Promise((r) => server?.close(r));
+});
+
+function connect(port: number, token: string) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`);
+  const events: { type: string; message?: { text: string; sender: string } }[] = [];
+  ws.on('message', (d) => events.push(JSON.parse(String(d))));
+  return new Promise<{ ws: WebSocket; events: typeof events }>((resolve) =>
+    ws.on('message', function first() {
+      ws.off('message', first);
+      resolve({ ws, events });
+    }),
+  );
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 50));
+
+describe('실시간 전달 (WebSocket)', () => {
+  it('페르소나 단계 메시지는 본인에게만, 실제 대화 메시지는 두 사람 모두에게 간다', async () => {
+    const signer = new TokenSigner('test');
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 });
+    const app = createApp(service, signer);
+    server = createServer(app);
+    rt = attachRealtime(server, service, signer);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+
+    const me = await onboard(app, '산책하는 수달');
+    const other = await onboard(app, '책 읽는 곰');
+    const a = await connect(port, me.token);
+    const b = await connect(port, other.token);
+
+    const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true });
+    await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: '안녕하세요' });
+    await tick();
+    expect(a.events.filter((e) => e.type === 'message').length).toBe(2);
+    expect(b.events.filter((e) => e.type === 'message')).toEqual([]);
+
+    // 요청하면 상대에게 방 알림만 가고(메시지는 아직), 수락하면 실제 대화가 시작된다
+    await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth);
+    await tick();
+    expect(b.events.some((e) => e.type === 'room')).toBe(true);
+    expect(b.events.filter((e) => e.type === 'message')).toEqual([]);
+    await request(app).post(`/api/rooms/${body.room.id}/accept`).set(other.auth).expect(200);
+    await request(app).post(`/api/rooms/${body.room.id}/messages`).set(other.auth).send({ text: '반가워요' });
+    await tick();
+    expect(a.events.at(-1)).toMatchObject({ type: 'message', message: { text: '반가워요', sender: 'partner' } });
+    expect(b.events.at(-1)).toMatchObject({ type: 'message', message: { text: '반가워요', sender: 'me' } });
+    expect(b.events.some((e) => e.type === 'room')).toBe(true);
+
+    a.ws.close();
+    b.ws.close();
+  });
+
+  it('토큰이 없으면 연결을 끊는다', async () => {
+    const signer = new TokenSigner('test');
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter());
+    server = createServer(createApp(service, signer));
+    rt = attachRealtime(server, service, signer);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=nope`);
+    const code = await new Promise((r) => ws.on('close', (c) => r(c)));
+    expect(code).toBe(4401);
+  });
+});

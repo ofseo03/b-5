@@ -1,0 +1,317 @@
+import { randomUUID } from 'node:crypto';
+import { keywordMatch } from '../domain/matching.js';
+import { MOCK_PROFILES } from '../domain/mockProfiles.js';
+import {
+  RuleError,
+  type Answer,
+  type Message,
+  type NewMessage,
+  type NewReport,
+  type Persona,
+  type Recommendation,
+  type Room,
+  type User,
+} from '../domain/model.js';
+import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
+import { QUESTIONS } from '../domain/questions.js';
+import type { AnimalId, PersonaCard } from '../domain/types.js';
+import { canSee } from '../domain/visibility.js';
+import { TRANSITION_TEXT, type OnboardingDraft, type Store } from './store.js';
+
+/** DB 시드와 같은 고정 id (database/seeds/001_mock_profiles.sql) */
+export const MOCK_USER_IDS: Record<string, string> = Object.fromEntries(
+  MOCK_PROFILES.map((p, i) => [p.id, `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`]),
+);
+
+/** 개발·테스트용 메모리 저장소. 데이터베이스 없이 같은 규칙으로 동작한다. */
+export class MemoryStore implements Store {
+  private users = new Map<string, User>();
+  private passwordHashes = new Map<string, string>();
+  private onboardingDrafts = new Map<string, OnboardingDraft>();
+  private personas = new Map<string, Persona>();
+  private answers = new Map<string, Answer[]>();
+  private swipes = new Map<string, Map<string, boolean>>();
+  private rooms = new Map<string, Room>();
+  private messages = new Map<string, Message[]>();
+  /** `${userId}:${day}` → 그날 넘긴 수 */
+  private dailySwipes = new Map<string, number>();
+  /** `${blocker}:${blocked}` */
+  private blocks = new Map<string, Date>();
+  /** 검토용 신고 기록 (테스트에서 확인) */
+  readonly reports: (Omit<NewReport, 'reporterId' | 'targetId'> & { reporterId: string | null; targetId: string | null })[] = [];
+  private seq = 0;
+
+  constructor({ seed = true } = {}) {
+    if (!seed) return;
+    MOCK_PROFILES.forEach((p, i) => {
+      const id = MOCK_USER_IDS[p.id];
+      this.users.set(id, { id, nickname: p.nickname, animal: p.animal, isMock: true, createdAt: new Date(2026, 0, 1, 0, i) });
+      this.personas.set(id, { ...p.persona, intro: p.intro });
+    });
+  }
+
+  async createUser(nickname: string, animal: AnimalId, passwordHash: string): Promise<User> {
+    if (await this.getUserByNickname(nickname)) throw new RuleError('invalid', 'nickname already taken');
+    const user: User = { id: randomUUID(), nickname, animal, isMock: false, createdAt: new Date() };
+    this.users.set(user.id, user);
+    this.passwordHashes.set(user.id, passwordHash);
+    return user;
+  }
+
+  async setPasswordHash(userId: string, passwordHash: string) {
+    if (!this.users.has(userId)) throw new RuleError('invalid', 'user not found');
+    this.passwordHashes.set(userId, passwordHash);
+  }
+
+  async getUserByNickname(nickname: string) {
+    const user = [...this.users.values()].find((u) => u.nickname === nickname.trim() && !u.isMock);
+    if (!user) return null;
+    const passwordHash = this.passwordHashes.get(user.id);
+    if (!passwordHash) return null;
+    return { user: { ...user }, passwordHash };
+  }
+
+  async getUser(id: string) {
+    return this.users.get(id) ?? null;
+  }
+
+  async deleteUser(id: string) {
+    this.users.delete(id);
+    this.passwordHashes.delete(id);
+    this.onboardingDrafts.delete(id);
+    this.personas.delete(id);
+    this.answers.delete(id);
+    this.swipes.delete(id);
+    for (const s of this.swipes.values()) s.delete(id);
+    for (const key of [...this.blocks.keys()]) if (key.split(':').includes(id)) this.blocks.delete(key);
+    // 신고 기록은 남기고 사용자 연결만 끊는다 (DB의 ON DELETE SET NULL과 같음)
+    for (const r of this.reports) {
+      if (r.reporterId === id) r.reporterId = null;
+      if (r.targetId === id) r.targetId = null;
+    }
+    for (const r of [...this.rooms.values()]) {
+      if (r.initiatorId === id || r.partnerId === id) {
+        this.rooms.delete(r.id);
+        this.messages.delete(r.id);
+      }
+    }
+  }
+
+  async getOnboardingDraft(userId: string) {
+    const draft = this.onboardingDrafts.get(userId);
+    return draft ? structuredClone(draft) : null;
+  }
+
+  async saveOnboardingDraft(userId: string, draft: OnboardingDraft) {
+    this.onboardingDrafts.set(userId, structuredClone(draft));
+  }
+
+  async deleteOnboardingDraft(userId: string) {
+    this.onboardingDrafts.delete(userId);
+  }
+
+  async savePersona(userId: string, answers: Answer[], persona: PersonaCard) {
+    const followUps = answers.filter((a) => !QUESTIONS.some((q) => q.id === a.questionId)).length;
+    if (followUps > 2) throw new RuleError('follow_up_limit', 'follow-up questions are limited to 2 per user');
+    this.answers.set(userId, answers);
+    const prev = this.personas.get(userId);
+    this.personas.set(userId, { ...persona, intro: prev?.intro ?? null });
+  }
+
+  async updatePersonaCard(userId: string, card: PersonaCard, intro: string | null) {
+    if (!this.personas.has(userId)) throw new RuleError('invalid', 'persona not found');
+    this.personas.set(userId, { ...card, intro });
+  }
+
+  async getPersona(userId: string) {
+    return this.personas.get(userId) ?? null;
+  }
+
+  async recommend(userId: string, limit: number): Promise<Recommendation[]> {
+    const me = this.personas.get(userId);
+    if (!me) return [];
+    const swiped = this.swipes.get(userId) ?? new Map();
+    const result: Recommendation[] = [];
+    for (const user of this.users.values()) {
+      if (user.id === userId || swiped.has(user.id) || (await this.findOpenRoom(userId, user.id))) continue;
+      if (await this.isBlocked(userId, user.id)) continue;
+      const persona = this.personas.get(user.id);
+      if (!persona) continue;
+      const m = keywordMatch(me, persona);
+      result.push({ user, intro: persona.intro ?? null, ...m });
+    }
+    return result
+      .sort((a, b) => b.score - a.score || b.common.length - a.common.length || +a.user.createdAt - +b.user.createdAt)
+      .slice(0, limit);
+  }
+
+  async swipe(swiperId: string, targetId: string, liked: boolean) {
+    if (swiperId === targetId) throw new RuleError('invalid', 'cannot swipe yourself');
+    const s = this.swipes.get(swiperId) ?? new Map<string, boolean>();
+    s.set(targetId, liked);
+    this.swipes.set(swiperId, s);
+  }
+
+  async getDailySwipes(userId: string, day: string) {
+    return this.dailySwipes.get(`${userId}:${day}`) ?? 0;
+  }
+
+  async addDailySwipe(userId: string, day: string) {
+    const next = (this.dailySwipes.get(`${userId}:${day}`) ?? 0) + 1;
+    this.dailySwipes.set(`${userId}:${day}`, next);
+    return next;
+  }
+
+  async resetPassed(userId: string) {
+    const s = this.swipes.get(userId);
+    if (!s) return;
+    for (const [k, liked] of s) if (!liked) s.delete(k);
+  }
+
+  async createRoom(initiatorId: string, partnerId: string): Promise<Room> {
+    if (initiatorId === partnerId) throw new RuleError('invalid', 'cannot open a room with yourself');
+    if (await this.isBlocked(initiatorId, partnerId)) throw new RuleError('blocked', 'users have blocked each other');
+    if (await this.findOpenRoom(initiatorId, partnerId)) throw new RuleError('room_exists', 'an open room already exists');
+    const room: Room = {
+      id: randomUUID(),
+      initiatorId,
+      partnerId,
+      mode: 'persona',
+      personaTurns: 0,
+      realRequestedAt: null,
+      realStartedAt: null,
+      closedAt: null,
+      createdAt: new Date(),
+    };
+    this.rooms.set(room.id, room);
+    this.messages.set(room.id, []);
+    return { ...room };
+  }
+
+  async findOpenRoom(a: string, b: string) {
+    for (const r of this.rooms.values()) {
+      if (r.closedAt) continue;
+      if ((r.initiatorId === a && r.partnerId === b) || (r.initiatorId === b && r.partnerId === a)) return { ...r };
+    }
+    return null;
+  }
+
+  async getRoom(id: string) {
+    const r = this.rooms.get(id);
+    return r ? { ...r } : null;
+  }
+
+  async listRooms(userId: string) {
+    return [...this.rooms.values()]
+      .filter((r) => !r.closedAt && (r.initiatorId === userId || r.partnerId === userId))
+      .map((r) => ({ ...r }));
+  }
+
+  async closeRoom(roomId: string, userId: string) {
+    const r = this.rooms.get(roomId);
+    if (!r || (r.initiatorId !== userId && r.partnerId !== userId)) throw new RuleError('not_member', 'not a room member');
+    r.closedAt = new Date();
+  }
+
+  async addMessage(input: NewMessage): Promise<Message> {
+    const r = this.rooms.get(input.roomId);
+    if (!r) throw new RuleError('not_member', 'room not found');
+    if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
+    const senderUserId = input.senderUserId ?? null;
+    const audienceId = input.audienceId ?? null;
+
+    if (input.phase === 'persona') {
+      if (r.mode !== 'persona') throw new RuleError('persona_phase_over', 'persona phase is over for this room');
+      if (input.senderType === 'user') {
+        if (senderUserId !== r.initiatorId) throw new RuleError('not_initiator', 'only the initiator talks to the persona');
+        if (r.personaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', 'persona chat is limited to 5 turns');
+        r.personaTurns += 1;
+      }
+    } else {
+      if (r.mode !== 'real') throw new RuleError('real_not_started', 'real chat has not started');
+      if (input.senderType === 'persona') throw new RuleError('invalid', 'personas do not speak in real chat');
+      if (input.senderType === 'user' && senderUserId !== r.initiatorId && senderUserId !== r.partnerId) {
+        throw new RuleError('not_member', 'only the two members can talk (1:1 only)');
+      }
+    }
+    if (audienceId && audienceId !== r.initiatorId && audienceId !== r.partnerId) {
+      throw new RuleError('invalid', 'audience must be a room member');
+    }
+
+    const message: Message = {
+      id: String(++this.seq),
+      roomId: r.id,
+      senderType: input.senderType,
+      senderUserId,
+      phase: input.phase,
+      kind: input.kind ?? null,
+      audienceId,
+      body: input.body,
+      createdAt: new Date(),
+    };
+    this.messages.get(r.id)!.push(message);
+    return { ...message };
+  }
+
+  async requestRealChat(roomId: string, userId: string): Promise<Room> {
+    const r = this.rooms.get(roomId);
+    if (!r) throw new RuleError('not_member', 'room not found');
+    if (r.initiatorId !== userId) throw new RuleError('not_initiator', 'only the initiator requests real chat');
+    if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
+    r.realRequestedAt ??= new Date();
+    return { ...r };
+  }
+
+  async startRealChat(roomId: string, userId: string): Promise<Room> {
+    const r = this.rooms.get(roomId);
+    if (!r) throw new RuleError('not_member', 'room not found');
+    if (r.initiatorId !== userId && r.partnerId !== userId) throw new RuleError('not_member', 'not a room member');
+    if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
+    if (r.mode === 'real') return { ...r };
+    if (r.partnerId !== userId) throw new RuleError('not_member', 'only the partner accepts real chat');
+    if (!r.realRequestedAt) throw new RuleError('real_not_requested', 'real chat was not requested');
+    r.mode = 'real';
+    r.realStartedAt = new Date();
+    await this.addMessage({ roomId, senderType: 'system', phase: 'real', kind: 'transition', body: TRANSITION_TEXT });
+    return { ...r };
+  }
+
+  async visibleMessages(roomId: string, viewerId: string) {
+    const r = this.rooms.get(roomId);
+    if (!r) return [];
+    return (this.messages.get(roomId) ?? []).filter((m) => canSee(r, m, viewerId)).map((m) => ({ ...m }));
+  }
+
+  async personaHistory(roomId: string) {
+    return (this.messages.get(roomId) ?? []).filter((m) => m.phase === 'persona' && m.senderType !== 'system');
+  }
+
+  async block(blockerId: string, blockedId: string) {
+    if (blockerId === blockedId) throw new RuleError('invalid', 'cannot block yourself');
+    if (this.blocks.has(`${blockerId}:${blockedId}`)) return;
+    this.blocks.set(`${blockerId}:${blockedId}`, new Date());
+    const open = await this.findOpenRoom(blockerId, blockedId);
+    if (open) await this.closeRoom(open.id, blockerId);
+  }
+
+  async listBlocks(blockerId: string) {
+    return [...this.blocks.entries()]
+      .filter(([key]) => key.startsWith(`${blockerId}:`))
+      .map(([key, createdAt]) => ({ userId: key.split(':')[1], createdAt }))
+      .sort((x, y) => +y.createdAt - +x.createdAt);
+  }
+
+  async unblock(blockerId: string, blockedId: string) {
+    this.blocks.delete(`${blockerId}:${blockedId}`);
+  }
+
+  async isBlocked(a: string, b: string) {
+    return this.blocks.has(`${a}:${b}`) || this.blocks.has(`${b}:${a}`);
+  }
+
+  async addReport(report: NewReport) {
+    this.reports.push({ ...report });
+  }
+
+  async close() {}
+}
