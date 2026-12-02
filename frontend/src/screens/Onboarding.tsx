@@ -1,15 +1,24 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import { ANIMALS, getAnimal } from '../data/animals';
 import { AnimalAvatar, StarDust } from '../components/ui';
+import {
+  DRAG_SLOP,
+  REVEAL_MAX,
+  SWIPE_THRESHOLD,
+  beginGesture,
+  freshVelocity,
+  haptic,
+  isSwipeTriggered,
+  rubberBand,
+  updateGestureVelocity,
+  type GestureTrack,
+} from '../lib/motion';
 import type { AnimalId } from '../types';
 
 const NICK_MIN = 2;
 const NICK_MAX = 10;
 const PASSWORD_MIN = 6;
 const PASSWORD_MAX = 64;
-/** 상하 스와이프 판정 */
-const NAV_THRESHOLD = 90;
-const REVEAL_MAX = 200;
 const VERT_DEAD = 24;
 
 function onlyDigits(value: string): string {
@@ -31,11 +40,12 @@ export function Onboarding({
   const [serverError, setServerError] = useState<string | null>(null);
   const [navDx, setNavDx] = useState(0);
   const [snapping, setSnapping] = useState(false);
-  /** 스와이프로 넘어갈 때 패널이 밀려온 방향 — 전환 애니메이션과 제스처를 잇는다 */
+  /** 스와이프로 넘어갈 때 패널이 밀려온 방향과 이미 열린 오프셋 — 전환 애니메이션과 제스처를 잇는다 */
   const [panelFrom, setPanelFrom] = useState<'left' | 'right' | null>(null);
+  const [panelFromOffset, setPanelFromOffset] = useState(0);
   /** 돌아가기로 인트로 복귀 시 미끄러져 들어오는 방향 */
   const [returnFrom, setReturnFrom] = useState<'left' | 'right' | null>(null);
-  const navStart = useRef<number | null>(null);
+  const gestureRef = useRef<GestureTrack | null>(null);
   const screenRef = useRef<HTMLElement | null>(null);
   const heroRef = useRef<HTMLDivElement | null>(null);
   /** 히어로 텍스트가 화면 밖으로 잘리지 않는 최대 이동폭 */
@@ -83,42 +93,81 @@ export function Onboarding({
     const signupReveal = navDx > VERT_DEAD ? progress * REVEAL_MAX : 0; // 오른쪽으로 밀기 → 왼쪽에서 회원가입 패널
     const loginReveal = navDx < -VERT_DEAD ? progress * REVEAL_MAX : 0; // 왼쪽으로 밀기 → 오른쪽에서 로그인 패널
     const revealOpacity = (px: number) => Math.min(1, px / 100);
-    /** 드래그는 계속 반영되되, 텍스트는 잘리지 않는 선까지만 이동 */
-    const heroDx = Math.max(-heroMaxShift.current, Math.min(heroMaxShift.current, navDx));
+    /** 한계선을 넘으면 러버밴드로 부드럽게 감쇠 */
+    const heroDx = rubberBand(navDx, heroMaxShift.current, 10);
+    const navReady = Math.abs(navDx) >= SWIPE_THRESHOLD;
+
     return (
       <main
         ref={screenRef}
         className={`screen screen--center tab-body--vnav${returnFrom ? ` tr-return--${returnFrom}` : ''}`}
         onPointerDown={(e) => {
-          navStart.current = e.clientX;
+          if (!e.isPrimary || gestureRef.current !== null) return;
+          gestureRef.current = beginGesture(e);
           measureHeroShift();
           setSnapping(false);
           setNavDx(0);
         }}
         onPointerMove={(e) => {
-          if (navStart.current !== null) setNavDx(e.clientX - navStart.current);
+          const g = gestureRef.current;
+          if (!g || g.id !== e.pointerId) return;
+          if (e.pointerType === 'mouse' && e.buttons === 0) {
+            gestureRef.current = null;
+            setNavDx(0);
+            return;
+          }
+          const { dx, dy } = updateGestureVelocity(g, e.clientX, e.clientY);
+          if (!g.captured && Math.hypot(dx, dy) > DRAG_SLOP) {
+            try {
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              g.captured = true;
+            } catch {
+              /* ignore */
+            }
+          }
+          const crossed = Math.abs(dx) >= SWIPE_THRESHOLD;
+          if (crossed && !g.crossedThreshold) {
+            g.crossedThreshold = true;
+            haptic(10);
+          } else if (!crossed) {
+            g.crossedThreshold = false;
+          }
+          setNavDx(dx);
         }}
-        onPointerUp={() => {
-          if (navStart.current === null) return;
-          const d = navDx;
-          navStart.current = null;
+        onPointerUp={(e) => {
+          const g = gestureRef.current;
+          if (!g || g.id !== e.pointerId) return;
+          const d = e.clientX - g.startX;
+          const movedY = e.clientY - g.startY;
+          const { vx } = freshVelocity(g);
+          gestureRef.current = null;
           setNavDx(0);
-          if (d > NAV_THRESHOLD) {
-            setPanelFrom('left'); // 오른쪽으로 밀기 → 왼쪽 패널(회원가입)이 그대로 밀려온다
-            setStep('signup');
-          } else if (d < -NAV_THRESHOLD) {
-            setPanelFrom('right');
-            setStep('login');
-          } else if (d !== 0) setSnapping(true); // 놓친 드래그는 스프링처럼 제자리 복귀
+          if (Math.abs(d) > Math.abs(movedY) * 0.8 && isSwipeTriggered(d, vx)) {
+            const prog = Math.min(Math.abs(d), heroMax) / heroMax;
+            const reveal = Math.abs(d) > VERT_DEAD ? Math.round(prog * REVEAL_MAX) : 0;
+            haptic(12);
+            setPanelFromOffset(reveal);
+            if (d > 0) {
+              setPanelFrom('left'); // 오른쪽으로 밀기 → 왼쪽 패널(회원가입)이 그대로 밀려온다
+              setStep('signup');
+            } else {
+              setPanelFrom('right');
+              setStep('login');
+            }
+          } else if (d !== 0) {
+            setSnapping(true); // 놓친 드래그는 스프링처럼 제자리 복귀
+          }
         }}
-        onPointerCancel={() => {
-          navStart.current = null;
+        onPointerCancel={(e) => {
+          const g = gestureRef.current;
+          if (!g || g.id !== e.pointerId) return;
+          gestureRef.current = null;
           setNavDx(0);
         }}
       >
         <StarDust />
         <div
-          className="nav-preview nav-preview--right"
+          className={`nav-preview nav-preview--right${navReady && navDx < 0 ? ' is-ready' : ''}`}
           style={{
             clipPath: `inset(0 0 0 calc(100% - ${loginReveal}px))`,
             opacity: revealOpacity(loginReveal),
@@ -128,7 +177,7 @@ export function Onboarding({
           <span className="nav-preview__title">로그인</span>
         </div>
         <div
-          className="nav-preview nav-preview--left"
+          className={`nav-preview nav-preview--left${navReady && navDx > 0 ? ' is-ready' : ''}`}
           style={{
             clipPath: `inset(0 calc(100% - ${signupReveal}px) 0 0)`,
             opacity: revealOpacity(signupReveal),
@@ -138,9 +187,12 @@ export function Onboarding({
           <span className="nav-preview__title">회원가입</span>
         </div>
         <div
-          className="hero__orbit"
+          className={`hero__orbit${snapping ? ' nav-content--snap' : ''}`}
           aria-hidden
-          style={{ opacity: 0.9 - 0.75 * progress /* 드래그 중 궤도가 페이드아웃 — 미리보기 패널과 겹치지 않게 */ }}
+          style={{
+            opacity: 0.9 - 0.75 * progress,
+            transform: `translateX(${snapping ? 0 : (-heroDx * 0.28).toFixed(1)}px) scale(${snapping ? 1 : (1 - 0.06 * progress).toFixed(3)})`,
+          }}
         >
           <span className="hero__orbit-pos" style={{ '--step': '0' } as CSSProperties}>
             <span className="hero__orbit-item">🐱</span>
@@ -177,13 +229,19 @@ export function Onboarding({
     );
   }
 
+  const panelStyle =
+    panelFromOffset > 0
+      ? ({ '--panel-from-offset': `${panelFromOffset}px` } as CSSProperties)
+      : undefined;
+
   if (step === 'login') {
     return (
-      <main className={`screen${panelFrom === 'right' ? ' tr-panel--right' : ''}`}>
+      <main className={`screen${panelFrom === 'right' ? ' tr-panel--right' : ''}`} style={panelStyle}>
         <button
           className="link-btn"
           type="button"
           onClick={() => {
+            setPanelFromOffset(0);
             setReturnFrom('left'); // 오른쪽 패널이 닫히며 인트로가 왼쪽에서 미끄러져 들어온다
             setStep('intro');
           }}
@@ -235,11 +293,12 @@ export function Onboarding({
   }
 
   return (
-    <main className={`screen${panelFrom === 'left' ? ' tr-panel--left' : ''}`}>
+    <main className={`screen${panelFrom === 'left' ? ' tr-panel--left' : ''}`} style={panelStyle}>
       <button
         className="link-btn"
         type="button"
         onClick={() => {
+          setPanelFromOffset(0);
           setReturnFrom('right');
           setStep('intro');
         }}
@@ -299,7 +358,10 @@ export function Onboarding({
                   title={a.name}
                   className={`animal-wheel__item${selected ? ' is-selected' : ''}`}
                   style={{ '--angle': `${(360 / ANIMALS.length) * i}deg` } as CSSProperties}
-                  onClick={() => setAnimal(a.id)}
+                  onClick={() => {
+                    haptic(8);
+                    setAnimal(a.id);
+                  }}
                 >
                   <AnimalAvatar animal={a.id} size={40} />
                 </button>
