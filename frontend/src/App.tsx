@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, createApi, type Recommendation, type RoomView, type Session } from './api';
 import { Notice } from './components/ui';
 import { ScreenTransition, type TrDir } from './components/Transition';
 import { ChatList } from './screens/ChatList';
 import { ChatRoomScreen } from './screens/ChatRoomScreen';
 import { resetExploreGuide } from './lib/guide';
+import { clearReadRooms } from './lib/unread';
 import { Explore } from './screens/Explore';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
@@ -53,6 +54,7 @@ export default function App() {
   const [hasPassed, setHasPassed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [myStatus, setMyStatus] = useState('');
+  const swipingIds = useRef(new Set<string>());
 
   useEffect(() => {
     void api
@@ -117,12 +119,19 @@ export default function App() {
 
   const handleSignUp = async (nickname: string, animal: AnimalId, password: string) => {
     const user = await api.signUp(nickname, animal, password);
+    setHasPassed(false);
+    setMyStatus('');
     setSession({ user, persona: null });
     setView({ name: 'questions' });
   };
 
   const handleLogin = async (nickname: string, password: string) => {
     const s = await api.login(nickname, password);
+    setHasPassed(false);
+    void api
+      .getStatus()
+      .then(setMyStatus)
+      .catch(() => setMyStatus(''));
     setSession(s);
     setView(s.persona ? { name: 'main', tab: 'explore' } : { name: 'questions' });
   };
@@ -131,14 +140,20 @@ export default function App() {
     setSession((s) => (s ? { ...s, persona } : s));
   };
 
-  const handleSwipe = async (profileId: string, liked: boolean) => {
+  const handleSwipe = async (profileId: string, liked: boolean): Promise<boolean> => {
+    if (swipingIds.current.has(profileId)) return false;
+    swipingIds.current.add(profileId);
     try {
       const room = await api.swipe(profileId, liked);
       if (!liked) setHasPassed(true);
       setQueue((q) => q.filter((x) => x.profile.id !== profileId));
       if (room) setView({ name: 'chat', roomId: room.id });
+      return true;
     } catch (err) {
       fail(err);
+      return false;
+    } finally {
+      swipingIds.current.delete(profileId);
     }
   };
 
@@ -149,9 +164,12 @@ export default function App() {
       fail(err);
     }
     resetExploreGuide(); // 새로 시작하면 둘러보기 가이드도 다시 보여준다
+    clearReadRooms();
     setSession(null);
     setQueue([]);
     setRooms([]);
+    setMyStatus('');
+    setHasPassed(false);
     setView({ name: 'onboarding' });
   };
 

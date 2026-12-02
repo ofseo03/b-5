@@ -286,6 +286,9 @@ export class LocalApi implements Api {
   async deleteAll() {
     clearState();
     this.state = EMPTY_STATE;
+    this.draft = null;
+    this.draftPassword = null;
+    this.onboardingAnswers = [];
   }
 
   subscribe(listener: (e: ApiEvent) => void) {
