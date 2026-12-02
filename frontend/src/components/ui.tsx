@@ -47,11 +47,14 @@ export function Sheet({
   title,
   onClose,
   children,
+  centerTitle,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** 시트 제목을 가운데 정렬한다 (기본: 왼쪽) */
+  centerTitle?: boolean;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -71,7 +74,7 @@ export function Sheet({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sheet__handle" />
-        <h2 className="sheet__title">{title}</h2>
+        <h2 className={centerTitle ? 'sheet__title sheet__title--center' : 'sheet__title'}>{title}</h2>
         {children}
       </div>
     </div>

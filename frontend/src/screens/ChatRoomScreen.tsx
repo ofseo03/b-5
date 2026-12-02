@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type RoomView } from '../api';
-import { AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
+import { AnimalAvatar, Notice, Sheet } from '../components/ui';
 import type { ChatMessage } from '../types';
 
 const MSG_MAX = 300;
@@ -236,20 +236,7 @@ export function ChatRoomScreen({
         </div>
       </Sheet>
 
-      <Sheet open={sheet === 'switch'} title="실제 상대와 대화를 시작할까요?" onClose={() => setSheet(null)}>
-        <Notice tone="warn" title="전환 전에 확인해 주세요">
-          <ul className="plain-list">
-            <li>
-              지금까지는 <b>AI 페르소나</b>와의 대화였어요. 실제 상대는 페르소나와 다를 수 있어요.
-            </li>
-            <li>
-              새 방이 아닌 <b>이 채팅방</b>에서 이어지며, 지금까지의 페르소나 대화가 <b>상대에게도 공개</b>돼요.
-            </li>
-          </ul>
-        </Notice>
-        <Notice tone="safe" title="🛡️ 안전 수칙">
-          <SafetyTipList />
-        </Notice>
+      <Sheet open={sheet === 'switch'} title="실제 상대와 대화를 시작할까요?" centerTitle onClose={() => setSheet(null)}>
         <div className="bottom-actions bottom-actions--stack">
           <button className="btn btn--primary btn--block" onClick={confirmSwitch}>
             확인했어요, 실제 대화 시작

@@ -1454,6 +1454,9 @@ p {
   font-weight: 800;
   line-height: 1.4;
 }
+.sheet__title--center {
+  text-align: center;
+}
 .menu-list {
   display: flex;
   flex-direction: column;
