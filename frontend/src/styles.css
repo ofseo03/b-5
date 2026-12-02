@@ -17,6 +17,15 @@
   --safe-soft: rgba(94, 156, 255, 0.14);
   --radius: 18px;
   --shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-enter: 260ms;
+  --dur-leave: 300ms;
+  --dur-transition: 320ms;
+  --ease-standard: cubic-bezier(0.32, 0.72, 0.28, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.22, 1.24, 0.36, 1);
+  --ease-accelerate: cubic-bezier(0.45, 0, 0.9, 0.4);
   font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, -apple-system, sans-serif;
   color: var(--ink);
   background: var(--bg);
@@ -109,6 +118,7 @@ p {
   gap: 16px;
 }
 .tab-body--center {
+  position: relative;
   min-height: calc(100dvh - env(safe-area-inset-bottom));
   justify-content: center;
 }
@@ -218,6 +228,9 @@ p {
   pointer-events: none;
   z-index: 0;
   opacity: 0.9;
+}
+.hero__orbit.nav-content--snap {
+  transition: transform var(--dur-leave) var(--ease-spring), opacity var(--dur-leave) ease;
 }
 .hero__orbit-ring {
   position: absolute;
@@ -437,7 +450,7 @@ p {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  animation: wheel-pick 220ms cubic-bezier(0.25, 0.9, 0.35, 1);
+  animation: wheel-pick var(--dur-enter) var(--ease-spring);
 }
 .animal-wheel__center-pick .avatar {
   box-shadow:
@@ -483,10 +496,13 @@ p {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
   transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1));
   transition:
-    transform 0.2s ease,
-    opacity 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
+    transform var(--dur-base) var(--ease-spring),
+    opacity var(--dur-base) ease,
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-base) ease;
+}
+.animal-wheel__item:active {
+  transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1)) scale(0.94);
 }
 .animal-wheel.has-selection .animal-wheel__item:not(.is-selected) {
   opacity: 0.6;
@@ -543,30 +559,12 @@ p {
   display: block;
   margin-bottom: 4px;
 }
-.plain-list,
-.safety-list {
+.plain-list {
   margin: 0;
   padding-left: 18px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-.safety-list {
-  font-size: 14px;
-  line-height: 1.55;
-}
-
-.ai-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: var(--ai);
-  color: #fff;
-  font-weight: 800;
-  font-size: 12px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  white-space: nowrap;
 }
 
 /* ---------- questions ---------- */
@@ -586,7 +584,7 @@ p {
   height: 100%;
   background: var(--primary);
   border-radius: 99px;
-  transition: width 0.3s ease;
+  transition: width var(--dur-leave) var(--ease-out);
 }
 .q-count {
   font-weight: 700;
@@ -624,71 +622,7 @@ p {
   font-weight: 700;
 }
 
-/* ---------- persona card ---------- */
-.persona-card {
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: 18px;
-  box-shadow: var(--shadow);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.persona-card__head {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  text-align: center;
-}
-.persona-card__name {
-  font-size: 20px;
-  font-weight: 800;
-}
-.persona-card__section h4 {
-  font-size: 14px;
-  margin-bottom: 6px;
-}
-.persona-card__section ul {
-  margin: 0;
-  padding-left: 18px;
-  line-height: 1.6;
-  font-size: 15px;
-}
-.persona-card__section p {
-  font-size: 15px;
-  line-height: 1.6;
-}
-
-.tags {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.tag {
-  font-size: 13px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: #23232c;
-  font-weight: 600;
-}
-.tag--common {
-  background: var(--real-soft);
-  color: #58d9a8;
-}
-.tag--diff {
-  background: rgba(157, 140, 255, 0.14);
-  color: #b3a8ff;
-}
-.tag-label {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--muted);
-  margin-top: 4px;
-}
+/* ---------- swipe deck ---------- */
 .deck {
   position: relative;
   flex: 1;
@@ -705,7 +639,7 @@ p {
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
   touch-action: none;
   user-select: none;
-  transition: transform 0.22s ease;
+  transition: transform var(--dur-base) var(--ease-spring);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -715,19 +649,21 @@ p {
 }
 .swipe-card.is-dragging {
   transition: none;
+  animation: none;
 }
 /* 스와이프 확정: 가속하며 화면 밖으로 날아간다 */
 .swipe-card.is-leaving {
-  transition: transform 0.3s cubic-bezier(0.45, 0, 0.9, 0.4);
+  transition: transform var(--dur-leave) var(--ease-accelerate), opacity var(--dur-leave) ease;
+  animation: none;
 }
 /* 다음 카드 전진: 뒤에 대기하던 카드가 앞으로 나온다 */
 .swipe-card--enter {
-  animation: swipe-card-in 260ms cubic-bezier(0.25, 0.9, 0.35, 1) backwards;
+  animation: swipe-card-in var(--dur-enter) var(--ease-out) backwards;
 }
 @keyframes swipe-card-in {
   from {
-    transform: scale(0.94) translateY(12px);
-    opacity: 0.55;
+    transform: scale(0.985) translateY(4px);
+    opacity: 0.92;
   }
 }
 .swipe-card--behind {
@@ -813,14 +749,11 @@ p {
   }
 }
 /* 별빛이 깔리는 카드들은 위치 기준점이 되고, 내용은 별빛 위로 */
-.persona-card,
 .my-profile,
 .room-item {
   position: relative;
 }
 .swipe-card__top,
-.persona-card__head,
-.persona-card__section,
 .my-profile > :not(.star-dust),
 .room-item > :not(.star-dust) {
   position: relative;
@@ -855,7 +788,6 @@ p {
   padding: 4px 12px;
   border: 3px solid;
   border-radius: 10px;
-  transform: rotate(-12deg);
 }
 .stamp--yes {
   left: 18px;
@@ -864,7 +796,9 @@ p {
 .stamp--no {
   right: 18px;
   color: var(--danger);
-  transform: rotate(12deg);
+}
+.stamp.is-ready {
+  box-shadow: 0 0 18px currentColor;
 }
 /* 상하 스와이프 미리보기: 드래그 반대편에서 목적지가 점점 드러난다 */
 .nav-preview {
@@ -910,7 +844,7 @@ p {
   padding: 14px 18px;
   transform: translateY(-50%);
   box-shadow: var(--shadow);
-  transition: opacity 0.15s ease;
+  transition: opacity var(--dur-fast) ease;
   align-items: flex-start;
 }
 .nav-preview--left {
@@ -932,8 +866,14 @@ p {
   font-weight: 800;
   color: var(--ink);
 }
+.nav-preview.is-ready {
+  border-color: rgba(255, 93, 115, 0.5);
+}
+.nav-preview.is-ready .nav-preview__title {
+  color: var(--primary);
+}
 .nav-content--snap {
-  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--dur-leave) var(--ease-spring);
 }
 .nav-content {
   position: relative;
@@ -1018,6 +958,8 @@ p {
 }
 
 .empty {
+  position: relative;
+  z-index: 1;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -1026,6 +968,16 @@ p {
 }
 .empty__emoji {
   font-size: 56px;
+  animation: empty-float 3.6s ease-in-out infinite;
+}
+@keyframes empty-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
 }
 
 /* ---------- tab bar ---------- */
@@ -1040,6 +992,16 @@ p {
   flex-direction: column;
   gap: 8px;
 }
+.room-list > li {
+  animation: room-in var(--dur-enter) var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+@keyframes room-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
 .room-item {
   width: 100%;
   display: flex;
@@ -1051,6 +1013,10 @@ p {
   border-radius: 16px;
   padding: 12px;
   box-shadow: var(--shadow);
+  transition: transform var(--dur-fast) var(--ease-spring), background-color var(--dur-fast) ease;
+}
+.room-item:active {
+  transform: scale(0.985);
 }
 .room-item__body {
   flex: 1;
@@ -1061,6 +1027,23 @@ p {
   justify-content: space-between;
   gap: 8px;
   align-items: center;
+}
+.room-item__unread {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  flex: none;
+  animation: unread-pulse 2.2s ease-in-out infinite;
+}
+@keyframes unread-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 93, 115, 0.55);
+  }
+  60% {
+    box-shadow: 0 0 0 6px rgba(255, 93, 115, 0);
+  }
 }
 .room-item__last {
   color: var(--muted);
@@ -1088,6 +1071,7 @@ p {
 
 /* ---------- chat room ---------- */
 .chat {
+  position: relative;
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -1126,6 +1110,13 @@ p {
 .chat__status--real {
   background: var(--real-soft);
   color: #58d9a8;
+  animation: status-drop var(--dur-enter) var(--ease-out) both;
+}
+@keyframes status-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
 }
 .real-badge {
   font-weight: 800;
@@ -1196,6 +1187,32 @@ p {
 .composer__send {
   flex: none;
   padding: 0 16px;
+  transition: transform var(--dur-fast) var(--ease-spring), opacity var(--dur-fast) ease;
+}
+.composer__send:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.chat__jump {
+  position: absolute;
+  left: 50%;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 15;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: var(--shadow);
+  animation: jump-in var(--dur-base) var(--ease-spring) both;
+}
+@keyframes jump-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.9);
+  }
 }
 
 .bubble-row {
@@ -1207,9 +1224,25 @@ p {
 .bubble-row--me {
   align-self: flex-end;
   align-items: flex-end;
+  transform-origin: bottom right;
+  animation: bubble-in-me var(--dur-enter) var(--ease-spring) both;
 }
 .bubble-row--them {
   align-self: flex-start;
+  transform-origin: bottom left;
+  animation: bubble-in-them var(--dur-enter) var(--ease-spring) both;
+}
+@keyframes bubble-in-me {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
+}
+@keyframes bubble-in-them {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
 }
 .bubble__label {
   font-size: 12px;
@@ -1244,6 +1277,7 @@ p {
 /* 질문 완료: 중앙 아바타 + 주변 궤도 */
 .q-orbit {
   position: relative;
+  z-index: 1;
   width: 230px;
   height: 230px;
   display: grid;
@@ -1256,6 +1290,20 @@ p {
   border: 1px dashed var(--line);
   border-radius: 50%;
   animation: orbit-ring-spin 24s linear infinite;
+  transition: border-color 0.5s ease, box-shadow 0.5s ease;
+}
+.q-orbit--done .q-orbit__ring {
+  border-color: rgba(157, 140, 255, 0.55);
+  box-shadow: 0 0 28px rgba(157, 140, 255, 0.22);
+}
+.q-orbit--done::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(157, 140, 255, 0.55);
+  pointer-events: none;
+  animation: q-done-ripple 900ms var(--ease-out) forwards;
 }
 .q-orbit__spin {
   position: absolute;
@@ -1278,15 +1326,54 @@ p {
   border-radius: 50%;
   background: var(--ai);
   box-shadow: 0 0 8px rgba(157, 140, 255, 0.6);
+  transition: transform 0.4s var(--ease-spring), box-shadow 0.4s ease;
+}
+.q-orbit--done .q-orbit__dot {
+  box-shadow: 0 0 14px 3px rgba(157, 140, 255, 0.85);
+  transform: scale(1.2);
 }
 .q-done__avatar {
-  animation: q-grow 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  position: relative;
+  z-index: 1;
+  animation: q-grow 0.9s var(--ease-out);
+}
+.q-orbit--done .q-done__avatar {
+  animation: q-done-pop 520ms var(--ease-spring);
+}
+.q-orbit--done .q-done__avatar .avatar {
+  box-shadow:
+    0 0 0 6px rgba(157, 140, 255, 0.16),
+    0 12px 32px rgba(157, 140, 255, 0.28);
+  transition: box-shadow 0.5s ease;
 }
 .q-done__name {
+  position: relative;
+  z-index: 1;
   font-size: 22px;
   font-weight: 800;
   text-align: center;
   margin-top: 14px;
+}
+@keyframes q-done-ripple {
+  from {
+    transform: scale(0.88);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+@keyframes q-done-pop {
+  0% {
+    transform: scale(0.94);
+  }
+  50% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 @keyframes q-spin {
   to {
@@ -1327,17 +1414,24 @@ p {
   height: 6px;
   border-radius: 50%;
   background: var(--muted);
-  animation: blink 1.2s infinite;
+  animation: typing-bounce 1.1s ease-in-out infinite;
 }
 .typing span:nth-child(2) {
-  animation-delay: 0.2s;
+  animation-delay: 0.15s;
 }
 .typing span:nth-child(3) {
-  animation-delay: 0.4s;
+  animation-delay: 0.3s;
 }
-@keyframes blink {
-  50% {
-    opacity: 0.2;
+@keyframes typing-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px) scale(1.15);
+    opacity: 1;
   }
 }
 
@@ -1351,6 +1445,7 @@ p {
   border-radius: 12px;
   padding: 8px 12px;
   max-width: 92%;
+  animation: sys-in var(--dur-enter) var(--ease-out) both;
 }
 .sys--role {
   background: var(--warn-soft);
@@ -1361,6 +1456,19 @@ p {
   color: #fff;
   font-weight: 700;
   padding: 12px 14px;
+  animation: sys-transition-in 420ms var(--ease-spring) both;
+}
+@keyframes sys-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes sys-transition-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9) translateY(8px);
+  }
 }
 .sys__private {
   display: inline-block;
@@ -1421,24 +1529,64 @@ p {
   display: flex;
   justify-content: center;
   align-items: flex-end;
+  animation: backdrop-in var(--dur-fast) ease;
+}
+.sheet-backdrop.is-closing {
+  animation: backdrop-out 180ms ease forwards;
+  pointer-events: none;
 }
 .sheet {
   width: 100%;
   max-width: 480px;
   max-height: 88dvh;
   overflow-y: auto;
+  touch-action: pan-y;
   background: var(--surface);
   border-radius: 22px 22px 0 0;
   padding: 10px 16px calc(20px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 14px;
-  animation: slide-up 0.22s ease;
+  animation: slide-up var(--dur-base) var(--ease-out);
   line-height: 1.6;
+}
+.sheet.is-dragging {
+  transition: none;
+  animation: none;
+}
+.sheet.is-snapping {
+  transition: transform var(--dur-base) var(--ease-spring);
+  animation: none;
+}
+.sheet-backdrop.is-closing .sheet {
+  animation: slide-down 180ms var(--ease-standard) forwards;
+}
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes backdrop-out {
+  from {
+    opacity: var(--backdrop-from-opacity, 1);
+  }
+  to {
+    opacity: 0;
+  }
 }
 @keyframes slide-up {
   from {
     transform: translateY(40px);
+    opacity: 0;
+  }
+}
+@keyframes slide-down {
+  from {
+    transform: translateY(var(--sheet-drag-y, 0px));
+    opacity: 1;
+  }
+  to {
+    transform: translateY(100%);
     opacity: 0;
   }
 }
@@ -1448,6 +1596,13 @@ p {
   border-radius: 2px;
   background: var(--line);
   align-self: center;
+  cursor: grab;
+  transition: background-color var(--dur-fast) ease, width var(--dur-fast) ease;
+}
+.sheet.is-dragging .sheet__handle {
+  background: var(--muted);
+  width: 48px;
+  cursor: grabbing;
 }
 .sheet__title {
   font-size: 19px;
@@ -1506,8 +1661,8 @@ p {
 .tr-live {
   position: relative;
   z-index: 1;
-  animation-duration: 320ms;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0.28, 1);
+  animation-duration: var(--dur-transition);
+  animation-timing-function: var(--ease-standard);
   animation-fill-mode: both;
 }
 .tr-exit {
@@ -1516,28 +1671,28 @@ p {
   z-index: 2;
   overflow: hidden;
   pointer-events: none;
-  animation-duration: 320ms;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0.28, 1);
+  animation-duration: var(--dur-transition);
+  animation-timing-function: var(--ease-standard);
   animation-fill-mode: both;
 }
-/* push 계열(앞으로 이동)은 새 화면이 위로 */
-.tr-stage[data-dir='forward'] .tr-live,
-.tr-stage[data-dir='up'] .tr-live,
-.tr-stage[data-dir='down'] .tr-live {
+/* push 계열(앞으로 이동)은 새 화면이 위로 — 직접 자식(>)만 대상으로 해 중첩 전환 충돌을 막는다 */
+.tr-stage[data-dir='forward'] > .tr-live,
+.tr-stage[data-dir='up'] > .tr-live,
+.tr-stage[data-dir='down'] > .tr-live {
   z-index: 3;
 }
 
 /* 좌우 push·pop: 앞으로 갈 땐 오른쪽에서, 뒤로 갈 땐 왼쪽에서 */
-.tr-stage[data-dir='forward'] .tr-live {
+.tr-stage[data-dir='forward'] > .tr-live {
   animation-name: tr-fwd-in;
 }
-.tr-stage[data-dir='forward'] .tr-exit {
+.tr-stage[data-dir='forward'] > .tr-exit {
   animation-name: tr-fwd-out;
 }
-.tr-stage[data-dir='back'] .tr-live {
+.tr-stage[data-dir='back'] > .tr-live {
   animation-name: tr-back-in;
 }
-.tr-stage[data-dir='back'] .tr-exit {
+.tr-stage[data-dir='back'] > .tr-exit {
   animation-name: tr-back-out;
 }
 @keyframes tr-fwd-in {
@@ -1563,36 +1718,39 @@ p {
 }
 
 /* 탭 세로 push·pop: 위로 스와이프(마이)는 아래에서, 아래로(채팅)는 위에서 */
-.tr-stage[data-dir='up'] .tr-live {
+.tr-stage[data-dir='up'] > .tr-live {
   animation-name: tr-up-in;
 }
-.tr-stage[data-dir='up'] .tr-exit {
+.tr-stage[data-dir='up'] > .tr-exit {
   animation-name: tr-up-out;
 }
-.tr-stage[data-dir='up-back'] .tr-live {
+.tr-stage[data-dir='up-back'] > .tr-live {
   animation-name: tr-up-back-in;
 }
-.tr-stage[data-dir='up-back'] .tr-exit {
+.tr-stage[data-dir='up-back'] > .tr-exit {
   animation-name: tr-up-back-out;
 }
-.tr-stage[data-dir='down'] .tr-live {
+.tr-stage[data-dir='down'] > .tr-live {
   animation-name: tr-down-in;
 }
-.tr-stage[data-dir='down'] .tr-exit {
+.tr-stage[data-dir='down'] > .tr-exit {
   animation-name: tr-down-out;
 }
-.tr-stage[data-dir='down-back'] .tr-live {
+.tr-stage[data-dir='down-back'] > .tr-live {
   animation-name: tr-down-back-in;
 }
-.tr-stage[data-dir='down-back'] .tr-exit {
+.tr-stage[data-dir='down-back'] > .tr-exit {
   animation-name: tr-down-back-out;
 }
 @keyframes tr-up-in {
   from {
-    transform: translateY(100%);
+    transform: translateY(calc(100% - var(--tr-from-offset, 0px)));
   }
 }
 @keyframes tr-up-out {
+  from {
+    transform: translateY(calc(var(--tr-from-offset, 0px) * -1));
+  }
   to {
     transform: translateY(-32%);
     opacity: 0.4;
@@ -1604,16 +1762,22 @@ p {
   }
 }
 @keyframes tr-up-back-out {
+  from {
+    transform: translateY(var(--tr-from-offset, 0px));
+  }
   to {
     transform: translateY(100%);
   }
 }
 @keyframes tr-down-in {
   from {
-    transform: translateY(-100%);
+    transform: translateY(calc(-100% + var(--tr-from-offset, 0px)));
   }
 }
 @keyframes tr-down-out {
+  from {
+    transform: translateY(var(--tr-from-offset, 0px));
+  }
   to {
     transform: translateY(32%);
     opacity: 0.4;
@@ -1625,6 +1789,9 @@ p {
   }
 }
 @keyframes tr-down-back-out {
+  from {
+    transform: translateY(calc(var(--tr-from-offset, 0px) * -1));
+  }
   to {
     transform: translateY(-100%);
   }
@@ -1632,27 +1799,27 @@ p {
 
 /* 인트로 스와이프 연속 전환: 미리보기 패널이 열리던 방향에서 그대로 밀려온다 */
 .tr-panel--left {
-  animation: tr-panel-left 300ms cubic-bezier(0.3, 0.86, 0.26, 1) both;
+  animation: tr-panel-left var(--dur-leave) var(--ease-out) both;
 }
 .tr-panel--right {
-  animation: tr-panel-right 300ms cubic-bezier(0.3, 0.86, 0.26, 1) both;
+  animation: tr-panel-right var(--dur-leave) var(--ease-out) both;
 }
 @keyframes tr-panel-left {
   from {
-    transform: translateX(-100%);
+    transform: translateX(calc(-100% + var(--panel-from-offset, 0px)));
   }
 }
 @keyframes tr-panel-right {
   from {
-    transform: translateX(100%);
+    transform: translateX(calc(100% - var(--panel-from-offset, 0px)));
   }
 }
 /* 돌아가기: 패널이 닫히며 인트로가 반대편에서 살짝 미끄러져 들어온다 */
 .tr-return--left {
-  animation: tr-return-left 260ms ease-out both;
+  animation: tr-return-left var(--dur-enter) ease-out both;
 }
 .tr-return--right {
-  animation: tr-return-right 260ms ease-out both;
+  animation: tr-return-right var(--dur-enter) ease-out both;
 }
 @keyframes tr-return-left {
   from {
@@ -1735,63 +1902,9 @@ p {
   width: 36px;
   height: 34%;
 }
-/* 방향 화살표가 제스처를 시연하듯 제자리에서 살짝 움직인다 */
-.guide-arrow {
-  display: inline-block;
-  animation: guide-bob 1.15s ease-in-out infinite;
-}
-.guide-arrow--left {
-  animation-name: guide-bob-left;
-}
-.guide-arrow--right {
-  animation-name: guide-bob-right;
-}
-.guide-arrow--up {
-  animation-name: guide-bob-up;
-}
-.guide-arrow--down {
-  animation-name: guide-bob-down;
-}
-/* 방향 화살표가 제스처를 시연하듯 제자리에서 살짝 움직인다 */
-.guide-arrow {
-  display: inline-block;
-  animation: guide-bob 1.15s ease-in-out infinite;
-}
-.guide-arrow--left {
-  animation-name: guide-bob-left;
-}
-.guide-arrow--right {
-  animation-name: guide-bob-right;
-}
-.guide-arrow--up {
-  animation-name: guide-bob-up;
-}
-.guide-arrow--down {
-  animation-name: guide-bob-down;
-}
 @keyframes guide-fade {
   from {
     opacity: 0;
-  }
-}
-@keyframes guide-bob-left {
-  50% {
-    transform: translateX(-5px);
-  }
-}
-@keyframes guide-bob-right {
-  50% {
-    transform: translateX(5px);
-  }
-}
-@keyframes guide-bob-up {
-  50% {
-    transform: translateY(-5px);
-  }
-}
-@keyframes guide-bob-down {
-  50% {
-    transform: translateY(5px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

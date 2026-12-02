@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { TRANSITION_MS, consumeGestureContinuation, prefersReducedMotion } from '../lib/motion';
 
 /**
  * 화면 전환 방향.
@@ -15,8 +16,6 @@ export type TrDir =
   | 'up-back'
   | 'down-back'
   | 'fade';
-
-const DURATION = 320;
 
 let exitSeq = 0;
 
@@ -36,7 +35,7 @@ export function ScreenTransition({
   dirOf: (from: string, to: string) => TrDir;
   children: ReactNode;
 }) {
-  const [exit, setExit] = useState<{ id: number; child: ReactNode; dir: TrDir } | null>(null);
+  const [exit, setExit] = useState<{ id: number; child: ReactNode; dir: TrDir; offset: number } | null>(null);
   const prevKey = useRef(changeKey);
   const prevChild = useRef<ReactNode>(children);
 
@@ -46,8 +45,11 @@ export function ScreenTransition({
     const from = prevKey.current;
     prevKey.current = changeKey;
     const dir = dirOf(from, changeKey);
-    if (dir !== 'fade') {
-      setExit({ id: exitSeq++, child: prevChild.current, dir });
+    const offset = consumeGestureContinuation();
+    if (dir !== 'fade' && !prefersReducedMotion()) {
+      setExit({ id: exitSeq++, child: prevChild.current, dir, offset });
+    } else {
+      setExit(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [changeKey]);
@@ -60,14 +62,32 @@ export function ScreenTransition({
   // exit 레이어는 애니메이션이 끝나면 제거
   useEffect(() => {
     if (!exit) return;
-    const t = window.setTimeout(() => setExit(null), DURATION + 80);
+    const id = exit.id;
+    const t = window.setTimeout(() => {
+      setExit((cur) => (cur?.id === id ? null : cur));
+    }, TRANSITION_MS + 80);
     return () => window.clearTimeout(t);
   }, [exit]);
 
+  const stageStyle =
+    exit && exit.offset > 0
+      ? ({ '--tr-from-offset': `${exit.offset}px` } as CSSProperties)
+      : undefined;
+
   return (
-    <div className="tr-stage" data-dir={exit ? exit.dir : ''}>
+    <div className="tr-stage" data-dir={exit ? exit.dir : ''} style={stageStyle}>
       {exit && (
-        <div key={exit.id} className={`tr-exit tr-exit--${exit.dir}`} aria-hidden>
+        <div
+          key={exit.id}
+          className={`tr-exit tr-exit--${exit.dir}`}
+          aria-hidden
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget) {
+              const id = exit.id;
+              setExit((cur) => (cur?.id === id ? null : cur));
+            }
+          }}
+        >
           {exit.child}
         </div>
       )}
