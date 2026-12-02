@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { AnimalAvatar, ExplorePeek } from '../components/ui';
+import { AnimalAvatar, ExplorePeek, StarDust } from '../components/ui';
 import type { PublicProfile, RoomView } from '../api';
 
 const NAV_THRESHOLD = 90;
@@ -102,6 +102,7 @@ export function ChatList({
             return (
               <li key={r.id}>
                 <button className="room-item" onClick={() => onOpen(r.id)}>
+                  <StarDust count={8} />
                   <AnimalAvatar animal={p.animal} size={48} />
                   <div className="room-item__body">
                     <div className="room-item__top">

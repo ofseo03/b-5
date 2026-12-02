@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ApiError, createApi, type Recommendation, type RoomView, type Session } from './api';
 import { Notice } from './components/ui';
+import { ScreenTransition, type TrDir } from './components/Transition';
 import { ChatList } from './screens/ChatList';
 import { ChatRoomScreen } from './screens/ChatRoomScreen';
+import { resetExploreGuide } from './lib/guide';
 import { Explore } from './screens/Explore';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
@@ -16,6 +18,31 @@ type View =
   | { name: 'questions' }
   | { name: 'main'; tab: Tab }
   | { name: 'chat'; roomId: string };
+
+/** 뷰 전환 방향: 온보딩 → 질문 → 메인 → 채팅방 순서의 push/pop */
+const VIEW_ORDER: Record<string, number> = {
+  onboarding: 0,
+  questions: 1,
+  main: 2,
+  chat: 3,
+};
+
+function viewDirOf(from: string, to: string): TrDir {
+  if (from === 'loading' || to === 'loading') return 'fade';
+  const a = VIEW_ORDER[from];
+  const b = VIEW_ORDER[to];
+  if (a === undefined || b === undefined) return 'fade';
+  if (from === 'main' && to === 'questions') return 'forward'; // 페르소나 다시 답변
+  return b > a ? 'forward' : 'back';
+}
+
+/** 탭 전환 방향: 위로 스와이프=마이(from-bottom), 아래로=채팅(from-top) */
+function tabDirOf(from: string, to: string): TrDir {
+  if (from === to) return 'fade';
+  if (to === 'me') return 'up';
+  if (to === 'chats') return 'down';
+  return from === 'me' ? 'up-back' : 'down-back'; // 둘러보기로 복귀(pop)
+}
 
 export default function App() {
   const api = useMemo(() => createApi(), []);
@@ -121,6 +148,7 @@ export default function App() {
     } catch (err) {
       fail(err);
     }
+    resetExploreGuide(); // 새로 시작하면 둘러보기 가이드도 다시 보여준다
     setSession(null);
     setQueue([]);
     setRooms([]);
@@ -177,6 +205,7 @@ export default function App() {
       const tab = view.tab;
       content = (
         <div className="main">
+          <ScreenTransition changeKey={tab} dirOf={tabDirOf}>
           {tab === 'explore' && (
             <Explore
               queue={queue}
@@ -213,6 +242,7 @@ export default function App() {
               onReset={handleReset}
             />
           )}
+          </ScreenTransition>
         </div>
       );
       break;
@@ -231,7 +261,9 @@ export default function App() {
           </Notice>
         </div>
       )}
-      {content}
+      <ScreenTransition changeKey={view.name} dirOf={viewDirOf}>
+        {content}
+      </ScreenTransition>
     </div>
   );
 }

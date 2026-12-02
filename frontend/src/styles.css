@@ -601,12 +601,114 @@ p {
 .swipe-card.is-dragging {
   transition: none;
 }
+/* 스와이프 확정: 가속하며 화면 밖으로 날아간다 */
+.swipe-card.is-leaving {
+  transition: transform 0.3s cubic-bezier(0.45, 0, 0.9, 0.4);
+}
+/* 다음 카드 전진: 뒤에 대기하던 카드가 앞으로 나온다 */
+.swipe-card--enter {
+  animation: swipe-card-in 260ms cubic-bezier(0.25, 0.9, 0.35, 1) backwards;
+}
+@keyframes swipe-card-in {
+  from {
+    transform: scale(0.94) translateY(12px);
+    opacity: 0.55;
+  }
+}
 .swipe-card--behind {
   position: absolute;
   inset: 10px 10px -10px;
   z-index: 0;
   opacity: 0.6;
   transform: scale(0.96);
+}
+/* 대기 카드의 별빛 궤도: 빛나는 점들이 링을 따라 공전한다 */
+.deck-orbit {
+  --orbit-d: 240px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--orbit-d);
+  height: var(--orbit-d);
+  margin-top: calc(var(--orbit-d) / -2);
+  margin-left: calc(var(--orbit-d) / -2);
+  pointer-events: none;
+}
+.deck-orbit__ring {
+  position: absolute;
+  inset: 6px;
+  border: 1px dashed var(--line);
+  border-radius: 50%;
+  animation: orbit-ring-spin 90s linear infinite;
+}
+.deck-orbit__pos {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform: rotate(calc(var(--step) * 72deg)) translate(calc(var(--orbit-d) / 2));
+  animation: orbit-spin 40s linear infinite;
+  animation-delay: calc(var(--step) * -8s);
+}
+.deck-orbit__star {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, var(--primary) 45%, rgba(255, 214, 107, 0) 72%);
+  box-shadow: 0 0 10px 2px rgba(255, 214, 107, 0.55);
+  transform: translate(-50%, -50%) scale(1);
+  animation: star-twinkle 2.6s ease-in-out infinite;
+}
+@keyframes star-twinkle {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translate(-50%, -50%) scale(0.7);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.25);
+  }
+}
+/* ---------- 카드 공통 별빛 (StarDust) ---------- */
+/* 모든 카드 표면에 흩뿌린 흰 별빛 — 내용 뒤, 아주 은은하게 */
+.star-dust {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.star-dust__dot {
+  position: absolute;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 7px 1.5px rgba(255, 255, 255, 0.45);
+  opacity: 0.1;
+  animation: dust-twinkle 3.2s ease-in-out infinite;
+}
+@keyframes dust-twinkle {
+  0%,
+  100% {
+    opacity: 0.22;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+/* 별빛이 깔리는 카드들은 위치 기준점이 되고, 내용은 별빛 위로 */
+.persona-card,
+.my-profile,
+.room-item {
+  position: relative;
+}
+.swipe-card__top,
+.persona-card__head,
+.persona-card__section,
+.my-profile > :not(.star-dust),
+.room-item > :not(.star-dust) {
+  position: relative;
 }
 .swipe-card__top {
   text-align: center;
@@ -1268,4 +1370,318 @@ p {
   top: 0;
   z-index: 30;
   padding: 8px 12px 0;
+}
+
+/* ---------- 화면 전환 애니메이션 ---------- */
+/* 슬라이드가 앱 컬럼 밖으로 삐져나와 가로 스크롤을 만들지 않게 */
+.app {
+  overflow-x: clip;
+}
+/* 탭 전환의 exit 레이어 기준점 */
+.main {
+  position: relative;
+}
+
+.tr-stage {
+  position: relative;
+}
+.tr-live {
+  position: relative;
+  z-index: 1;
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0.28, 1);
+  animation-fill-mode: both;
+}
+.tr-exit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0.28, 1);
+  animation-fill-mode: both;
+}
+/* push 계열(앞으로 이동)은 새 화면이 위로 */
+.tr-stage[data-dir='forward'] .tr-live,
+.tr-stage[data-dir='up'] .tr-live,
+.tr-stage[data-dir='down'] .tr-live {
+  z-index: 3;
+}
+
+/* 좌우 push·pop: 앞으로 갈 땐 오른쪽에서, 뒤로 갈 땐 왼쪽에서 */
+.tr-stage[data-dir='forward'] .tr-live {
+  animation-name: tr-fwd-in;
+}
+.tr-stage[data-dir='forward'] .tr-exit {
+  animation-name: tr-fwd-out;
+}
+.tr-stage[data-dir='back'] .tr-live {
+  animation-name: tr-back-in;
+}
+.tr-stage[data-dir='back'] .tr-exit {
+  animation-name: tr-back-out;
+}
+@keyframes tr-fwd-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes tr-fwd-out {
+  to {
+    transform: translateX(-32%);
+    opacity: 0.4;
+  }
+}
+@keyframes tr-back-in {
+  from {
+    transform: translateX(-32%);
+  }
+}
+@keyframes tr-back-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* 탭 세로 push·pop: 위로 스와이프(마이)는 아래에서, 아래로(채팅)는 위에서 */
+.tr-stage[data-dir='up'] .tr-live {
+  animation-name: tr-up-in;
+}
+.tr-stage[data-dir='up'] .tr-exit {
+  animation-name: tr-up-out;
+}
+.tr-stage[data-dir='up-back'] .tr-live {
+  animation-name: tr-up-back-in;
+}
+.tr-stage[data-dir='up-back'] .tr-exit {
+  animation-name: tr-up-back-out;
+}
+.tr-stage[data-dir='down'] .tr-live {
+  animation-name: tr-down-in;
+}
+.tr-stage[data-dir='down'] .tr-exit {
+  animation-name: tr-down-out;
+}
+.tr-stage[data-dir='down-back'] .tr-live {
+  animation-name: tr-down-back-in;
+}
+.tr-stage[data-dir='down-back'] .tr-exit {
+  animation-name: tr-down-back-out;
+}
+@keyframes tr-up-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes tr-up-out {
+  to {
+    transform: translateY(-32%);
+    opacity: 0.4;
+  }
+}
+@keyframes tr-up-back-in {
+  from {
+    transform: translateY(-32%);
+  }
+}
+@keyframes tr-up-back-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes tr-down-in {
+  from {
+    transform: translateY(-100%);
+  }
+}
+@keyframes tr-down-out {
+  to {
+    transform: translateY(32%);
+    opacity: 0.4;
+  }
+}
+@keyframes tr-down-back-in {
+  from {
+    transform: translateY(32%);
+  }
+}
+@keyframes tr-down-back-out {
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+/* 인트로 스와이프 연속 전환: 미리보기 패널이 열리던 방향에서 그대로 밀려온다 */
+.tr-panel--left {
+  animation: tr-panel-left 300ms cubic-bezier(0.3, 0.86, 0.26, 1) both;
+}
+.tr-panel--right {
+  animation: tr-panel-right 300ms cubic-bezier(0.3, 0.86, 0.26, 1) both;
+}
+@keyframes tr-panel-left {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes tr-panel-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+/* 돌아가기: 패널이 닫히며 인트로가 반대편에서 살짝 미끄러져 들어온다 */
+.tr-return--left {
+  animation: tr-return-left 260ms ease-out both;
+}
+.tr-return--right {
+  animation: tr-return-right 260ms ease-out both;
+}
+@keyframes tr-return-left {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+}
+@keyframes tr-return-right {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tr-live,
+  .tr-exit,
+  .tr-panel--left,
+  .tr-panel--right,
+  .tr-return--left,
+  .tr-return--right {
+    animation: none !important;
+  }
+}
+
+/* ---------- 둘러보기 첫 진입 가이드: 카드에 딱 맞는 무채색 코치마크 ---------- */
+/* deck(카드 영역) 안에 렌더링되어 카드와 정확히 같은bounds — 좌우·상하 대칭.
+   아무 곳이나 터치하면 사라진다 */
+.guide-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  border-radius: 24px; /* 카드 모서리에 맞춘다 */
+  cursor: pointer;
+  animation: guide-fade 240ms ease-out both;
+}
+/* 점선은 화면 중앙을 향한 변에만 — 바깥쪽 변은 테두리 없음 */
+.guide-zone {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 10px;
+  background: rgba(20, 20, 26, 0.34);
+  color: rgba(240, 240, 245, 0.85);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  animation: guide-fade 320ms ease-out both;
+}
+.guide-zone--top {
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.32);
+  top: 8px;
+  left: 25%;
+  right: 25%;
+  height: 28px;
+}
+.guide-zone--bottom {
+  border-top: 1px dashed rgba(255, 255, 255, 0.32);
+  bottom: 8px;
+  left: 25%;
+  right: 25%;
+  height: 28px;
+}
+.guide-zone--left {
+  border-right: 1px dashed rgba(255, 255, 255, 0.32);
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 34%;
+}
+.guide-zone--right {
+  border-left: 1px dashed rgba(255, 255, 255, 0.32);
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 34%;
+}
+/* 방향 화살표가 제스처를 시연하듯 제자리에서 살짝 움직인다 */
+.guide-arrow {
+  display: inline-block;
+  animation: guide-bob 1.15s ease-in-out infinite;
+}
+.guide-arrow--left {
+  animation-name: guide-bob-left;
+}
+.guide-arrow--right {
+  animation-name: guide-bob-right;
+}
+.guide-arrow--up {
+  animation-name: guide-bob-up;
+}
+.guide-arrow--down {
+  animation-name: guide-bob-down;
+}
+/* 방향 화살표가 제스처를 시연하듯 제자리에서 살짝 움직인다 */
+.guide-arrow {
+  display: inline-block;
+  animation: guide-bob 1.15s ease-in-out infinite;
+}
+.guide-arrow--left {
+  animation-name: guide-bob-left;
+}
+.guide-arrow--right {
+  animation-name: guide-bob-right;
+}
+.guide-arrow--up {
+  animation-name: guide-bob-up;
+}
+.guide-arrow--down {
+  animation-name: guide-bob-down;
+}
+@keyframes guide-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes guide-bob-left {
+  50% {
+    transform: translateX(-5px);
+  }
+}
+@keyframes guide-bob-right {
+  50% {
+    transform: translateX(5px);
+  }
+}
+@keyframes guide-bob-up {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes guide-bob-down {
+  50% {
+    transform: translateY(5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-overlay,
+  .guide-zone {
+    animation: none !important;
+  }
+  .swipe-card--enter {
+    animation: none !important;
+  }
 }

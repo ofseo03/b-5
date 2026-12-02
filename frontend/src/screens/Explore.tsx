@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { AnimalAvatar, Notice, Sheet } from '../components/ui';
+import { useRef, useState, type CSSProperties } from 'react';
+import { AnimalAvatar, Notice, Sheet, StarDust } from '../components/ui';
+import { markGuideSeen, shouldShowGuide } from '../lib/guide';
 import type { PublicProfile, Recommendation, RoomView } from '../api';
 import type { AnimalId } from '../types';
 
@@ -10,6 +11,8 @@ const REVEAL_MAX = 200;
 const AXIS_BIAS = 1.5;
 /** 세로 의도로 인정하는 최소 이동거리 */
 const VERT_DEAD = 24;
+/** 뒤에 대기하는 카드에 도는 별빛 궤도 — 별 크기(px), 다양하게 섞는다 */
+const DECK_STARS = [10, 7, 13, 6, 9];
 
 export function Explore({
   queue,
@@ -39,19 +42,30 @@ export function Explore({
   const [pendingYes, setPendingYes] = useState<PublicProfile | null>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
   const [dragging, setDragging] = useState(false);
+  /** 첫 진입 가이드 오버레이 (페르소나 생성 직후 당황하지 않게) */
+  const [showGuide, setShowGuide] = useState(shouldShowGuide);
+
+  const closeGuide = () => {
+    markGuideSeen();
+    setShowGuide(false);
+  };
 
   const top = queue[0];
   const profile = top?.profile;
 
   const decide = (liked: boolean) => {
     if (!profile || leaving) return;
+    // 스와이프한 방향 그대로 화면 밖까지 날아간다 — 이후 다음 카드가 앞으로 나온다
     setLeaving(liked ? 'right' : 'left');
     window.setTimeout(() => {
-      setLeaving(null);
       setDx(0);
-      if (liked) setPendingYes(profile);
-      else onSwipe(profile.id, false);
-    }, 220);
+      if (!liked) {
+        setLeaving(null);
+        onSwipe(profile.id, false); // 큐가 갱신되며 새 카드가 등장 애니메이션으로 전진
+      } else {
+        setPendingYes(profile); // 좋아요는 카드를 밖에 둔 채 시트에서 확인
+      }
+    }, 300);
   };
 
   if (!top || !profile) {
@@ -71,7 +85,8 @@ export function Explore({
     );
   }
 
-  const leavingOffset = leaving === 'left' ? -500 : leaving === 'right' ? 500 : null;
+  /** 퇴장 시 화면 밖까지 날아가는 거리 (앱 컬럼보다 넉넉하게) */
+  const leavingOffset = leaving === 'left' ? -680 : leaving === 'right' ? 680 : null;
   /** 세로 성분 비중(0=가로, 1=세로). 가로보다 AXIS_BIAS배 이상 커야 세로로 인정되고,
    *  경계에서 휙 끊기지 않게 축을 섞어서 보간한다 */
   const adx = Math.abs(dx);
@@ -93,7 +108,27 @@ export function Explore({
   return (
     <section className="tab-body tab-body--deck">
       <div className="deck">
-        {queue[1] && <div className="swipe-card swipe-card--behind" aria-hidden />}
+        {queue[1] && (
+          <div className="swipe-card swipe-card--behind" aria-hidden>
+            {/* 별처럼 빛나는 점들이 궤도를 따라 계속 공전한다 */}
+            <div className="deck-orbit">
+              <span className="deck-orbit__ring" />
+              {DECK_STARS.map((size, i) => (
+                <span
+                  key={size}
+                  className="deck-orbit__pos"
+                  style={{ '--step': i } as CSSProperties}
+                >
+                  <span
+                    className="deck-orbit__star"
+                    style={{ width: size, height: size, animationDelay: `${i * 0.5}s` }}
+                  />
+                </span>
+              ))}
+            </div>
+            <StarDust />
+          </div>
+        )}
 
         {/* 위로 스와이프: 아래쪽 빈 공간에 내 카드가 아래부터 점점 드러난다 */}
         {showBottomPeek && (
@@ -138,8 +173,11 @@ export function Explore({
         )}
 
         <article
-          className={`swipe-card${dragging ? ' is-dragging' : ''}`}
-          style={{ transform: `translate(${offsetX}px, ${offsetY}px) rotate(${offsetX / 18}deg)` }}
+          key={profile.id}
+          className={`swipe-card swipe-card--enter${dragging ? ' is-dragging' : ''}${leaving ? ' is-leaving' : ''}`}
+          style={{
+            transform: `translate(${offsetX}px, ${offsetY}px) rotate(${leaving ? (leaving === 'left' ? -22 : 22) : offsetX / 18}deg)`,
+          }}
           onPointerDown={(e) => {
             start.current = { x: e.clientX, y: e.clientY };
             setDx(0);
@@ -179,6 +217,7 @@ export function Explore({
           }}
           aria-label={`${profile.nickname} 프로필`}
         >
+          <StarDust />
           {hint && <div className={`stamp stamp--${hint}`}>{hint === 'yes' ? 'YES' : 'NO'}</div>}
           <div className="swipe-card__top">
             <AnimalAvatar animal={profile.animal} size={88} />
@@ -187,6 +226,25 @@ export function Explore({
             {profile.isMock && <p className="test-label">테스트용 가상 프로필</p>}
           </div>
         </article>
+
+        {/* 첫 진입 코치마크: 카드(deck) 영역에 정확히 맞춘다 — 위쪽 빈 공간과 무관하게 좌우 대칭 */}
+        {showGuide && (
+          <div
+            className="guide-overlay"
+            onPointerDown={closeGuide}
+            role="button"
+            tabIndex={0}
+            onClick={closeGuide}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') closeGuide();
+            }}
+          >
+            <div className="guide-zone guide-zone--top">대화방</div>
+            <div className="guide-zone guide-zone--left">NO</div>
+            <div className="guide-zone guide-zone--right">YES</div>
+            <div className="guide-zone guide-zone--bottom">내 카드</div>
+          </div>
+        )}
       </div>
 
       <Sheet
@@ -210,16 +268,24 @@ export function Explore({
             onClick={() => {
               const p = pendingYes;
               setPendingYes(null);
+              setLeaving(null);
               if (p) onSwipe(p.id, true);
             }}
           >
             AI 페르소나와 대화 시작
           </button>
-          <button className="btn btn--ghost btn--block" onClick={() => setPendingYes(null)}>
+          <button
+            className="btn btn--ghost btn--block"
+            onClick={() => {
+              setPendingYes(null);
+              setLeaving(null); // 고민할게요 → 카드가 다시 제자리로 날아 들어온다
+            }}
+          >
             조금 더 고민할게요
           </button>
         </div>
       </Sheet>
+
     </section>
   );
 }

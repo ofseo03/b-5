@@ -102,6 +102,35 @@ export function Tags({ items, variant }: { items: string[]; variant: 'common' | 
   );
 }
 
+/** 카드 전체에 흩뿌린 흰 별빛 — 위치는 고정 공식으로 정해 리렌더에도 흔들리지 않는다 */
+export function StarDust({ count = 12 }: { count?: number }) {
+  const dots = Array.from({ length: count }, (_, i) => ({
+    left: 5 + ((i * 61.8) % 90),
+    top: 6 + ((i * 47.3) % 88),
+    size: 3 + (i % 2),
+    delay: (i % 7) * 0.45,
+    duration: 2.8 + (i % 5) * 0.6,
+  }));
+  return (
+    <span className="star-dust" aria-hidden>
+      {dots.map((d, i) => (
+        <span
+          key={i}
+          className="star-dust__dot"
+          style={{
+            left: `${d.left}%`,
+            top: `${d.top}%`,
+            width: d.size,
+            height: d.size,
+            animationDelay: `${d.delay}s`,
+            animationDuration: `${d.duration}s`,
+          }}
+        />
+      ))}
+    </span>
+  );
+}
+
 export function PersonaCardView({
   persona,
   nickname,
@@ -113,6 +142,7 @@ export function PersonaCardView({
 }) {
   return (
     <article className="persona-card">
+      <StarDust />
       <header className="persona-card__head">
         <AnimalAvatar animal={animal} size={64} />
         <h3 className="persona-card__name">{nickname}</h3>

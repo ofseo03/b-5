@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { AnimalAvatar, ExplorePeek, Sheet } from '../components/ui';
+import { AnimalAvatar, ExplorePeek, Sheet, StarDust } from '../components/ui';
 import type { PublicProfile } from '../api';
 import type { AnimalId } from '../types';
 
@@ -98,6 +98,7 @@ export function MyPage({
       )}
       <div className="nav-content" style={{ transform: `translateY(${offsetY}px)` }}>
         <div className="my-profile">
+        <StarDust />
         <AnimalAvatar animal={animal} size={96} />
         <h2 className="my-profile__name">{nickname}</h2>
 

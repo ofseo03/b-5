@@ -31,6 +31,10 @@ export function Onboarding({
   const [serverError, setServerError] = useState<string | null>(null);
   const [navDx, setNavDx] = useState(0);
   const [snapping, setSnapping] = useState(false);
+  /** 스와이프로 넘어갈 때 패널이 밀려온 방향 — 전환 애니메이션과 제스처를 잇는다 */
+  const [panelFrom, setPanelFrom] = useState<'left' | 'right' | null>(null);
+  /** 돌아가기로 인트로 복귀 시 미끄러져 들어오는 방향 */
+  const [returnFrom, setReturnFrom] = useState<'left' | 'right' | null>(null);
   const navStart = useRef<number | null>(null);
   const screenRef = useRef<HTMLElement | null>(null);
   const heroRef = useRef<HTMLDivElement | null>(null);
@@ -83,7 +87,7 @@ export function Onboarding({
     return (
       <main
         ref={screenRef}
-        className="screen screen--center tab-body--vnav"
+        className={`screen screen--center tab-body--vnav${returnFrom ? ` tr-return--${returnFrom}` : ''}`}
         onPointerDown={(e) => {
           navStart.current = e.clientX;
           measureHeroShift();
@@ -98,9 +102,13 @@ export function Onboarding({
           const d = navDx;
           navStart.current = null;
           setNavDx(0);
-          if (d > NAV_THRESHOLD) setStep('signup');
-          else if (d < -NAV_THRESHOLD) setStep('login');
-          else if (d !== 0) setSnapping(true); // 놓친 드래그는 스프링처럼 제자리 복귀
+          if (d > NAV_THRESHOLD) {
+            setPanelFrom('left'); // 오른쪽으로 밀기 → 왼쪽 패널(회원가입)이 그대로 밀려온다
+            setStep('signup');
+          } else if (d < -NAV_THRESHOLD) {
+            setPanelFrom('right');
+            setStep('login');
+          } else if (d !== 0) setSnapping(true); // 놓친 드래그는 스프링처럼 제자리 복귀
         }}
         onPointerCancel={() => {
           navStart.current = null;
@@ -169,8 +177,15 @@ export function Onboarding({
 
   if (step === 'login') {
     return (
-      <main className="screen">
-        <button className="link-btn" type="button" onClick={() => setStep('intro')}>
+      <main className={`screen${panelFrom === 'right' ? ' tr-panel--right' : ''}`}>
+        <button
+          className="link-btn"
+          type="button"
+          onClick={() => {
+            setReturnFrom('left'); // 오른쪽 패널이 닫히며 인트로가 왼쪽에서 미끄러져 들어온다
+            setStep('intro');
+          }}
+        >
           ← 돌아가기
         </button>
         <h1 className="screen__title">로그인</h1>
@@ -218,8 +233,15 @@ export function Onboarding({
   }
 
   return (
-    <main className="screen">
-      <button className="link-btn" type="button" onClick={() => setStep('intro')}>
+    <main className={`screen${panelFrom === 'left' ? ' tr-panel--left' : ''}`}>
+      <button
+        className="link-btn"
+        type="button"
+        onClick={() => {
+          setReturnFrom('right');
+          setStep('intro');
+        }}
+      >
         ← 돌아가기
       </button>
       <h1 className="screen__title">프로필 만들기</h1>
