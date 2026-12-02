@@ -8,7 +8,7 @@ export function ChatList({ rooms, onOpen }: { rooms: RoomView[]; onOpen: (roomId
         <div className="empty">
           <div className="empty__emoji">💬</div>
           <h2>아직 대화방이 없어요</h2>
-          <p className="muted">마음에 드는 프로필에 Yes를 누르면 AI 페르소나와 대화를 시작할 수 있어요.</p>
+          <p className="muted">마음에 드는 프로필에 Like를 누르면 AI 페르소나와 대화를 시작할 수 있어요.</p>
         </div>
       </section>
     );

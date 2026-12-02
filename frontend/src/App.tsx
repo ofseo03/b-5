@@ -8,10 +8,12 @@ import {
   type RoomView,
   type Session,
 } from './api';
+import { ChatIcon, HeartIcon, HomeIcon, LogoStar, UserIcon } from './components/icons';
 import { Notice } from './components/ui';
 import { ChatList } from './screens/ChatList';
 import { ChatRoomScreen } from './screens/ChatRoomScreen';
 import { Explore } from './screens/Explore';
+import { Likes } from './screens/Likes';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
 import { PersonaEditor } from './screens/PersonaEditor';
@@ -19,7 +21,7 @@ import { PersonaResult } from './screens/PersonaResult';
 import { Questionnaire } from './screens/Questionnaire';
 import type { AnimalId } from './types';
 
-type Tab = 'explore' | 'chats' | 'me';
+type Tab = 'explore' | 'likes' | 'chats' | 'me';
 type View =
   | { name: 'loading' }
   | { name: 'onboarding' }
@@ -63,6 +65,8 @@ export default function App() {
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
+
+  const loadBlocks = useCallback(() => api.listBlocks(), [api]);
 
   const refresh = useCallback(async () => {
     if (!session?.persona) return;
@@ -239,6 +243,28 @@ export default function App() {
               }}
             />
           )}
+          {tab === 'likes' && (
+            <>
+              <header className="brandbar">
+                <LogoStar size={30} />
+                <span className="brandbar__name">B-Five</span>
+              </header>
+              <Likes
+                rooms={rooms}
+                onOpenRoom={(id) => setView({ name: 'chat', roomId: id })}
+                loadBlocks={loadBlocks}
+                onUnblock={async (id) => {
+                  await api.unblock(id);
+                  void refresh();
+                }}
+                onResetPassed={async () => {
+                  await api.resetPassed().catch(fail);
+                  setHasPassed(false);
+                  setView({ name: 'main', tab: 'explore' });
+                }}
+              />
+            </>
+          )}
           {tab === 'chats' && <ChatList rooms={rooms} onOpen={(id) => setView({ name: 'chat', roomId: id })} />}
           {tab === 'me' && (
             <MyPage
@@ -248,7 +274,7 @@ export default function App() {
               onRetakeQuestions={() => setView({ name: 'questions' })}
               onEdit={() => setView({ name: 'editCard', back: 'me' })}
               onChangePassword={(current, next) => api.changePassword(current, next)}
-              loadBlocks={() => api.listBlocks()}
+              loadBlocks={loadBlocks}
               onUnblock={async (id) => {
                 await api.unblock(id);
                 void refresh();
@@ -259,19 +285,20 @@ export default function App() {
           <nav className="tabbar" aria-label="주요 메뉴">
             {(
               [
-                ['explore', '🐾', '둘러보기'],
-                ['chats', '💬', '대화방'],
-                ['me', '🪪', '내 카드'],
+                ['explore', HomeIcon, '둘러보기'],
+                ['likes', HeartIcon, '좋아요'],
+                ['chats', ChatIcon, '대화방'],
+                ['me', UserIcon, '내 카드'],
               ] as const
-            ).map(([id, icon, label]) => (
+            ).map(([id, Icon, label]) => (
               <button
                 key={id}
                 className={`tabbar__item${tab === id ? ' is-active' : ''}`}
                 aria-current={tab === id ? 'page' : undefined}
                 onClick={() => setView({ name: 'main', tab: id })}
               >
-                <span aria-hidden>{icon}</span>
-                {label}
+                <Icon size={26} filled={tab === id && id !== 'chats'} />
+                <span className="tabbar__label">{label}</span>
                 {id === 'chats' && rooms.length > 0 && <i className="tabbar__dot">{rooms.length}</i>}
               </button>
             ))}

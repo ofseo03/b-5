@@ -1,6 +1,8 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
-import { AnimalAvatar, Notice, Sheet, Tags } from '../components/ui';
+import { CloseIcon, HeartIcon, InfoIcon, MoreIcon } from '../components/icons';
+import { Notice, Sheet } from '../components/ui';
+import { getAnimal } from '../data/animals';
 import type { Api, DailyQuota, PublicProfile, Recommendation } from '../api';
 
 const SWIPE_THRESHOLD = 90;
@@ -81,28 +83,39 @@ export function Explore({
   const offset = leaving === 'left' ? -500 : leaving === 'right' ? 500 : dx;
   const hint = offset > 30 ? 'yes' : offset < -30 ? 'no' : null;
 
+  const animal = getAnimal(profile.animal);
+
   return (
-    <section className="tab-body">
-      <div className="explore-head">
-        <h1 className="screen__title">
-          오늘의 프로필
+    <section className="tab-body tab-body--explore">
+      <header className="topbar">
+        <h1 className="topbar__title">
+          페르소나 탐색
           {daily && (
-            <span className="explore-head__count">
-              {' '}
+            <span className="topbar__count">
               {daily.remaining}/{daily.limit}
             </span>
           )}
         </h1>
-        <button className="link-btn" onClick={() => setInfoOpen(true)}>
-          일치도란?
-        </button>
-      </div>
+        <div className="topbar__actions">
+          <button className="icon-btn" onClick={() => setInfoOpen(true)} aria-label="키워드 일치도 안내">
+            <InfoIcon size={20} />
+          </button>
+          <button className="icon-btn" onClick={() => setSafety('menu')} aria-label="이 프로필 신고·차단">
+            <MoreIcon size={20} />
+          </button>
+        </div>
+      </header>
 
       <div className="deck">
-        {queue[1] && <div className="swipe-card swipe-card--behind" aria-hidden />}
+        {queue[1] && <div className="hero-card hero-card--behind" aria-hidden />}
         <article
-          className={`swipe-card${dragging ? ' is-dragging' : ''}`}
-          style={{ transform: `translateX(${offset}px) rotate(${offset / 18}deg)` }}
+          className={`hero-card${dragging ? ' is-dragging' : ''}`}
+          style={
+            {
+              transform: `translateX(${offset}px) rotate(${offset / 18}deg)`,
+              '--animal': animal.color,
+            } as CSSProperties
+          }
           onPointerDown={(e) => {
             start.current = e.clientX;
             setDragging(true);
@@ -126,48 +139,67 @@ export function Explore({
           }}
           aria-label={`${profile.nickname} 프로필`}
         >
-          {hint && <div className={`stamp stamp--${hint}`}>{hint === 'yes' ? 'YES' : 'NO'}</div>}
-          <div className="swipe-card__top">
-            <AnimalAvatar animal={profile.animal} size={88} />
-            <h2 className="swipe-card__name">{profile.nickname}</h2>
-            <p className="swipe-card__intro">{profile.intro}</p>
-            {profile.isMock && <p className="test-label">테스트용 가상 프로필</p>}
-          </div>
-
-          <div className="score">
-            <div className="score__row">
-              <span>관심사·가치관 키워드 일치도</span>
-              <b>{top.score}%</b>
-            </div>
-            <div className="score__bar">
-              <div style={{ width: `${top.score}%` }} />
-            </div>
-            <p className="score__note">참고용 · 키워드가 겹치는 정도일 뿐, 관계를 예측하지 않아요</p>
-          </div>
-
-          <div className="swipe-card__tags">
-            <p className="tag-label">공통점</p>
-            {top.common.length ? <Tags items={top.common} variant="common" /> : <p className="muted small">아직 겹치는 키워드가 없어요</p>}
-            <p className="tag-label">차이점</p>
-            {top.different.length ? <Tags items={top.different.slice(0, 4)} variant="diff" /> : <p className="muted small">비슷한 키워드가 많아요</p>}
+          {hint && <div className={`stamp stamp--${hint}`}>{hint === 'yes' ? 'LIKE' : 'PASS'}</div>}
+          <span className="hero-card__art" aria-hidden>
+            {animal.emoji}
+          </span>
+          <div className="hero-card__shade" aria-hidden />
+          <div className="hero-card__meta">
+            {profile.isMock && <span className="test-label test-label--on-dark">테스트용 가상 프로필</span>}
+            <h2 className="hero-card__name">{profile.nickname}</h2>
+            {profile.intro && <p className="hero-card__intro">{profile.intro}</p>}
           </div>
         </article>
       </div>
 
-      <div className="swipe-actions">
-        <button className="round-btn round-btn--no" onClick={() => decide(false)} aria-label="No, 다음 프로필">
-          ✕
+      <div className="chip-block">
+        {top.common.length > 0 || top.different.length > 0 ? (
+          <ul className="chips">
+            {top.common.slice(0, 6).map((t) => (
+              <li key={`c-${t}`} className="chip chip--common">
+                <span aria-hidden>✓</span>
+                {t}
+              </li>
+            ))}
+            {top.different.slice(0, 3).map((t) => (
+              <li key={`d-${t}`} className="chip">
+                <span aria-hidden>＋</span>
+                {t}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted small">아직 겹치는 키워드가 없어요</p>
+        )}
+        <p className="chip-legend">
+          <span className="chip-legend__dot chip-legend__dot--common" />
+          공통점
+          <span className="chip-legend__dot" />
+          차이점
+        </p>
+      </div>
+
+      <div className="score score--compact">
+        <div className="score__row">
+          <span>키워드 일치도</span>
+          <b>{top.score}%</b>
+        </div>
+        <div className="score__bar">
+          <div style={{ width: `${top.score}%` }} />
+        </div>
+        <p className="score__note">참고용 · 키워드가 겹치는 정도일 뿐, 관계를 예측하지 않아요</p>
+      </div>
+
+      <div className="decide-bar">
+        <button className="pill-btn pill-btn--pass" onClick={() => decide(false)} aria-label="Pass, No · 다음 프로필">
+          Pass
+          <CloseIcon size={22} />
         </button>
-        <span className="muted small">← No · Yes →</span>
-        <button className="round-btn round-btn--yes" onClick={() => decide(true)} aria-label="Yes, 관심 있어요">
-          ♥
+        <button className="pill-btn pill-btn--like" onClick={() => decide(true)} aria-label="Like, Yes · 관심 있어요">
+          <HeartIcon size={22} filled />
+          Like
         </button>
       </div>
-      <p className="center">
-        <button className="link-btn small" onClick={() => setSafety('menu')}>
-          🚩 이 프로필 신고·차단
-        </button>
-      </p>
 
       <Sheet open={safety === 'menu'} title={`${profile.nickname} 님 프로필`} onClose={() => setSafety(null)}>
         <div className="menu-list">
