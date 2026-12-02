@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { AnimalAvatar, Notice, Sheet, StarDust } from '../components/ui';
+import { getAnimal } from '../data/animals';
 import { markGuideSeen, shouldShowGuide } from '../lib/guide';
 import {
   CARD_LEAVE_MS,
@@ -259,11 +260,12 @@ export function Explore({
   const glowSide = leaving === 'right' ? 'yes' : leaving === 'left' ? 'no' : stampDir;
   const glowStrength = leaving ? 1 : stampProgress;
   const navScale = leaving ? 1 : 1 - 0.03 * Math.min(1, revealPx / REVEAL_MAX);
+  const animalColor = getAnimal(profile.animal).color;
   const cardShadow =
     glowSide === 'yes' && glowStrength > 0
-      ? `0 14px 34px rgba(0, 0, 0, 0.45), 0 0 ${(24 * glowStrength).toFixed(1)}px rgba(47, 192, 140, ${(0.38 * glowStrength).toFixed(3)}), inset 0 0 0 1.5px rgba(47, 192, 140, ${(0.55 * glowStrength).toFixed(3)})`
+      ? `inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 34px rgba(0, 0, 0, 0.45), 0 0 ${(24 * glowStrength).toFixed(1)}px rgba(47, 192, 140, ${(0.38 * glowStrength).toFixed(3)}), inset 0 0 0 1.5px rgba(47, 192, 140, ${(0.55 * glowStrength).toFixed(3)})`
       : glowSide === 'no' && glowStrength > 0
-        ? `0 14px 34px rgba(0, 0, 0, 0.45), 0 0 ${(24 * glowStrength).toFixed(1)}px rgba(255, 107, 107, ${(0.38 * glowStrength).toFixed(3)}), inset 0 0 0 1.5px rgba(255, 107, 107, ${(0.55 * glowStrength).toFixed(3)})`
+        ? `inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 34px rgba(0, 0, 0, 0.45), 0 0 ${(24 * glowStrength).toFixed(1)}px rgba(255, 107, 107, ${(0.38 * glowStrength).toFixed(3)}), inset 0 0 0 1.5px rgba(255, 107, 107, ${(0.55 * glowStrength).toFixed(3)})`
         : undefined;
 
   const sortedRooms = [...rooms].sort(
@@ -350,11 +352,14 @@ export function Explore({
         <article
           key={profile.id}
           className={`swipe-card swipe-card--enter${dragging ? ' is-dragging' : ''}${leaving ? ' is-leaving' : ''}`}
-          style={{
-            transform: `translate(${offsetX}px, ${offsetY}px) rotate(${leaving ? (leaving === 'left' ? -22 : 22) : offsetX / 18}deg) scale(${navScale.toFixed(3)})`,
-            opacity: leaving ? 0.72 : 1,
-            boxShadow: cardShadow,
-          }}
+          style={
+            {
+              '--card-tint': animalColor,
+              transform: `translate(${offsetX}px, ${offsetY}px) rotate(${leaving ? (leaving === 'left' ? -22 : 22) : offsetX / 18}deg) scale(${navScale.toFixed(3)})`,
+              opacity: leaving ? 0.72 : 1,
+              boxShadow: cardShadow,
+            } as CSSProperties
+          }
           onPointerDown={(e) => {
             if (!e.isPrimary || leaving || submittingRef.current || gestureRef.current !== null) return;
             const g = beginGesture(e);

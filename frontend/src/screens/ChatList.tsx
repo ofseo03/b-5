@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { AnimalAvatar, ExplorePeek, StarDust } from '../components/ui';
+import { getAnimal } from '../data/animals';
 import {
   DRAG_SLOP,
   REVEAL_MAX,
@@ -285,7 +286,11 @@ export function ChatList({
                   else rowRefs.current.delete(r.id);
                 }}
               >
-                <button className="room-item" onClick={() => onOpen(r.id)}>
+                <button
+                  className="room-item"
+                  style={{ '--card-tint': getAnimal(p.animal).color } as CSSProperties}
+                  onClick={() => onOpen(r.id)}
+                >
                   <StarDust count={8} />
                   <AnimalAvatar animal={p.animal} size={48} />
                   <div className="room-item__body">

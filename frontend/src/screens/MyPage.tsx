@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { AnimalAvatar, ExplorePeek, Sheet, StarDust } from '../components/ui';
+import { getAnimal } from '../data/animals';
 import {
   DRAG_SLOP,
   REVEAL_MAX,
@@ -163,7 +164,10 @@ export function MyPage({
         className={`nav-content${snapping ? ' nav-content--snap' : ''}`}
         style={{ transform: `translateY(${offsetY}px)` }}
       >
-        <div className="my-profile">
+        <div
+          className="my-profile"
+          style={{ '--card-tint': getAnimal(animal).color } as CSSProperties}
+        >
           <StarDust />
           <AnimalAvatar animal={animal} size={96} />
           <h2 className="my-profile__name">{nickname}</h2>

@@ -200,53 +200,55 @@ export function ChatRoomScreen({
         </div>
       )}
 
-      <div
-        className="chat__list"
-        ref={listRef}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-          isNearBottomRef.current = nearBottom;
-          if (nearBottom) setUnreadBelow(0);
-        }}
-      >
-        {messages.map((m) => (
-          <MessageBubble
-            key={m.id}
-            m={m}
-            partnerName={profile.nickname}
-            myName={myNickname}
-            ownPersona={!isInitiator}
-          />
-        ))}
-        {typing && (
-          <div className={`bubble-row bubble-row--them`}>
-            <div className={`bubble bubble--${isPersona ? 'persona' : 'partner'} typing`}>
-              <span />
-              <span />
-              <span />
-            </div>
-          </div>
-        )}
-      </div>
-
-      {unreadBelow > 0 && (
-        <button
-          type="button"
-          className="chat__jump"
-          onClick={() => {
-            haptic(8);
-            setUnreadBelow(0);
-            forceScrollRef.current = true;
-            listRef.current?.scrollTo({
-              top: listRef.current.scrollHeight,
-              behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-            });
+      <div className="chat__body">
+        <div
+          className="chat__list"
+          ref={listRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            isNearBottomRef.current = nearBottom;
+            if (nearBottom) setUnreadBelow(0);
           }}
         >
-          새 메시지 {unreadBelow > 1 ? `${unreadBelow}개 ` : ''}↓
-        </button>
-      )}
+          {messages.map((m) => (
+            <MessageBubble
+              key={m.id}
+              m={m}
+              partnerName={profile.nickname}
+              myName={myNickname}
+              ownPersona={!isInitiator}
+            />
+          ))}
+          {typing && (
+            <div className={`bubble-row bubble-row--them`}>
+              <div className={`bubble bubble--${isPersona ? 'persona' : 'partner'} typing`}>
+                <span />
+                <span />
+                <span />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {unreadBelow > 0 && (
+          <button
+            type="button"
+            className="chat__jump"
+            onClick={() => {
+              haptic(8);
+              setUnreadBelow(0);
+              forceScrollRef.current = true;
+              listRef.current?.scrollTo({
+                top: listRef.current.scrollHeight,
+                behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+              });
+            }}
+          >
+            새 메시지 {unreadBelow > 1 ? `${unreadBelow}개 ` : ''}↓
+          </button>
+        )}
+      </div>
 
       <footer className="chat__footer">
         {isPersona && (
