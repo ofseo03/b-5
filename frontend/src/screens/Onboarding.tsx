@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties } from 'react';
-import { ANIMALS } from '../data/animals';
+import { ANIMALS, getAnimal } from '../data/animals';
 import { AnimalAvatar } from '../components/ui';
 import type { AnimalId } from '../types';
 
@@ -40,6 +40,7 @@ export function Onboarding({
   const heroRef = useRef<HTMLDivElement | null>(null);
   /** 히어로 텍스트가 화면 밖으로 잘리지 않는 최대 이동폭 */
   const heroMaxShift = useRef(REVEAL_MAX);
+  const selectedAnimal = animal ? getAnimal(animal) : null;
 
   const measureHeroShift = () => {
     const screen = screenRef.current;
@@ -270,20 +271,39 @@ export function Onboarding({
 
         <fieldset className="field">
           <legend className="field__label">동물 캐릭터</legend>
-          <div className="animal-grid" role="radiogroup">
-            {ANIMALS.map((a) => (
-              <button
-                type="button"
-                key={a.id}
-                role="radio"
-                aria-checked={animal === a.id}
-                className={`animal-option${animal === a.id ? ' is-selected' : ''}`}
-                onClick={() => setAnimal(a.id)}
-              >
-                <AnimalAvatar animal={a.id} size={52} />
-                <span>{a.name}</span>
-              </button>
-            ))}
+          <div className={`animal-wheel${selectedAnimal ? ' has-selection' : ''}`} role="radiogroup" aria-label="동물 캐릭터 선택">
+            <span className="animal-wheel__ring" aria-hidden />
+            <div className="animal-wheel__center" aria-hidden>
+              {selectedAnimal ? (
+                <div key={selectedAnimal.id} className="animal-wheel__center-pick">
+                  <AnimalAvatar animal={selectedAnimal.id} size={78} />
+                  <span className="animal-wheel__center-name">{selectedAnimal.name}</span>
+                </div>
+              ) : (
+                <div className="animal-wheel__placeholder">
+                  <span className="animal-wheel__placeholder-mark">?</span>
+                  <span className="animal-wheel__center-name muted">선택</span>
+                </div>
+              )}
+            </div>
+            {ANIMALS.map((a, i) => {
+              const selected = animal === a.id;
+              return (
+                <button
+                  type="button"
+                  key={a.id}
+                  role="radio"
+                  aria-checked={selected}
+                  aria-label={a.name}
+                  title={a.name}
+                  className={`animal-wheel__item${selected ? ' is-selected' : ''}`}
+                  style={{ '--angle': `${(360 / ANIMALS.length) * i}deg` } as CSSProperties}
+                  onClick={() => setAnimal(a.id)}
+                >
+                  <AnimalAvatar animal={a.id} size={40} />
+                </button>
+              );
+            })}
           </div>
         </fieldset>
 

@@ -341,6 +341,7 @@ p {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   border: none;
   padding: 0;
   margin: 0 0 16px;
@@ -397,6 +398,120 @@ p {
 .animal-option.is-selected {
   border-color: var(--primary);
   background: var(--primary-soft);
+}
+
+/* ---------- 동물 캐릭터 8방위 휠 (회원가입) ---------- */
+/* 중앙 프리뷰 + 12시 방향부터 시계 방향 8등분 배치 */
+.animal-wheel {
+  --wheel-size: 240px;
+  --wheel-r: 92px;
+  position: relative;
+  width: var(--wheel-size);
+  height: var(--wheel-size);
+  margin: 4px auto 0;
+}
+.animal-wheel__ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--wheel-r) * 2);
+  height: calc(var(--wheel-r) * 2);
+  transform: translate(-50%, -50%);
+  border: 1px dashed var(--line);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.animal-wheel__center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.animal-wheel__center-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  animation: wheel-pick 220ms cubic-bezier(0.25, 0.9, 0.35, 1);
+}
+.animal-wheel__center-pick .avatar {
+  box-shadow:
+    0 0 0 4px rgba(255, 255, 255, 0.05),
+    0 12px 28px rgba(0, 0, 0, 0.4);
+}
+.animal-wheel__placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.animal-wheel__placeholder-mark {
+  width: 78px;
+  height: 78px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1.5px dashed var(--line);
+  color: var(--muted);
+  font-size: 26px;
+  font-weight: 800;
+}
+.animal-wheel__center-name {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.animal-wheel__item {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1));
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.animal-wheel.has-selection .animal-wheel__item:not(.is-selected) {
+  opacity: 0.6;
+}
+.animal-wheel__item:hover {
+  opacity: 1;
+}
+.animal-wheel__item.is-selected {
+  opacity: 1;
+  z-index: 2;
+  border-color: var(--primary);
+  box-shadow:
+    0 0 0 3px var(--primary-soft),
+    0 6px 16px rgba(0, 0, 0, 0.45);
+  transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1)) scale(1.12);
+}
+.animal-wheel__item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+@keyframes wheel-pick {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+  }
 }
 
 .avatar {
