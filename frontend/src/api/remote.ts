@@ -7,6 +7,7 @@ import {
   type OnboardingQuestion,
   type OnboardingStep,
   type PersonaView,
+  type BlockedProfile,
   type DailyQuota,
   type Recommendation,
   type RecommendationPage,
@@ -247,6 +248,14 @@ export class RemoteApi implements Api {
 
   async block(targetId: string) {
     await this.req('POST', '/api/blocks', { targetId });
+  }
+
+  async listBlocks(): Promise<BlockedProfile[]> {
+    return (await this.req<{ items: BlockedProfile[] }>('GET', '/api/blocks')).items;
+  }
+
+  async unblock(targetId: string) {
+    await this.req('DELETE', `/api/blocks/${targetId}`);
   }
 
   async report(input: { targetId: string; roomId?: string; reason: string; detail?: string }) {

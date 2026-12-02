@@ -20,6 +20,7 @@ import {
   type OnboardingQuestion,
   type OnboardingStep,
   type PersonaView,
+  type BlockedProfile,
   type DailyQuota,
   type Recommendation,
   type RecommendationPage,
@@ -414,6 +415,23 @@ export class LocalApi implements Api {
       blocked: this.state.blocked.includes(targetId) ? this.state.blocked : [...this.state.blocked, targetId],
       rooms: this.state.rooms.filter((r) => r.partnerId !== targetId),
     });
+  }
+
+  async listBlocks(): Promise<BlockedProfile[]> {
+    this.requireUser();
+    return [...this.state.blocked]
+      .reverse()
+      .map((id) => getMockProfile(id))
+      .filter((p) => p !== undefined)
+      .map((p) => ({
+        profile: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
+        blockedAt: 0,
+      }));
+  }
+
+  async unblock(targetId: string) {
+    this.requireUser();
+    this.commit({ ...this.state, blocked: this.state.blocked.filter((id) => id !== targetId) });
   }
 
   async report(input: { targetId: string; roomId?: string; reason: string; detail?: string }) {

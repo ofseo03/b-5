@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type RoomView } from '../api';
 import { AiBadge, AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
-import { REPORT_DETAIL_MAX, REPORT_REASONS, type ReportReason } from '../data/reportReasons';
+import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import type { ChatMessage } from '../types';
 
 const MSG_MAX = 300;
@@ -44,8 +44,6 @@ export function ChatRoomScreen({
   const [sheet, setSheet] = useState<
     null | 'switch' | 'safety' | 'leave' | 'menu' | 'pii' | 'report' | 'block' | 'requested' | 'decline'
   >(null);
-  const [reportReason, setReportReason] = useState<ReportReason | null>(null);
-  const [reportDetail, setReportDetail] = useState('');
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [roleToast, setRoleToast] = useState(false);
   const [partnerView, setPartnerView] = useState(false);
@@ -167,36 +165,6 @@ export function ChatRoomScreen({
       if (err instanceof ApiError && err.code === 'personal_info_confirm') setSheet('pii');
       else if (err instanceof ApiError && err.code === 'persona_turn_limit') void reload();
       else setError(err instanceof Error ? err.message : '보내지 못했어요.');
-    } finally {
-      setPending(false);
-    }
-  };
-
-  const openSheet = (name: 'report' | 'block') => {
-    setSheetError(null);
-    setReportReason(null);
-    setReportDetail('');
-    setSheet(name);
-  };
-
-  const submitBlock = async (kind: 'report' | 'block') => {
-    setSheetError(null);
-    setPending(true);
-    try {
-      if (kind === 'report') {
-        if (!reportReason) return;
-        await api.report({ targetId: profile.id, roomId: room.id, reason: reportReason, detail: reportDetail.trim() });
-      } else {
-        await api.block(profile.id);
-      }
-      setSheet(null);
-      onBlocked(
-        kind === 'report'
-          ? `신고를 접수했어요. ${profile.nickname} 님은 차단되어 더 이상 서로 보이지 않아요.`
-          : `${profile.nickname} 님을 차단했어요. 더 이상 서로 보이지 않아요.`,
-      );
-    } catch (err) {
-      setSheetError(err instanceof Error ? err.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
     } finally {
       setPending(false);
     }
@@ -463,75 +431,26 @@ export function ChatRoomScreen({
           <button className="menu-item menu-item--danger" onClick={() => setSheet('leave')}>
             🚪 방 나가기
           </button>
-          <button className="menu-item menu-item--danger" onClick={() => openSheet('block')}>
+          <button className="menu-item menu-item--danger" onClick={() => setSheet('block')}>
             🚫 차단하기
           </button>
-          <button className="menu-item menu-item--danger" onClick={() => openSheet('report')}>
+          <button className="menu-item menu-item--danger" onClick={() => setSheet('report')}>
             🚨 신고하기
           </button>
         </div>
       </Sheet>
 
-      <Sheet open={sheet === 'block'} title={`${profile.nickname} 님을 차단할까요?`} onClose={() => setSheet(null)}>
-        <ul className="plain-list">
-          <li>이 대화방이 닫히고, 서로 추천에 다시 나오지 않아요.</li>
-          <li>상대에게는 차단했다고 알리지 않아요.</li>
-        </ul>
-        {sheetError && <Notice tone="warn">{sheetError}</Notice>}
-        <div className="bottom-actions bottom-actions--stack">
-          <button className="btn btn--danger btn--block" onClick={() => void submitBlock('block')} disabled={pending}>
-            차단하기
-          </button>
-          <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
-            취소
-          </button>
-        </div>
-      </Sheet>
-
-      <Sheet open={sheet === 'report'} title={`${profile.nickname} 님 신고하기`} onClose={() => setSheet(null)}>
-        <p className="muted small">어떤 점이 문제였나요? 신고하면 이 상대는 차단되고, 상대에게는 알리지 않아요.</p>
-        <div className="choices" role="radiogroup" aria-label="신고 사유">
-          {REPORT_REASONS.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              role="radio"
-              aria-checked={reportReason === r.id}
-              className={`choice${reportReason === r.id ? ' is-selected' : ''}`}
-              onClick={() => setReportReason(r.id)}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
-        <label className="field">
-          <span className="field__label">자세한 내용 (선택)</span>
-          <textarea
-            className="input textarea"
-            rows={3}
-            maxLength={REPORT_DETAIL_MAX}
-            value={reportDetail}
-            placeholder="있었던 일을 짧게 적어 주세요"
-            onChange={(e) => setReportDetail(e.target.value)}
-          />
-          <span className="field__help">
-            {reportDetail.length}/{REPORT_DETAIL_MAX} · 이 대화방의 대화가 함께 검토될 수 있어요
-          </span>
-        </label>
-        {sheetError && <Notice tone="warn">{sheetError}</Notice>}
-        <div className="bottom-actions bottom-actions--stack">
-          <button
-            className="btn btn--danger btn--block"
-            onClick={() => void submitBlock('report')}
-            disabled={!reportReason || pending}
-          >
-            신고하고 차단하기
-          </button>
-          <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
-            취소
-          </button>
-        </div>
-      </Sheet>
+      <ReportBlockSheets
+        api={api}
+        open={sheet === 'report' || sheet === 'block' ? sheet : null}
+        profile={profile}
+        roomId={room.id}
+        onClose={() => setSheet(null)}
+        onDone={(message) => {
+          setSheet(null);
+          onBlocked(message);
+        }}
+      />
 
       <Sheet open={sheet === 'switch'} title="실제 상대와 대화를 시작할까요?" onClose={() => setSheet(null)}>
         <Notice tone="warn" title="전환 전에 확인해 주세요">

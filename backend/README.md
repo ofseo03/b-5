@@ -87,6 +87,8 @@ src/
 | `POST /api/rooms/:id/decline` | partner가 거절 → 204, 방이 닫힌다 (요청한 쪽에는 나간 방과 같게 410) |
 | `POST /api/rooms/:id/leave` | 방 나가기 |
 | `POST /api/blocks` | `{ targetId }` → 204. 열린 방을 닫고, 서로 추천에 나오지 않으며 새 방을 열 수 없다. 상대에게 알리지 않는다 |
+| `GET /api/blocks` | 내가 차단한 사람 `{ items: [{ profile, blockedAt }] }` (최근 순) |
+| `DELETE /api/blocks/:targetId` | 차단 풀기 → 204. 다시 추천에 나올 수 있다 (상대도 나를 차단했다면 그대로). 닫힌 대화방은 다시 열리지 않는다 |
 | `POST /api/reports` | `{ targetId, roomId?, reason, detail? }` → `{ blocked: true }`. 사유는 `/api/meta`의 `reportReasons`. 신고하면 차단도 된다 |
 | `WS /ws?token=` | 서버 → 클라이언트 이벤트: `message`, `room` |
 

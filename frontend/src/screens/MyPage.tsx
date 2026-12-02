@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Notice, PersonaCardView, Sheet } from '../components/ui';
-import type { Me, PersonaView } from '../api';
+import { AnimalAvatar, Notice, PersonaCardView, Sheet } from '../components/ui';
+import type { BlockedProfile, Me, PersonaView } from '../api';
 
 export function MyPage({
   user,
@@ -10,7 +10,11 @@ export function MyPage({
   onReset,
   onEdit,
   onChangePassword,
+  loadBlocks,
+  onUnblock,
 }: {
+  loadBlocks: () => Promise<BlockedProfile[]>;
+  onUnblock: (profileId: string) => Promise<void>;
   user: Me;
   persona: PersonaView;
   mode: 'local' | 'remote';
@@ -20,6 +24,25 @@ export function MyPage({
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 }) {
   const [confirm, setConfirm] = useState(false);
+  const [blocksOpen, setBlocksOpen] = useState(false);
+  const [blocks, setBlocks] = useState<BlockedProfile[] | null>(null);
+  const [blocksError, setBlocksError] = useState<string | null>(null);
+
+  const openBlocks = () => {
+    setBlocks(null);
+    setBlocksError(null);
+    setBlocksOpen(true);
+    loadBlocks()
+      .then(setBlocks)
+      .catch((err: unknown) => setBlocksError(err instanceof Error ? err.message : '불러오지 못했어요.'));
+  };
+
+  const unblock = (id: string) => {
+    setBlocksError(null);
+    onUnblock(id)
+      .then(() => setBlocks((list) => (list ? list.filter((b) => b.profile.id !== id) : list)))
+      .catch((err: unknown) => setBlocksError(err instanceof Error ? err.message : '풀지 못했어요.'));
+  };
   const [pwOpen, setPwOpen] = useState(false);
   const [pw, setPw] = useState({ current: '', next: '', again: '' });
   const [pwBusy, setPwBusy] = useState(false);
@@ -97,6 +120,9 @@ export function MyPage({
             🔑 비밀번호 바꾸기
           </button>
         )}
+        <button className="btn btn--ghost btn--block" onClick={openBlocks}>
+          🚫 차단한 사람
+        </button>
         <button className="btn btn--danger-ghost btn--block" onClick={() => setConfirm(true)}>
           모든 데이터 지우고 처음부터
         </button>
@@ -133,6 +159,36 @@ export function MyPage({
             </div>
           </form>
         )}
+      </Sheet>
+
+      <Sheet open={blocksOpen} title="차단한 사람" onClose={() => setBlocksOpen(false)}>
+        {blocks === null && !blocksError && <p className="muted center">불러오는 중…</p>}
+        {blocks?.length === 0 && <p className="muted center">차단한 사람이 없어요.</p>}
+        {blocks && blocks.length > 0 && (
+          <>
+            <p className="muted small">
+              차단을 풀면 다시 추천에 나올 수 있어요. 이미 닫힌 대화방은 다시 열리지 않아요. 상대에게는 알리지 않아요.
+            </p>
+            <ul className="room-list">
+              {blocks.map((b) => (
+                <li key={b.profile.id} className="room-item">
+                  <AnimalAvatar animal={b.profile.animal} size={40} />
+                  <div className="room-item__body">
+                    <strong>{b.profile.nickname}</strong>
+                    {b.profile.intro && <p className="room-item__last">{b.profile.intro}</p>}
+                  </div>
+                  <button className="btn btn--ghost btn--sm" onClick={() => unblock(b.profile.id)}>
+                    차단 풀기
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {blocksError && <Notice tone="warn">{blocksError}</Notice>}
+        <button className="btn btn--primary btn--block" onClick={() => setBlocksOpen(false)}>
+          닫기
+        </button>
       </Sheet>
 
       <Sheet open={confirm} title="모든 데이터를 지울까요?" onClose={() => setConfirm(false)}>

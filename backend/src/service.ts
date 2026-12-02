@@ -454,6 +454,28 @@ export class BFiveService {
     await this.store.block(user.id, target.id);
   }
 
+  /** 내가 차단한 사람들 (닉네임·동물·소개만) */
+  async listBlocks(user: User) {
+    const blocks = await this.store.listBlocks(user.id);
+    const items = await Promise.all(
+      blocks.map(async (b) => {
+        const u = await this.store.getUser(b.userId);
+        if (!u) return null;
+        const persona = await this.store.getPersona(u.id);
+        return {
+          profile: { id: u.id, nickname: u.nickname, animal: u.animal, intro: persona?.intro ?? '', isMock: u.isMock },
+          blockedAt: b.createdAt.getTime(),
+        };
+      }),
+    );
+    return items.filter((x) => x !== null);
+  }
+
+  /** 차단 풀기: 다시 추천에 나올 수 있다 (상대도 나를 차단했다면 그대로). 닫힌 대화방은 다시 열리지 않는다 */
+  async unblock(user: User, targetId: string): Promise<void> {
+    await this.store.unblock(user.id, targetId);
+  }
+
   /** 신고: 기록을 남기고 차단도 함께 한다 */
   async report(
     user: User,

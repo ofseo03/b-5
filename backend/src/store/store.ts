@@ -67,6 +67,10 @@ export interface Store {
    * 이미 차단했다면 아무것도 하지 않는다.
    */
   block(blockerId: string, blockedId: string): Promise<void>;
+  /** 내가 차단한 사람 목록 (최근 순) */
+  listBlocks(blockerId: string): Promise<{ userId: string; createdAt: Date }[]>;
+  /** 차단 풀기. 닫힌 방은 다시 열지 않는다. 차단하지 않았다면 아무것도 하지 않는다 */
+  unblock(blockerId: string, blockedId: string): Promise<void>;
   /** 두 사람 중 누구라도 상대를 차단했는지 */
   isBlocked(a: string, b: string): Promise<boolean>;
   /** 신고 기록. 계정을 지워도 남는다 */

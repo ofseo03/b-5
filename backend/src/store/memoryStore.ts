@@ -36,7 +36,7 @@ export class MemoryStore implements Store {
   /** `${userId}:${day}` → 그날 넘긴 수 */
   private dailySwipes = new Map<string, number>();
   /** `${blocker}:${blocked}` */
-  private blocks = new Set<string>();
+  private blocks = new Map<string, Date>();
   /** 검토용 신고 기록 (테스트에서 확인) */
   readonly reports: (Omit<NewReport, 'reporterId' | 'targetId'> & { reporterId: string | null; targetId: string | null })[] = [];
   private seq = 0;
@@ -83,7 +83,7 @@ export class MemoryStore implements Store {
     this.answers.delete(id);
     this.swipes.delete(id);
     for (const s of this.swipes.values()) s.delete(id);
-    for (const key of [...this.blocks]) if (key.split(':').includes(id)) this.blocks.delete(key);
+    for (const key of [...this.blocks.keys()]) if (key.split(':').includes(id)) this.blocks.delete(key);
     // 신고 기록은 남기고 사용자 연결만 끊는다 (DB의 ON DELETE SET NULL과 같음)
     for (const r of this.reports) {
       if (r.reporterId === id) r.reporterId = null;
@@ -289,9 +289,20 @@ export class MemoryStore implements Store {
   async block(blockerId: string, blockedId: string) {
     if (blockerId === blockedId) throw new RuleError('invalid', 'cannot block yourself');
     if (this.blocks.has(`${blockerId}:${blockedId}`)) return;
-    this.blocks.add(`${blockerId}:${blockedId}`);
+    this.blocks.set(`${blockerId}:${blockedId}`, new Date());
     const open = await this.findOpenRoom(blockerId, blockedId);
     if (open) await this.closeRoom(open.id, blockerId);
+  }
+
+  async listBlocks(blockerId: string) {
+    return [...this.blocks.entries()]
+      .filter(([key]) => key.startsWith(`${blockerId}:`))
+      .map(([key, createdAt]) => ({ userId: key.split(':')[1], createdAt }))
+      .sort((x, y) => +y.createdAt - +x.createdAt);
+  }
+
+  async unblock(blockerId: string, blockedId: string) {
+    this.blocks.delete(`${blockerId}:${blockedId}`);
   }
 
   async isBlocked(a: string, b: string) {

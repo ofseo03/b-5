@@ -78,6 +78,16 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     await expect(api.swipe('mock-hong', true)).rejects.toMatchObject({ code: 'not_found' });
   });
 
+  it('차단 목록을 보고 풀 수 있다', async () => {
+    const api = await ready();
+    await api.block('mock-hong');
+    await api.block('mock-younghee');
+    expect((await api.listBlocks()).map((b) => b.profile.nickname)).toEqual(['이영희', '홍길동']);
+    await api.unblock('mock-hong');
+    expect((await api.listBlocks()).map((b) => b.profile.id)).toEqual(['mock-younghee']);
+    await expect(api.swipe('mock-hong', false)).resolves.toBeNull();
+  });
+
   it('신고는 사유를 검사하고, 신고하면 차단도 된다', async () => {
     const api = await ready();
     const room = (await api.swipe('mock-hong', true))!;

@@ -269,6 +269,18 @@ export class PgStore implements Store {
     await this.q('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [blockerId, blockedId]);
   }
 
+  async listBlocks(blockerId: string) {
+    const { rows } = await this.q<{ blocked_id: string; created_at: Date }>(
+      'SELECT blocked_id, created_at FROM blocks WHERE blocker_id = $1 ORDER BY created_at DESC',
+      [blockerId],
+    );
+    return rows.map((r) => ({ userId: r.blocked_id, createdAt: r.created_at }));
+  }
+
+  async unblock(blockerId: string, blockedId: string) {
+    await this.q('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [blockerId, blockedId]);
+  }
+
   async isBlocked(a: string, b: string) {
     const { rows } = await this.q<{ blocked: boolean }>('SELECT is_blocked($1, $2) AS blocked', [a, b]);
     return rows[0].blocked;

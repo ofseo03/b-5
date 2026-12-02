@@ -312,6 +312,23 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     }),
   );
 
+  app.get(
+    '/api/blocks',
+    authed,
+    wrap(async (req, res) => {
+      res.json({ items: await service.listBlocks(req.user) });
+    }),
+  );
+
+  app.delete(
+    '/api/blocks/:targetId',
+    authed,
+    wrap(async (req, res) => {
+      await service.unblock(req.user, String(req.params.targetId));
+      res.status(204).end();
+    }),
+  );
+
   app.post(
     '/api/reports',
     authed,

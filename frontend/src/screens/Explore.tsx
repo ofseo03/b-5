@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
+import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import { AnimalAvatar, Notice, Sheet, Tags } from '../components/ui';
-import type { DailyQuota, PublicProfile, Recommendation } from '../api';
+import type { Api, DailyQuota, PublicProfile, Recommendation } from '../api';
 
 const SWIPE_THRESHOLD = 90;
 
@@ -10,7 +11,12 @@ export function Explore({
   onResetPassed,
   hasPassed,
   daily,
+  api,
+  onBlocked,
 }: {
+  api: Api;
+  /** 신고·차단한 프로필을 목록에서 빼고 알림을 띄운다 */
+  onBlocked: (profileId: string, message: string) => void;
   queue: Recommendation[];
   /** 오늘 남은 프로필 수 (제한이 없으면 null) */
   daily: DailyQuota | null;
@@ -22,6 +28,7 @@ export function Explore({
   const [leaving, setLeaving] = useState<'left' | 'right' | null>(null);
   const [pendingYes, setPendingYes] = useState<PublicProfile | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [safety, setSafety] = useState<null | 'menu' | 'report' | 'block'>(null);
   const start = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -156,11 +163,37 @@ export function Explore({
           ♥
         </button>
       </div>
+      <p className="center">
+        <button className="link-btn small" onClick={() => setSafety('menu')}>
+          🚩 이 프로필 신고·차단
+        </button>
+      </p>
+
+      <Sheet open={safety === 'menu'} title={`${profile.nickname} 님 프로필`} onClose={() => setSafety(null)}>
+        <div className="menu-list">
+          <button className="menu-item menu-item--danger" onClick={() => setSafety('block')}>
+            🚫 차단하기
+          </button>
+          <button className="menu-item menu-item--danger" onClick={() => setSafety('report')}>
+            🚨 신고하기
+          </button>
+        </div>
+      </Sheet>
+      <ReportBlockSheets
+        api={api}
+        open={safety === 'report' || safety === 'block' ? safety : null}
+        profile={profile}
+        onClose={() => setSafety(null)}
+        onDone={(message) => {
+          setSafety(null);
+          onBlocked(profile.id, message);
+        }}
+      />
 
       <Sheet open={infoOpen} title="키워드 일치도는 참고용이에요" onClose={() => setInfoOpen(false)}>
         <p>
-          가입 질문에서 고른 관심사·가치관 키워드가 얼마나 겹치는지 보여 주는 숫자예요. 성격이나 관계의 결과를
-          예측하지 않으니, 가볍게 참고만 해 주세요.
+          두 사람의 페르소나 카드(가입 질문 답변으로 만든 취미·성격·말투·가치관)에 같은 낱말이 얼마나 겹치는지 보여 주는
+          숫자예요. 성격이나 관계의 결과를 예측하지 않으니, 가볍게 참고만 해 주세요.
         </p>
         <button className="btn btn--primary btn--block" onClick={() => setInfoOpen(false)}>
           확인

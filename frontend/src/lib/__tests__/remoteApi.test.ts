@@ -190,6 +190,15 @@ describe('RemoteApi — 백엔드 API 모양', () => {
     });
   });
 
+  it('차단 목록은 GET /api/blocks, 풀기는 DELETE /api/blocks/:id', async () => {
+    const item = { profile: { id: 'u2', nickname: '홍길동', animal: 'fox', intro: '' }, blockedAt: 1 };
+    const calls = fakeServer({ 'GET /api/blocks': () => ({ items: [item] }), 'DELETE /api/blocks/u2': () => ({}) });
+    const api = new RemoteApi('http://api.test');
+    expect(await api.listBlocks()).toEqual([item]);
+    await api.unblock('u2');
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /api/blocks', 'DELETE /api/blocks/u2']);
+  });
+
   it('비어 있는 페르소나는 null', () => {
     expect(toPersonaView(null)).toBeNull();
   });

@@ -461,6 +461,36 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await request(app).post('/api/blocks').set(me.auth).send({ targetId: me.user.id }).expect(404);
     });
 
+    it('차단 목록을 보고 풀 수 있다: 다시 추천에 나오지만 닫힌 방은 그대로', async () => {
+      const { me, roomId } = await openRoom();
+      await request(app).post('/api/blocks').set(me.auth).send({ targetId: HONG }).expect(204);
+      const list = await request(app).get('/api/blocks').set(me.auth).expect(200);
+      expect(list.body.items).toMatchObject([{ profile: { id: HONG, nickname: '홍길동' }, blockedAt: expect.any(Number) }]);
+      expect(Object.keys(list.body.items[0].profile).sort()).toEqual(['animal', 'id', 'intro', 'isMock', 'nickname']);
+
+      // 차단 중에는 다시 이어질 수 없다
+      await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true }).expect(404);
+
+      await request(app).delete(`/api/blocks/${HONG}`).set(me.auth).expect(204);
+      expect((await request(app).get('/api/blocks').set(me.auth)).body.items).toEqual([]);
+      // 닫힌 방은 그대로, 다시 Yes를 누르면 새 방이 열린다
+      await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(410);
+      const again = await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true }).expect(201);
+      expect(again.body.room.id).not.toBe(roomId);
+    });
+
+    it('내가 풀어도 상대가 나를 차단했다면 여전히 서로 보이지 않는다', async () => {
+      const me = await onboard(app, '산책하는 수달');
+      const other = await onboard(app, '책 읽는 곰');
+      await request(app).post('/api/blocks').set(me.auth).send({ targetId: other.user.id }).expect(204);
+      await request(app).post('/api/blocks').set(other.auth).send({ targetId: me.user.id }).expect(204);
+      await request(app).delete(`/api/blocks/${other.user.id}`).set(me.auth).expect(204);
+      expect(await recIds(me.auth)).not.toContain(other.user.id);
+      await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(404);
+      // 남의 차단 목록에는 영향을 주지 않는다
+      expect((await request(app).get('/api/blocks').set(other.auth)).body.items).toHaveLength(1);
+    });
+
     it('신고하면 기록이 남고 차단도 된다', async () => {
       const { me, other, roomId } = await realRoom();
       const res = await request(app)

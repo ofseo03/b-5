@@ -16,6 +16,11 @@ export interface PublicProfile {
   isMock?: boolean;
 }
 
+export interface BlockedProfile {
+  profile: PublicProfile;
+  blockedAt: number;
+}
+
 export interface Recommendation {
   profile: PublicProfile;
   score: number;
@@ -146,6 +151,10 @@ export interface Api {
   icebreakers(roomId: string): Promise<string[]>;
   /** 차단: 열린 방이 닫히고, 서로 추천에 나오지 않는다. 상대에게 알리지 않는다 */
   block(targetId: string): Promise<void>;
+  /** 내가 차단한 사람 목록 */
+  listBlocks(): Promise<BlockedProfile[]>;
+  /** 차단 풀기 (닫힌 대화방은 다시 열리지 않는다) */
+  unblock(targetId: string): Promise<void>;
   /** 신고: 기록을 남기고 차단도 함께 한다 */
   report(input: { targetId: string; roomId?: string; reason: ReportReason; detail?: string }): Promise<void>;
   deleteAll(): Promise<void>;

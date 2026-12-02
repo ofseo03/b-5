@@ -223,6 +223,11 @@ export default function App() {
         <div className="main">
           {tab === 'explore' && (
             <Explore
+              api={api}
+              onBlocked={(profileId, message) => {
+                setQueue((q) => q.filter((x) => x.profile.id !== profileId));
+                setNotice(message);
+              }}
               queue={queue}
               daily={daily}
               onSwipe={handleSwipe}
@@ -243,6 +248,11 @@ export default function App() {
               onRetakeQuestions={() => setView({ name: 'questions' })}
               onEdit={() => setView({ name: 'editCard', back: 'me' })}
               onChangePassword={(current, next) => api.changePassword(current, next)}
+              loadBlocks={() => api.listBlocks()}
+              onUnblock={async (id) => {
+                await api.unblock(id);
+                void refresh();
+              }}
               onReset={handleReset}
             />
           )}
