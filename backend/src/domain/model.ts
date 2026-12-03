@@ -6,6 +6,8 @@ export interface User {
   nickname: string;
   animal: AnimalId;
   isMock: boolean;
+  /** 비밀번호를 바꿀 때마다 1씩 오른다. 토큰에 담긴 버전과 다르면 로그아웃된 것으로 본다 */
+  sessionVersion: number;
   createdAt: Date;
 }
 

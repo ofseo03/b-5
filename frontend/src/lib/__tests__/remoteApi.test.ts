@@ -65,4 +65,32 @@ describe('RemoteApi — 백엔드 API 모양', () => {
     ]);
   });
 
+  it('상태 메시지는 카드의 한 줄 소개로 저장한다 (GET /api/me → PUT /api/me/persona)', async () => {
+    const card = { hobbies: ['독서'], personality: ['천천히 친해져요'], tone: '다정한 말투', values: [], ideal: '' };
+    const calls = fakeServer({
+      'GET /api/me': () => ({ user: { id: 'u1', nickname: '홍길동', animal: 'cat' }, persona: { ...card, intro: '예전 소개' } }),
+      'PUT /api/me/persona': () => ({ persona: { ...card, intro: '새 소개' } }),
+    });
+    const api = new RemoteApi('http://api.test');
+    expect(await api.getStatus()).toBe('예전 소개');
+    await api.setStatus('새 소개');
+    expect(calls.at(-1)).toMatchObject({ method: 'PUT', path: '/api/me/persona', body: { ...card, intro: '새 소개' } });
+  });
+
+  it('비밀번호를 바꾸면 새 토큰으로 이어간다', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        seen.push(String((init.headers as Record<string, string> | undefined)?.Authorization ?? ''));
+        const path = new URL(url).pathname;
+        if (path === '/api/me/password') return new Response(JSON.stringify({ token: 'new-token' }), { status: 200 });
+        return new Response(JSON.stringify({ user: { id: 'u1' }, persona: null }), { status: 200 });
+      }),
+    );
+    const api = new RemoteApi('http://api.test');
+    await api.changePassword('123456', '24681357');
+    await api.restore();
+    expect(seen.at(-1)).toBe('Bearer new-token');
+  });
 });

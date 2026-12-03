@@ -1,5 +1,6 @@
 import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
 import { REPORT_DETAIL_MAX, REPORT_REASONS } from '../data/reportReasons';
+import { normalizeCard, validateCard, type CardEdit } from '../lib/cardEdit';
 import { icebreakers } from '../lib/icebreakers';
 import { QUESTIONS } from '../data/questions';
 import { addMessages, createRoom, makeMessage, startRealChat, visibleMessages } from '../lib/chatRoom';
@@ -369,6 +370,27 @@ export class LocalApi implements Api {
   async unblock(targetId: string) {
     this.requireUser();
     this.commit({ ...this.state, blocked: this.state.blocked.filter((id) => id !== targetId) });
+  }
+
+  async updatePersona(input: CardEdit): Promise<CardEdit> {
+    const u = this.requireUser();
+    const card = normalizeCard(input);
+    const problem = validateCard(card);
+    if (problem) {
+      const code = problem.code === 'personal_info' ? 'personal_info' : 'invalid_card';
+      throw new ApiError(422, code, problem.message, { field: problem.field, reason: problem.code });
+    }
+    const { intro, ...persona } = card;
+    this.commit({ ...this.state, user: { ...u, persona }, status: intro });
+    return card;
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    this.requireUser();
+    if (this.state.password !== currentPassword) throw new ApiError(403, 'wrong_password', '지금 비밀번호가 맞지 않아요.');
+    if (!/^\d{6,64}$/.test(newPassword)) throw new ApiError(422, 'invalid_password', '비밀번호는 숫자로만 6자리 이상 정해 주세요.');
+    if (newPassword === currentPassword) throw new ApiError(422, 'same_password', '지금과 다른 비밀번호로 정해 주세요.');
+    this.commit({ ...this.state, password: newPassword });
   }
 
   async deleteAll() {

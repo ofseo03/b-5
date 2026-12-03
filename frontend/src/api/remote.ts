@@ -1,4 +1,5 @@
-import type { Answer, AnimalId, ChatMessage } from '../types';
+import type { CardEdit } from '../lib/cardEdit';
+import type { Answer, AnimalId, ChatMessage, PersonaCard } from '../types';
 import {
   ApiError,
   type Api,
@@ -73,6 +74,8 @@ export class RemoteApi implements Api {
       if (err instanceof ApiError && err.status === 401) {
         this.token = null;
         writeToken(null);
+        // 다른 기기에서 비밀번호를 바꿔 로그아웃된 경우에는 이유를 화면에 알린다
+        if (err.code === 'session_expired') throw err;
         return null;
       }
       throw err;
@@ -87,9 +90,10 @@ export class RemoteApi implements Api {
     return user;
   }
 
+  /** 상태 메시지 = 페르소나 카드의 한 줄 소개(intro). 추천 카드에도 보인다 */
   async getStatus(): Promise<string> {
-    // 서버에 상태 메시지 엔드포인트가 아직 없다
-    return '';
+    const me = await this.req<{ persona: (PersonaCard & { intro?: string }) | null }>('GET', '/api/me');
+    return me.persona?.intro ?? '';
   }
 
   async getOnboarding(): Promise<OnboardingState> {
@@ -100,8 +104,26 @@ export class RemoteApi implements Api {
     return this.req<OnboardingResult>('POST', '/api/me/onboarding/answer', { answer });
   }
 
-  async setStatus(_text: string): Promise<void> {
-    throw new ApiError(501, 'status_unsupported', '상태 메시지는 아직 서버에서 지원하지 않아요.');
+  async setStatus(text: string): Promise<void> {
+    const me = await this.req<{ persona: PersonaCard | null }>('GET', '/api/me');
+    if (!me.persona) throw new ApiError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
+    await this.updatePersona({ ...me.persona, intro: text });
+  }
+
+  async updatePersona(card: CardEdit): Promise<CardEdit> {
+    const { persona } = await this.req<{ persona: PersonaCard & { intro?: string } }>('PUT', '/api/me/persona', card);
+    return { ...persona, intro: persona.intro ?? '' };
+  }
+
+  async changePassword(currentPassword: string, newPassword: string) {
+    // 다른 기기는 로그아웃되고, 지금 기기는 새 토큰으로 이어간다
+    const { token } = await this.req<{ token: string }>('PUT', '/api/me/password', { currentPassword, newPassword });
+    this.token = token;
+    writeToken(token);
+    const old = this.ws;
+    this.ws = null;
+    old?.close();
+    this.connect();
   }
 
   async login(nickname: string, password: string): Promise<Session> {
@@ -210,6 +232,8 @@ export class RemoteApi implements Api {
       }
     };
     ws.onclose = (ev) => {
+      // 새 토큰으로 바꿔 연결한 뒤 닫힌 예전 연결은 무시한다
+      if (this.ws !== ws) return;
       this.ws = null;
       if (ev.code === 4401 || !this.token) return;
       const delay = Math.min(30_000, 1000 * 2 ** this.retry++);
