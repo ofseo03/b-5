@@ -13,9 +13,12 @@ export function canSee(room: Room, message: Message, viewerId: string): boolean 
   return viewerId === room.initiatorId || room.mode === 'real';
 }
 
-/** 방 목록에도 같은 규칙: partner에게는 실제 대화가 시작된 방만 보인다 */
+/**
+ * 방 목록에도 같은 규칙: partner에게는 실제 대화를 요청받았거나 시작된 방만 보인다.
+ * (요청을 받은 partner도 수락 전에는 메시지를 볼 수 없다 — canSee)
+ */
 export function canSeeRoom(room: Room, viewerId: string): boolean {
   if (room.closedAt) return false;
   if (viewerId === room.initiatorId) return true;
-  return viewerId === room.partnerId && room.mode === 'real';
+  return viewerId === room.partnerId && (room.mode === 'real' || room.realRequestedAt !== null);
 }

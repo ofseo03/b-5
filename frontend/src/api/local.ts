@@ -1,5 +1,6 @@
 import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
 import { REPORT_DETAIL_MAX, REPORT_REASONS } from '../data/reportReasons';
+import { icebreakers } from '../lib/icebreakers';
 import { QUESTIONS } from '../data/questions';
 import { addMessages, createRoom, makeMessage, startRealChat, visibleMessages } from '../lib/chatRoom';
 import { uid } from '../lib/id';
@@ -15,6 +16,8 @@ import {
   type Api,
   type ApiEvent,
   type BlockedProfile,
+  type DailyQuota,
+  type RecommendationPage,
   type Me,
   type OnboardingQuestion,
   type OnboardingResult,
@@ -25,6 +28,12 @@ import {
 } from './types';
 
 const STATUS_MAX = 60;
+/** 데모 모드의 하루 프로필 제한 (서버 기본값과 같음) */
+export const DEMO_DAILY_LIMIT = 10;
+/** 한국 시간 기준 날짜 (서버 kstDay와 같음) */
+export function kstDay(date = new Date()): string {
+  return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 const TEXT_MAX = 200;
 
 /**
@@ -88,6 +97,8 @@ export class LocalApi implements Api {
       personaTurns: room.personaTurns,
       maxPersonaTurns: MAX_PERSONA_TURNS,
       createdAt: room.createdAt,
+      // 데모 상대는 모두 가상 프로필이라 요청하면 바로 수락한다
+      realRequestedAt: room.realStartedAt ?? null,
       realStartedAt: room.realStartedAt ?? null,
       lastMessage: last,
     };
@@ -158,7 +169,24 @@ export class LocalApi implements Api {
     return { step: 'done', persona };
   }
 
-  async recommendations(): Promise<Recommendation[]> {
+  private dailyQuota(): DailyQuota {
+    const today = kstDay();
+    const used = this.state.dailySwipes.day === today ? this.state.dailySwipes.count : 0;
+    return { limit: DEMO_DAILY_LIMIT, used, remaining: Math.max(0, DEMO_DAILY_LIMIT - used) };
+  }
+
+  async recommendations(): Promise<RecommendationPage> {
+    const daily = this.dailyQuota();
+    return { items: (await this.rankedProfiles()).slice(0, daily.remaining), daily };
+  }
+
+  async icebreakers(roomId: string): Promise<string[]> {
+    const room = this.requireRoom(roomId);
+    const profile = getMockProfile(room.partnerId);
+    return profile ? icebreakers(this.state.user?.persona ?? null, profile.persona) : [];
+  }
+
+  private async rankedProfiles(): Promise<Recommendation[]> {
     const user = this.requireUser();
     const exclude = [
       ...this.state.swiped.map((s) => s.profileId),
@@ -180,6 +208,11 @@ export class LocalApi implements Api {
     this.requireUser();
     if (!getMockProfile(targetId)) throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
     if (this.state.blocked.includes(targetId)) throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    const daily = this.dailyQuota();
+    if (daily.remaining <= 0) {
+      throw new ApiError(429, 'daily_limit', '오늘 볼 수 있는 프로필을 모두 봤어요. 내일 새 프로필을 보여 드릴게요.', daily);
+    }
+    this.commit({ ...this.state, dailySwipes: { day: kstDay(), count: daily.used + 1 } });
     const swiped = [...this.state.swiped.filter((s) => s.profileId !== targetId), { profileId: targetId, liked }];
     if (!liked) {
       this.commit({ ...this.state, swiped });
@@ -271,6 +304,14 @@ export class LocalApi implements Api {
     this.emit({ type: 'room', roomId });
     this.simulatePartner(roomId, '');
     return { room: this.view(updated), messages: visibleMessages(updated, 'me') };
+  }
+
+  async acceptReal(): Promise<{ room: RoomView; messages: ChatMessage[] }> {
+    throw new ApiError(404, 'not_found', '데모 모드에서는 받은 요청이 없어요.');
+  }
+
+  async declineReal(): Promise<void> {
+    throw new ApiError(404, 'not_found', '데모 모드에서는 받은 요청이 없어요.');
   }
 
   private simulatePartner(roomId: string, text: string) {

@@ -2034,3 +2034,33 @@ p {
 .blocked-item__body p {
   margin: 2px 0 0;
 }
+
+/* 첫 마디 추천 */
+.suggest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.suggest__label {
+  font-size: 13px;
+  opacity: 0.75;
+}
+.suggest__list {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.suggest__item {
+  flex: 0 0 auto;
+  max-width: 260px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--ai-soft);
+  background: var(--ai-soft);
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+}

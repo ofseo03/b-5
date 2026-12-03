@@ -28,6 +28,7 @@ const cardWriter = createCardWriter();
 const signer = new TokenSigner();
 const service = new BFiveService(store, engine, cardWriter, {
   mockReplyDelayMs: config.mockReplyDelayMs,
+  dailySwipeLimit: config.dailySwipeLimit,
   showMockProfiles: config.showMockProfiles,
 });
 

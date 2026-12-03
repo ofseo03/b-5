@@ -298,7 +298,13 @@ export function ChatList({
                       <strong>{p.nickname}</strong>
                       {unread && <span className="room-item__unread" aria-label="읽지 않은 메시지" />}
                     </div>
-                    <p className="room-item__last">{last?.text ?? '대화를 시작해 보세요'}</p>
+                    <p className="room-item__last">
+                      {r.mode === 'persona' && r.role === 'partner'
+                        ? '💌 실제 대화를 요청했어요. 눌러서 수락하거나 거절할 수 있어요.'
+                        : r.mode === 'persona' && r.realRequestedAt
+                          ? `💌 요청 보냄 · ${last?.text ?? ''}`
+                          : (last?.text ?? '대화를 시작해 보세요')}
+                    </p>
                   </div>
                 </button>
               </li>

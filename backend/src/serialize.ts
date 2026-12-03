@@ -48,6 +48,7 @@ export function roomDto(r: Room, viewerId: string, partner: { id: string; nickna
     role: r.initiatorId === viewerId ? 'initiator' : 'partner',
     mode: r.mode,
     personaTurns: r.personaTurns,
+    realRequestedAt: r.realRequestedAt ? r.realRequestedAt.getTime() : null,
     maxPersonaTurns: MAX_PERSONA_TURNS,
     createdAt: r.createdAt.getTime(),
     realStartedAt: r.realStartedAt ? r.realStartedAt.getTime() : null,

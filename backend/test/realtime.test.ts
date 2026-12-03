@@ -55,7 +55,12 @@ describe('실시간 전달 (WebSocket)', () => {
     expect(a.events.filter((e) => e.type === 'message').length).toBe(2);
     expect(b.events.filter((e) => e.type === 'message')).toEqual([]);
 
+    // 요청하면 상대에게 방 알림만 가고(메시지는 아직), 수락하면 실제 대화가 시작된다
     await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth);
+    await tick();
+    expect(b.events.some((e) => e.type === 'room')).toBe(true);
+    expect(b.events.filter((e) => e.type === 'message')).toEqual([]);
+    await request(app).post(`/api/rooms/${body.room.id}/accept`).set(other.auth).expect(200);
     await request(app).post(`/api/rooms/${body.room.id}/messages`).set(other.auth).send({ text: '반가워요' });
     await tick();
     expect(a.events.at(-1)).toMatchObject({ type: 'message', message: { text: '반가워요', sender: 'partner' } });

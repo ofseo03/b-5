@@ -37,6 +37,10 @@ export interface Store {
   /** 추천 목록. includeMock이 false면 가상 프로필을 뺀다 */
   recommend(userId: string, limit: number, includeMock?: boolean): Promise<Recommendation[]>;
   swipe(swiperId: string, targetId: string, liked: boolean): Promise<void>;
+  /** 그날(`day`, YYYY-MM-DD) 넘긴 프로필 수 (Yes·No 모두). '다시 보기'와 상관없이 센다 */
+  getDailySwipes(userId: string, day: string): Promise<number>;
+  /** 그날 넘긴 수를 1 늘리고 새 값을 돌려준다 */
+  addDailySwipe(userId: string, day: string): Promise<number>;
   /** 넘긴(No) 기록을 지워 다시 볼 수 있게 한다 */
   resetPassed(userId: string): Promise<void>;
 
@@ -47,6 +51,9 @@ export interface Store {
   closeRoom(roomId: string, userId: string): Promise<void>;
 
   addMessage(message: NewMessage): Promise<Message>;
+  /** initiator가 실제 대화를 요청한다. 이미 요청했으면 그대로 */
+  requestRealChat(roomId: string, userId: string): Promise<Room>;
+  /** partner가 요청을 수락해 같은 방에서 실제 대화를 시작한다. 요청이 없으면 거절 */
   startRealChat(roomId: string, userId: string): Promise<Room>;
   visibleMessages(roomId: string, viewerId: string): Promise<Message[]>;
   /** 페르소나 응답 생성용: 페르소나 단계 대화 기록 */
