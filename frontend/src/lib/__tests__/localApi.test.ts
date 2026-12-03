@@ -1,33 +1,66 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/types';
 import { LocalApi } from '../../api/local';
-import type { Answer } from '../../types';
 
-const ANSWERS: Answer[] = [
-  { questionId: 'weekend', choiceIds: ['cafe', 'book', 'exhibit'], text: '' },
-  { questionId: 'social', choiceIds: ['slow'], text: '' },
-  { questionId: 'tone', choiceIds: ['warm'], text: '' },
-  { questionId: 'values', choiceIds: ['care', 'talk', 'taste'], text: '' },
-  { questionId: 'conflict', choiceIds: ['think'], text: '' },
-  { questionId: 'ideal', choiceIds: [], text: '전시 보고 카페에서 천천히 이야기 나누기' },
-];
+/** PR6 백엔드와 같은 순서로 온보딩 답변을 하나씩 제출한다 */
+const ANSWER_TEXTS: Record<string, string> = {
+  weekend: '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요',
+  social: '천천히 친해지는 편이에요',
+  tone: '다정하고 부드러운 말투가 편해요',
+  values: '배려와 대화, 취향 공유를 소중하게 생각해요',
+  conflict: '생각을 정리한 뒤 이야기하는 편이에요',
+  ideal: '전시 보고 카페에서 천천히 이야기 나누기',
+};
+
+/** PR6 백엔드와 같은 순서로 온보딩 답변을 하나씩 제출한다. 마지막 결과를 돌려준다 */
+async function answerAll(api: LocalApi, skip: string[] = []) {
+  let last: Awaited<ReturnType<LocalApi['answerOnboarding']>> | undefined;
+  for (const [id, text] of Object.entries(ANSWER_TEXTS)) {
+    if (skip.includes(id)) continue;
+    last = await api.answerOnboarding({ questionId: id, text });
+  }
+  return last!;
+}
 
 async function ready() {
   const api = new LocalApi({ persona: 0, partner: 0 });
   await api.deleteAll();
-  await api.signUp('산책하는 수달', 'otter');
-  await api.savePersona(ANSWERS);
+  await api.signUp('산책하는 수달', 'otter', '123456');
+  await answerAll(api);
   return api;
 }
 
 describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
-  it('가입 질문을 마치기 전에는 세션이 저장되지 않는다', async () => {
+  it('온보딩은 질문 순서대로 하나씩만 받고, 완료 전에는 세션이 저장되지 않는다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter');
+    await api.signUp('산책하는 수달', 'otter', '123456');
     expect(await api.restore()).toBeNull();
-    await api.savePersona(ANSWERS);
-    expect((await api.restore())?.persona?.toneStyle).toBe('warm');
+
+    // 빈 답변·순서 위반·중복 답변은 백엔드와 같은 오류 코드로 거부
+    await expect(api.answerOnboarding({ questionId: 'weekend', text: '' })).rejects.toMatchObject({ code: 'invalid_answer' });
+    await expect(api.answerOnboarding({ questionId: 'tone', text: '다정한 말투' })).rejects.toMatchObject({ code: 'invalid_answer' });
+    await api.answerOnboarding({ questionId: 'weekend', text: ANSWER_TEXTS.weekend });
+    await expect(api.answerOnboarding({ questionId: 'weekend', text: '다시 답하기' })).rejects.toMatchObject({ code: 'invalid_answer' });
+
+    const last = await answerAll(api, ['weekend']);
+    expect(last.step).toBe('done');
+  });
+
+  it('온보딩 완료 시 5섹션 페르소나 카드가 확정된다', async () => {
+    const api = new LocalApi();
+    await api.deleteAll();
+    await api.signUp('산책하는 수달', 'otter', '123456');
+    const state = await api.getOnboarding();
+    expect(state.draft?.answered).toEqual([]);
+    expect(state.nextQuestion?.id).toBe('weekend');
+
+    const last = await answerAll(api);
+    expect(last.step).toBe('done');
+
+    const persona = (await api.restore())?.persona;
+    expect(persona?.hobbies).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시·공연']));
+    expect(persona?.ideal).toBe(ANSWER_TEXTS.ideal);
   });
 
   it('추천은 일치도 순, Yes는 같은 방을 돌려주고 추천에서 빠진다', async () => {

@@ -15,54 +15,38 @@ export interface Animal {
   color: string;
 }
 
-/** 대화 말투 스타일 (페르소나 응답 톤 결정) */
-export type ToneStyle = 'warm' | 'calm' | 'playful' | 'polite';
-
-export interface Choice {
-  id: string;
-  label: string;
-  /** 이 선택지가 가리키는 키워드 (관심사·가치관 매칭용) */
-  keyword?: string;
-}
-
+/** 온보딩 질문 — 답변은 자유 서술 자연어만 받는다 (선택지 없음) */
 export interface Question {
   id: string;
   title: string;
   helper?: string;
-  /** single: 하나만, multi: 여러 개(최대 maxSelect), none: 자유 서술만 */
-  select: 'single' | 'multi' | 'none';
-  maxSelect?: number;
-  choices: Choice[];
-  /** 자유 서술 입력칸 (선택) */
+  /** 자유 서술 입력칸 */
   textPlaceholder?: string;
-  textRequired?: boolean;
-  /** 답변에 따라 꼬리 질문을 만들어 낸다. 없으면 null */
-  followUp?: (answer: Answer) => FollowUpQuestion | null;
-}
-
-export interface FollowUpQuestion {
-  id: string;
-  parentId: string;
-  title: string;
-  textPlaceholder: string;
+  /** 꼬리 질문이 나올 수 있는 질문인지 (판단은 백엔드 LLM이 답변마다 한다) */
+  hasFollowUp?: boolean;
 }
 
 export interface Answer {
   questionId: string;
-  choiceIds: string[];
+  /** 사용자가 직접 입력한 자연어 답변 */
   text: string;
 }
 
-/** 고정 형식 페르소나 카드: 성격 · 말투 · 취미 */
+/**
+ * 5섹션 페르소나 카드 (PR6 백엔드 personaDto와 동일 모양).
+ * 서버에서는 LLM이 온보딩 답변마다 섹션을 작성한다.
+ */
 export interface PersonaCard {
-  personality: string[];
-  tone: string;
-  toneStyle: ToneStyle;
+  /** 취미 (weekend 답변에서) */
   hobbies: string[];
-  /** 매칭용 관심사 키워드 */
-  interests: string[];
-  /** 매칭용 가치관 키워드 */
+  /** 성격 (social·conflict 답변에서) */
+  personality: string[];
+  /** 말투 (tone 답변에서) */
+  tone: string;
+  /** 관계 가치관 (values 답변에서) */
   values: string[];
+  /** 이상적인 만남 (ideal 답변) */
+  ideal: string;
 }
 
 export interface UserProfile {

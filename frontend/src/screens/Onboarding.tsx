@@ -1,80 +1,317 @@
-import { useState } from 'react';
-import { ANIMALS } from '../data/animals';
-import { AnimalAvatar, Notice } from '../components/ui';
-import { detectPersonalInfo } from '../lib/safety';
+import { useRef, useState, type CSSProperties } from 'react';
+import { ANIMALS, getAnimal } from '../data/animals';
+import { AnimalAvatar, StarDust } from '../components/ui';
+import {
+  DRAG_SLOP,
+  REVEAL_MAX,
+  SWIPE_THRESHOLD,
+  beginGesture,
+  freshVelocity,
+  haptic,
+  isSwipeTriggered,
+  rubberBand,
+  updateGestureVelocity,
+  type GestureTrack,
+} from '../lib/motion';
 import type { AnimalId } from '../types';
 
 const NICK_MIN = 2;
 const NICK_MAX = 10;
+const PASSWORD_MIN = 6;
+const PASSWORD_MAX = 64;
+const VERT_DEAD = 24;
 
-export function Onboarding({ onDone }: { onDone: (nickname: string, animal: AnimalId) => Promise<void> | void }) {
-  const [step, setStep] = useState<'intro' | 'form'>('intro');
+function onlyDigits(value: string): string {
+  return value.replace(/\D+/g, '').slice(0, PASSWORD_MAX);
+}
+
+export function Onboarding({
+  onSignUp,
+  onLogin,
+}: {
+  onSignUp: (nickname: string, animal: AnimalId, password: string) => Promise<void> | void;
+  onLogin: (nickname: string, password: string) => Promise<void> | void;
+}) {
+  const [step, setStep] = useState<'intro' | 'signup' | 'login'>('intro');
   const [nickname, setNickname] = useState('');
   const [animal, setAnimal] = useState<AnimalId | null>(null);
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [navDx, setNavDx] = useState(0);
+  const [snapping, setSnapping] = useState(false);
+  /** 스와이프로 넘어갈 때 패널이 밀려온 방향과 이미 열린 오프셋 — 전환 애니메이션과 제스처를 잇는다 */
+  const [panelFrom, setPanelFrom] = useState<'left' | 'right' | null>(null);
+  const [panelFromOffset, setPanelFromOffset] = useState(0);
+  /** 돌아가기로 인트로 복귀 시 미끄러져 들어오는 방향 */
+  const [returnFrom, setReturnFrom] = useState<'left' | 'right' | null>(null);
+  const gestureRef = useRef<GestureTrack | null>(null);
+  const screenRef = useRef<HTMLElement | null>(null);
+  const heroRef = useRef<HTMLDivElement | null>(null);
+  /** 히어로 텍스트가 화면 밖으로 잘리지 않는 최대 이동폭 */
+  const heroMaxShift = useRef(REVEAL_MAX);
+  const selectedAnimal = animal ? getAnimal(animal) : null;
+
+  const measureHeroShift = () => {
+    const screen = screenRef.current;
+    const hero = heroRef.current;
+    if (!screen || !hero) return;
+    /** 힌트 줄(hero__hint)은 드래그 중 페이드아웃되므로 한계 계산에서 제외 */
+    const measured = Array.from(hero.children).filter(
+      (el) => !(el as HTMLElement).classList.contains('hero__hint'),
+    );
+    let textW = 0;
+    for (const el of measured) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      textW = Math.max(textW, range.getBoundingClientRect().width);
+    }
+    const free = (screen.clientWidth - textW) / 2 - 12;
+    heroMaxShift.current = Math.max(0, free);
+  };
 
   const trimmed = nickname.trim();
-  const pii = detectPersonalInfo(trimmed);
   const lengthOk = trimmed.length >= NICK_MIN && trimmed.length <= NICK_MAX;
-  const canSubmit = lengthOk && pii.length === 0 && animal !== null;
+  const passwordOk = password.length >= PASSWORD_MIN;
+  const canSignUp = lengthOk && animal !== null && passwordOk;
+  const canLogin = lengthOk && passwordOk;
+
+  const run = (fn: () => Promise<void> | void) => {
+    if (busy) return;
+    setBusy(true);
+    setServerError(null);
+    Promise.resolve(fn())
+      .catch((err: unknown) => setServerError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.'))
+      .finally(() => setBusy(false));
+  };
 
   if (step === 'intro') {
+    /** 인트로 좌우 스와이프: 오른쪽=회원가입, 왼쪽=로그인.
+        텍스트 이동 진행률과 패널 오픈을 동기화 — 텍스트가 끝에 닿으면 패널도 정확히 다 열린다 */
+    const heroMax = Math.max(1, heroMaxShift.current);
+    const progress = Math.min(Math.abs(navDx), heroMax) / heroMax; // 0 → 1
+    const signupReveal = navDx > VERT_DEAD ? progress * REVEAL_MAX : 0; // 오른쪽으로 밀기 → 왼쪽에서 회원가입 패널
+    const loginReveal = navDx < -VERT_DEAD ? progress * REVEAL_MAX : 0; // 왼쪽으로 밀기 → 오른쪽에서 로그인 패널
+    const revealOpacity = (px: number) => Math.min(1, px / 100);
+    /** 한계선을 넘으면 러버밴드로 부드럽게 감쇠 */
+    const heroDx = rubberBand(navDx, heroMaxShift.current, 10);
+    const navReady = Math.abs(navDx) >= SWIPE_THRESHOLD;
+
     return (
-      <main className="screen screen--center">
-        <div className="hero">
-          <div className="hero__animals" aria-hidden>
-            🐱🐶🐰🦊🐻
-          </div>
+      <main
+        ref={screenRef}
+        className={`screen screen--center tab-body--vnav${returnFrom ? ` tr-return--${returnFrom}` : ''}`}
+        onPointerDown={(e) => {
+          if (!e.isPrimary || gestureRef.current !== null) return;
+          gestureRef.current = beginGesture(e);
+          measureHeroShift();
+          setSnapping(false);
+          setNavDx(0);
+        }}
+        onPointerMove={(e) => {
+          const g = gestureRef.current;
+          if (!g || g.id !== e.pointerId) return;
+          if (e.pointerType === 'mouse' && e.buttons === 0) {
+            gestureRef.current = null;
+            setNavDx(0);
+            return;
+          }
+          const { dx, dy } = updateGestureVelocity(g, e.clientX, e.clientY);
+          if (!g.captured && Math.hypot(dx, dy) > DRAG_SLOP) {
+            try {
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              g.captured = true;
+            } catch {
+              /* ignore */
+            }
+          }
+          const crossed = Math.abs(dx) >= SWIPE_THRESHOLD;
+          if (crossed && !g.crossedThreshold) {
+            g.crossedThreshold = true;
+            haptic(10);
+          } else if (!crossed) {
+            g.crossedThreshold = false;
+          }
+          setNavDx(dx);
+        }}
+        onPointerUp={(e) => {
+          const g = gestureRef.current;
+          if (!g || g.id !== e.pointerId) return;
+          const d = e.clientX - g.startX;
+          const movedY = e.clientY - g.startY;
+          const { vx } = freshVelocity(g);
+          gestureRef.current = null;
+          setNavDx(0);
+          if (Math.abs(d) > Math.abs(movedY) * 0.8 && isSwipeTriggered(d, vx)) {
+            const prog = Math.min(Math.abs(d), heroMax) / heroMax;
+            const reveal = Math.abs(d) > VERT_DEAD ? Math.round(prog * REVEAL_MAX) : 0;
+            haptic(12);
+            setPanelFromOffset(reveal);
+            if (d > 0) {
+              setPanelFrom('left'); // 오른쪽으로 밀기 → 왼쪽 패널(회원가입)이 그대로 밀려온다
+              setStep('signup');
+            } else {
+              setPanelFrom('right');
+              setStep('login');
+            }
+          } else if (d !== 0) {
+            setSnapping(true); // 놓친 드래그는 스프링처럼 제자리 복귀
+          }
+        }}
+        onPointerCancel={(e) => {
+          const g = gestureRef.current;
+          if (!g || g.id !== e.pointerId) return;
+          gestureRef.current = null;
+          setNavDx(0);
+        }}
+      >
+        <StarDust />
+        <div
+          className={`nav-preview nav-preview--right${navReady && navDx < 0 ? ' is-ready' : ''}`}
+          style={{
+            clipPath: `inset(0 0 0 calc(100% - ${loginReveal}px))`,
+            opacity: revealOpacity(loginReveal),
+          }}
+          aria-hidden
+        >
+          <span className="nav-preview__title">로그인</span>
+        </div>
+        <div
+          className={`nav-preview nav-preview--left${navReady && navDx > 0 ? ' is-ready' : ''}`}
+          style={{
+            clipPath: `inset(0 calc(100% - ${signupReveal}px) 0 0)`,
+            opacity: revealOpacity(signupReveal),
+          }}
+          aria-hidden
+        >
+          <span className="nav-preview__title">회원가입</span>
+        </div>
+        <div
+          className={`hero__orbit${snapping ? ' nav-content--snap' : ''}`}
+          aria-hidden
+          style={{
+            opacity: 0.9 - 0.75 * progress,
+            transform: `translateX(${snapping ? 0 : (-heroDx * 0.28).toFixed(1)}px) scale(${snapping ? 1 : (1 - 0.06 * progress).toFixed(3)})`,
+          }}
+        >
+          <span className="hero__orbit-pos" style={{ '--step': '0' } as CSSProperties}>
+            <span className="hero__orbit-item">🐱</span>
+          </span>
+          <span className="hero__orbit-pos" style={{ '--step': '1' } as CSSProperties}>
+            <span className="hero__orbit-item">🐶</span>
+          </span>
+          <span className="hero__orbit-pos" style={{ '--step': '2' } as CSSProperties}>
+            <span className="hero__orbit-item">🐰</span>
+          </span>
+          <span className="hero__orbit-pos" style={{ '--step': '3' } as CSSProperties}>
+            <span className="hero__orbit-item">🦊</span>
+          </span>
+          <span className="hero__orbit-pos" style={{ '--step': '4' } as CSSProperties}>
+            <span className="hero__orbit-item">🐻</span>
+          </span>
+          <span className="hero__orbit-ring" />
+        </div>
+        <div
+          ref={heroRef}
+          className={`hero nav-content${snapping ? ' nav-content--snap' : ''}`}
+          style={{ transform: `translateX(${snapping ? 0 : heroDx}px)` }}
+        >
           <h1 className="hero__title">B-Five</h1>
-          <p className="hero__sub">
-            AI 페르소나와 먼저 가볍게 이야기해 보고,
-            <br />
-            마음이 맞으면 같은 방에서 실제 대화를 이어가요.
+          <p className="hero__sub">페르소나부터 만나는 새로운 시작</p>
+          <p
+            className="muted small hero__hint"
+            style={{ opacity: navDx === 0 || snapping ? 1 : Math.max(0, 1 - Math.abs(navDx) / 50) }}
+          >
+            오른쪽으로 밀어 회원가입 · 왼쪽으로 밀어 로그인
           </p>
         </div>
-        <ol className="steps">
-          <li>
-            <b>1</b> 닉네임과 동물 캐릭터로 익명 시작
-          </li>
-          <li>
-            <b>2</b> 질문에 답하고 내 페르소나 카드 만들기 (5~10분)
-          </li>
-          <li>
-            <b>3</b> 프로필을 넘기며 상대 AI 페르소나와 모의 대화
-          </li>
-          <li>
-            <b>4</b> '대화하기'로 같은 방에서 실제 대화 시작
-          </li>
-        </ol>
-        <Notice title="미리 알아 두세요">
-          AI 페르소나는 답변을 바탕으로 만든 소개용 캐릭터라 <b>실제 상대와 다를 수 있어요.</b>
-        </Notice>
-        <button className="btn btn--primary btn--block" onClick={() => setStep('form')}>
-          시작하기
+      </main>
+    );
+  }
+
+  const panelStyle =
+    panelFromOffset > 0
+      ? ({ '--panel-from-offset': `${panelFromOffset}px` } as CSSProperties)
+      : undefined;
+
+  if (step === 'login') {
+    return (
+      <main className={`screen${panelFrom === 'right' ? ' tr-panel--right' : ''}`} style={panelStyle}>
+        <button
+          className="link-btn"
+          type="button"
+          onClick={() => {
+            setPanelFromOffset(0);
+            setReturnFrom('left'); // 오른쪽 패널이 닫히며 인트로가 왼쪽에서 미끄러져 들어온다
+            setStep('intro');
+          }}
+        >
+          ← 돌아가기
         </button>
+        <h1 className="screen__title">로그인</h1>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!canLogin || busy) return;
+            run(() => onLogin(trimmed, password));
+          }}
+        >
+          <label className="field">
+            <span className="field__label">닉네임</span>
+            <input
+              className="input"
+              value={nickname}
+              maxLength={NICK_MAX}
+              placeholder="닉네임"
+              onChange={(e) => setNickname(e.target.value)}
+              autoComplete="username"
+            />
+          </label>
+
+          <label className="field">
+            <span className="field__label">비밀번호</span>
+            <input
+              className="input"
+              type="password"
+              inputMode="numeric"
+              value={password}
+              placeholder="숫자만 입력"
+              onChange={(e) => setPassword(onlyDigits(e.target.value))}
+              autoComplete="current-password"
+            />
+            <span className="field__help">숫자 {PASSWORD_MIN}자 이상</span>
+          </label>
+
+          {serverError && <p className="field__help field__help--error">{serverError}</p>}
+          <button className="btn btn--primary btn--block" type="submit" disabled={!canLogin || busy}>
+            로그인
+          </button>
+        </form>
       </main>
     );
   }
 
   return (
-    <main className="screen">
-      <h1 className="screen__title">익명 프로필 만들기</h1>
-
-      <Notice tone="warn" title="🔒 개인정보는 입력하지 마세요">
-        실명, 연락처, 주소, 학교·직장, SNS 아이디 등은 적지 말아 주세요. B-Five는 닉네임과 동물
-        캐릭터만으로 이용할 수 있어요.
-      </Notice>
+    <main className={`screen${panelFrom === 'left' ? ' tr-panel--left' : ''}`} style={panelStyle}>
+      <button
+        className="link-btn"
+        type="button"
+        onClick={() => {
+          setPanelFromOffset(0);
+          setReturnFrom('right');
+          setStep('intro');
+        }}
+      >
+        ← 돌아가기
+      </button>
+      <h1 className="screen__title">프로필 만들기</h1>
 
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!canSubmit || !animal || busy) return;
-          setBusy(true);
-          setServerError(null);
-          Promise.resolve(onDone(trimmed, animal))
-            .catch((err: unknown) => setServerError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.'))
-            .finally(() => setBusy(false));
+          if (!canSignUp || !animal || busy) return;
+          run(() => onSignUp(trimmed, animal, password));
         }}
       >
         <label className="field">
@@ -86,36 +323,69 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
             placeholder="예: 산책하는 수달"
             onChange={(e) => setNickname(e.target.value)}
             autoComplete="off"
-            aria-describedby="nick-help"
           />
-          <span id="nick-help" className={`field__help${pii.length ? ' field__help--error' : ''}`}>
-            {pii.length > 0
-              ? `${pii.join(', ')}(으)로 보이는 내용이 있어요. 개인정보 대신 별명을 써 주세요.`
-              : `실명이 아닌 별명으로 ${NICK_MIN}~${NICK_MAX}자 (${trimmed.length}/${NICK_MAX})`}
+          <span className="field__help">
+            별명으로 {NICK_MIN}~{NICK_MAX}자 ({trimmed.length}/{NICK_MAX})
           </span>
         </label>
 
         <fieldset className="field">
           <legend className="field__label">동물 캐릭터</legend>
-          <div className="animal-grid" role="radiogroup">
-            {ANIMALS.map((a) => (
-              <button
-                type="button"
-                key={a.id}
-                role="radio"
-                aria-checked={animal === a.id}
-                className={`animal-option${animal === a.id ? ' is-selected' : ''}`}
-                onClick={() => setAnimal(a.id)}
-              >
-                <AnimalAvatar animal={a.id} size={52} />
-                <span>{a.name}</span>
-              </button>
-            ))}
+          <div className={`animal-wheel${selectedAnimal ? ' has-selection' : ''}`} role="radiogroup" aria-label="동물 캐릭터 선택">
+            <span className="animal-wheel__ring" aria-hidden />
+            <div className="animal-wheel__center" aria-hidden>
+              {selectedAnimal ? (
+                <div key={selectedAnimal.id} className="animal-wheel__center-pick">
+                  <AnimalAvatar animal={selectedAnimal.id} size={78} />
+                  <span className="animal-wheel__center-name">{selectedAnimal.name}</span>
+                </div>
+              ) : (
+                <div className="animal-wheel__placeholder">
+                  <span className="animal-wheel__placeholder-mark">?</span>
+                  <span className="animal-wheel__center-name muted">선택</span>
+                </div>
+              )}
+            </div>
+            {ANIMALS.map((a, i) => {
+              const selected = animal === a.id;
+              return (
+                <button
+                  type="button"
+                  key={a.id}
+                  role="radio"
+                  aria-checked={selected}
+                  aria-label={a.name}
+                  title={a.name}
+                  className={`animal-wheel__item${selected ? ' is-selected' : ''}`}
+                  style={{ '--angle': `${(360 / ANIMALS.length) * i}deg` } as CSSProperties}
+                  onClick={() => {
+                    haptic(8);
+                    setAnimal(a.id);
+                  }}
+                >
+                  <AnimalAvatar animal={a.id} size={40} />
+                </button>
+              );
+            })}
           </div>
         </fieldset>
 
+        <label className="field">
+          <span className="field__label">비밀번호</span>
+          <input
+            className="input"
+            type="password"
+            inputMode="numeric"
+            value={password}
+            placeholder="숫자만 입력"
+            onChange={(e) => setPassword(onlyDigits(e.target.value))}
+            autoComplete="new-password"
+          />
+          <span className="field__help">숫자 {PASSWORD_MIN}자 이상 ({password.length}자)</span>
+        </label>
+
         {serverError && <p className="field__help field__help--error">{serverError}</p>}
-        <button className="btn btn--primary btn--block" type="submit" disabled={!canSubmit || busy}>
+        <button className="btn btn--primary btn--block" type="submit" disabled={!canSignUp || busy}>
           다음: 페르소나 질문
         </button>
       </form>

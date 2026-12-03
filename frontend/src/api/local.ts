@@ -1,4 +1,5 @@
 import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
+import { QUESTIONS } from '../data/questions';
 import { addMessages, createRoom, makeMessage, startRealChat, visibleMessages } from '../lib/chatRoom';
 import { uid } from '../lib/id';
 import { josa } from '../lib/josa';
@@ -8,7 +9,21 @@ import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/
 import { CRISIS_NOTICE, ROLE_NOTICE, detectPersonalInfo, isCounselingQuestion, isCrisisSignal } from '../lib/safety';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
 import type { AnimalId, Answer, ChatMessage, ChatRoom } from '../types';
-import { ApiError, type Api, type ApiEvent, type Me, type Recommendation, type RoomView, type Session } from './types';
+import {
+  ApiError,
+  type Api,
+  type ApiEvent,
+  type Me,
+  type OnboardingQuestion,
+  type OnboardingResult,
+  type OnboardingState,
+  type Recommendation,
+  type RoomView,
+  type Session,
+} from './types';
+
+const STATUS_MAX = 60;
+const TEXT_MAX = 200;
 
 /**
  * 브라우저 안에서만 동작하는 데모용 데이터 계층.
@@ -20,6 +35,9 @@ export class LocalApi implements Api {
   private listeners = new Set<(e: ApiEvent) => void>();
   /** 가입 질문을 마치기 전까지는 저장하지 않는다 (원래 흐름과 같음) */
   private draft: Me | null = null;
+  private draftPassword: string | null = null;
+  /** 온보딩 진행 초안 — 백엔드 Store의 OnboardingDraft와 같은 역할 (메모리 전용) */
+  private onboardingAnswers: Answer[] = [];
 
   constructor(private delays = { persona: 900, partner: 1400 }) {}
 
@@ -78,22 +96,64 @@ export class LocalApi implements Api {
     return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona } : null;
   }
 
-  async signUp(nickname: string, animal: AnimalId): Promise<Me> {
-    const pii = detectPersonalInfo(nickname);
-    if (pii.length) throw new ApiError(422, 'personal_info', '개인정보 대신 별명을 써 주세요.', { kinds: pii });
+  async signUp(nickname: string, animal: AnimalId, password: string): Promise<Me> {
     this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal };
+    this.draftPassword = password;
     return this.draft;
   }
 
-  async savePersona(answers: Answer[]) {
+  async getStatus(): Promise<string> {
+    return this.state.status;
+  }
+
+  async setStatus(text: string): Promise<void> {
+    const status = text.trim().slice(0, STATUS_MAX);
+    this.commit({ ...this.state, status });
+  }
+
+  async login(nickname: string, password: string): Promise<Session> {
+    const u = this.state.user;
+    if (!u || u.nickname !== nickname || this.state.password !== password) {
+      throw new ApiError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
+    }
+    return { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona };
+  }
+
+  async getOnboarding(): Promise<OnboardingState> {
+    const answered = this.onboardingAnswers.map((a) => a.questionId);
+    const nextQuestion = QUESTIONS.find((q) => !answered.includes(q.id));
+    return {
+      draft: { card: {}, answered, followUpsUsed: 0 },
+      ...(nextQuestion ? { nextQuestion: nextQuestion satisfies OnboardingQuestion } : {}),
+    };
+  }
+
+  async answerOnboarding(answer: Answer): Promise<OnboardingResult> {
     const base = this.draft ?? this.state.user;
     if (!base) throw new ApiError(401, 'unauthorized', '다시 시작해 주세요.');
-    const persona = buildPersona(answers);
+    if (answer.text.length > TEXT_MAX) throw new ApiError(422, 'invalid_answer', `답변은 ${TEXT_MAX}자 이내로 적어 주세요.`);
+    if (!answer.text.trim()) throw new ApiError(422, 'invalid_answer', '답변을 적어 주세요.');
+    if (this.onboardingAnswers.some((a) => a.questionId === answer.questionId)) {
+      throw new ApiError(422, 'invalid_answer', '이미 답한 질문이에요.');
+    }
+    const next = QUESTIONS.find((q) => !this.onboardingAnswers.some((a) => a.questionId === q.id));
+    if (!next) throw new ApiError(409, 'onboarding_done', '온보딩 질문에 모두 답했어요.');
+    if (answer.questionId !== next.id) throw new ApiError(422, 'invalid_answer', '질문 순서대로 답해 주세요.');
+
+    this.onboardingAnswers.push(answer);
+    const after = QUESTIONS.find((q) => !this.onboardingAnswers.some((a) => a.questionId === q.id));
+    if (after) return { step: 'question', nextQuestion: after satisfies OnboardingQuestion };
+
+    // 모든 질문 완료: 데모용 빌더로 5섹션 카드 확정 (실제 서비스에서는 백엔드 LLM이 작성)
+    const persona = buildPersona(this.onboardingAnswers);
     const user = { id: base.id, nickname: base.nickname, animal: base.animal, persona, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
-    this.commit(this.draft && this.draft.id !== this.state.user?.id ? { ...EMPTY_STATE, user } : { ...this.state, user });
+    const isNew = this.draft && this.draft.id !== this.state.user?.id;
+    this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user });
     this.draft = null;
-    return persona;
+    this.draftPassword = null;
+    this.onboardingAnswers = [];
+    return { step: 'done', persona };
   }
 
   async recommendations(): Promise<Recommendation[]> {
@@ -226,6 +286,9 @@ export class LocalApi implements Api {
   async deleteAll() {
     clearState();
     this.state = EMPTY_STATE;
+    this.draft = null;
+    this.draftPassword = null;
+    this.onboardingAnswers = [];
   }
 
   subscribe(listener: (e: ApiEvent) => void) {
