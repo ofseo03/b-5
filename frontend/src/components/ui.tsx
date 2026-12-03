@@ -1,0 +1,298 @@
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { getAnimal } from '../data/animals';
+import {
+  DRAG_SLOP,
+  SHEET_EXIT_MS,
+  beginGesture,
+  freshVelocity,
+  haptic,
+  isSwipeTriggered,
+  prefersReducedMotion,
+  rubberBand,
+  updateGestureVelocity,
+  type GestureTrack,
+} from '../lib/motion';
+import type { AnimalId } from '../types';
+
+const SHEET_DISMISS_THRESHOLD = 88;
+
+export function AnimalAvatar({ animal, size = 48 }: { animal: AnimalId; size?: number }) {
+  const a = getAnimal(animal);
+  return (
+    <span
+      className="avatar"
+      style={{ width: size, height: size, fontSize: size * 0.58, background: a.color }}
+      role="img"
+      aria-label={a.name}
+    >
+      {a.emoji}
+    </span>
+  );
+}
+
+export function Notice({
+  tone = 'info',
+  title,
+  children,
+}: {
+  tone?: 'info' | 'warn' | 'safe';
+  title?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`notice notice--${tone}`} role={tone === 'warn' ? 'alert' : 'note'}>
+      {title && <strong className="notice__title">{title}</strong>}
+      <div>{children}</div>
+    </div>
+  );
+}
+
+export function Sheet({
+  open,
+  title,
+  onClose,
+  children,
+  centerTitle,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  /** 시트 제목을 가운데 정렬한다 (기본: 왼쪽) */
+  centerTitle?: boolean;
+}) {
+  const [rendered, setRendered] = useState(open);
+  const [closing, setClosing] = useState(false);
+  const [dragY, setDragY] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [snapping, setSnapping] = useState(false);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const gestureRef = useRef<GestureTrack | null>(null);
+  const suppressClickRef = useRef(false);
+
+  useEffect(() => {
+    if (open) {
+      setRendered(true);
+      setClosing(false);
+      setDragY(0);
+      setDragging(false);
+      setSnapping(false);
+      gestureRef.current = null;
+      return;
+    }
+    if (!rendered) return;
+    if (prefersReducedMotion()) {
+      setRendered(false);
+      setClosing(false);
+      return;
+    }
+    setSnapping(false);
+    setClosing(true);
+    const t = window.setTimeout(() => {
+      setRendered(false);
+      setClosing(false);
+    }, SHEET_EXIT_MS);
+    return () => window.clearTimeout(t);
+  }, [open, rendered]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  // 터치 환경에서 스크롤 맨 위를 아래로 끌 때 브라우저 새로고침/스크롤 대신 시트 닫기를 우선한다
+  useEffect(() => {
+    const el = sheetRef.current;
+    if (!rendered || !el) return;
+    let startX = 0;
+    let startY = 0;
+    let atTop = false;
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      atTop = el.scrollTop <= 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || !atTop || el.scrollTop > 0) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+      if (dy > 4 && dy > Math.abs(dx)) {
+        e.preventDefault();
+      }
+    };
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [rendered]);
+
+  if (!rendered) return null;
+
+  const backdropAlpha = Math.max(0.25, 1 - Math.max(0, dragY) / 360);
+  const backdropStyle = closing
+    ? ({ '--backdrop-from-opacity': backdropAlpha } as CSSProperties)
+    : dragging && dragY > 0
+      ? { opacity: backdropAlpha }
+      : undefined;
+
+  const sheetStyle = closing
+    ? ({ '--sheet-drag-y': `${Math.max(0, dragY)}px` } as CSSProperties)
+    : dragY !== 0
+      ? { transform: `translateY(${dragY}px)` }
+      : undefined;
+
+  return (
+    <div
+      className={closing ? 'sheet-backdrop is-closing' : 'sheet-backdrop'}
+      style={backdropStyle}
+      onClick={onClose}
+    >
+      <div
+        ref={sheetRef}
+        className={`sheet${dragging ? ' is-dragging' : ''}${snapping ? ' is-snapping' : ''}`}
+        style={sheetStyle}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => {
+          if (!e.isPrimary || closing || gestureRef.current !== null) return;
+          const atTop = (sheetRef.current?.scrollTop ?? 0) <= 0;
+          const onHandle = Boolean((e.target as HTMLElement | null)?.closest('.sheet__handle, .sheet__title'));
+          if (!atTop && !onHandle) return;
+          setSnapping(false);
+          gestureRef.current = beginGesture(e);
+        }}
+        onPointerMove={(e) => {
+          const g = gestureRef.current;
+          if (!g || g.id !== e.pointerId) return;
+          if (e.pointerType === 'mouse' && e.buttons === 0) {
+            gestureRef.current = null;
+            setDragging(false);
+            setDragY(0);
+            return;
+          }
+          const { dx, dy } = updateGestureVelocity(g, e.clientX, e.clientY);
+          if (!g.captured) {
+            const atTop = (sheetRef.current?.scrollTop ?? 0) <= 0;
+            if (atTop && dy > DRAG_SLOP && dy > Math.abs(dx)) {
+              try {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                g.captured = true;
+                setDragging(true);
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+          if (!g.captured) return;
+          const nextY = dy >= 0 ? dy : -rubberBand(-dy, 0, 12);
+          const crossed = nextY >= SHEET_DISMISS_THRESHOLD;
+          if (crossed && !g.crossedThreshold) {
+            g.crossedThreshold = true;
+            haptic(8);
+          } else if (!crossed) {
+            g.crossedThreshold = false;
+          }
+          setDragY(nextY);
+        }}
+        onPointerUp={(e) => {
+          const g = gestureRef.current;
+          if (!g || g.id !== e.pointerId) return;
+          const d = e.clientY - g.startY;
+          const { vy } = freshVelocity(g);
+          const wasCaptured = g.captured;
+          gestureRef.current = null;
+          setDragging(false);
+          if (wasCaptured) {
+            suppressClickRef.current = true;
+            window.setTimeout(() => {
+              suppressClickRef.current = false;
+            }, 0);
+          }
+          if (wasCaptured && d > 0 && isSwipeTriggered(d, vy, SHEET_DISMISS_THRESHOLD)) {
+            haptic(10);
+            onClose();
+          } else if (wasCaptured) {
+            setSnapping(true);
+            setDragY(0);
+          }
+        }}
+        onPointerCancel={(e) => {
+          const g = gestureRef.current;
+          if (!g || g.id !== e.pointerId) return;
+          const wasCaptured = g.captured;
+          gestureRef.current = null;
+          setDragging(false);
+          if (wasCaptured) {
+            setSnapping(true);
+            setDragY(0);
+          }
+        }}
+        onClickCapture={(e) => {
+          if (suppressClickRef.current) {
+            e.stopPropagation();
+            e.preventDefault();
+          }
+        }}
+      >
+        <div className="sheet__handle" />
+        <h2 className={centerTitle ? 'sheet__title sheet__title--center' : 'sheet__title'}>{title}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** StarDust 좌표 계산 (테스트에서도 재사용 가능하도록 분리) */
+export function starDustLayout(count: number) {
+  return Array.from({ length: count }, (_, i) => {
+    const jitter = (((i * 7 + 3) % 11) / 11 - 0.5) * 0.35;
+    return {
+      left: 5 + ((i * 0.6180339887 + 0.17) % 1) * 90,
+      top: 6 + ((i + 0.5 + jitter) / count) * 88,
+      size: 3 + (i % 2),
+      delay: (i % 7) * 0.45,
+      duration: 2.8 + (i % 5) * 0.6,
+    };
+  });
+}
+
+/** 카드 전체에 흩뿌린 흰 별빛 — 위치는 고정 공식으로 정해 리렌더에도 흔들리지 않는다 */
+export function StarDust({ count = 12 }: { count?: number }) {
+  const dots = starDustLayout(count);
+  return (
+    <span className="star-dust" aria-hidden>
+      {dots.map((d, i) => (
+        <span
+          key={i}
+          className="star-dust__dot"
+          style={{
+            left: `${d.left}%`,
+            top: `${d.top}%`,
+            width: d.size,
+            height: d.size,
+            animationDelay: `${d.delay}s`,
+            animationDuration: `${d.duration}s`,
+          }}
+        />
+      ))}
+    </span>
+  );
+}
+
+/** 둘러보기 미리보기: 상하 스와이프로 둘러보기로 돌아갈 때 점점 드러나는 내용 */
+export function ExplorePeek({ nickname, animal, intro }: { nickname: string; animal: AnimalId; intro: string }) {
+  return (
+    <div className="nav-preview__me">
+      <AnimalAvatar animal={animal} size={56} />
+      <strong className="nav-preview__name">{nickname}</strong>
+      <span className="nav-preview__status">{intro}</span>
+    </div>
+  );
+}

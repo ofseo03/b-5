@@ -1,16 +1,11 @@
-import type { MockProfile, ToneStyle } from '../types';
+import type { MockProfile } from '../types';
 import { josa } from './josa';
 import { isCounselingQuestion } from './safety';
 
 /** 상대 AI 페르소나와의 모의 대화 최대 횟수 */
 export const MAX_PERSONA_TURNS = 5;
 
-const ENDINGS: Record<ToneStyle, { greet: string; ask: string; react: string }> = {
-  warm: { greet: '반가워요 😊', ask: '당신은 어때요?', react: '그 얘기 들으니 왠지 마음이 따뜻해져요.' },
-  calm: { greet: '안녕하세요.', ask: '그쪽은 어떤 편이에요?', react: '그렇군요. 공감돼요.' },
-  playful: { greet: '오 안녕하세요~ 🙌', ask: '그쪽도 그래요? ㅎㅎ', react: '헉 완전 좋은데요? ㅋㅋ' },
-  polite: { greet: '안녕하세요, 만나서 반갑습니다.', ask: '혹시 어떻게 생각하세요?', react: '좋은 말씀 감사해요.' },
-};
+const ENDINGS = { greet: '안녕하세요, 만나서 반가워요.', ask: '당신은 어때요?', react: '그렇군요, 공감돼요.' };
 
 const TOPIC_LINES: Record<string, string> = {
   영화: '저는 요즘 잔잔한 영화를 자주 봐요. 최근에 본 것 중 기억에 남는 게 있어요?',
@@ -43,11 +38,11 @@ export interface PersonaReply {
 }
 
 /**
- * 상대 AI 페르소나의 응답을 만든다 (Mock 엔진).
+ * 상대 AI 페르소나의 응답을 만든다 (Mock 엔진, PR6 백엔드 domain/personaChat.ts와 동일 로직).
  * 실제 서비스에서는 LLM 호출로 교체하되, 같은 역할 제한 규칙을 지킨다.
  */
 export function replyAsPersona(profile: MockProfile, userText: string, turn: number): PersonaReply {
-  const style = ENDINGS[profile.persona.toneStyle];
+  const style = ENDINGS;
 
   if (isCounselingQuestion(userText)) {
     return {
@@ -60,10 +55,10 @@ export function replyAsPersona(profile: MockProfile, userText: string, turn: num
   const mentioned = Object.entries(TOPIC_TRIGGERS)
     .filter(([, re]) => re.test(userText))
     .map(([k]) => k);
-  const shared = mentioned.find((k) => profile.persona.interests.includes(k));
+  const shared = mentioned.find((k) => profile.persona.hobbies.some((h) => h.includes(k)));
 
   if (turn === 0 || (isGreeting && turn < 2)) {
-    const first = profile.persona.interests[0];
+    const first = Object.keys(TOPIC_LINES).find((k) => profile.persona.hobbies.some((h) => h.includes(k)));
     return {
       text: `${style.greet} 저는 ${profile.nickname} 님의 AI 페르소나예요. ${profile.intro} ${first ? TOPIC_LINES[first] ?? '' : ''}`.trim(),
       roleNotice: false,
@@ -75,7 +70,7 @@ export function replyAsPersona(profile: MockProfile, userText: string, turn: num
   }
 
   if (mentioned.length > 0) {
-    const mine = profile.persona.interests.find((k) => !mentioned.includes(k));
+    const mine = Object.keys(TOPIC_LINES).find((k) => !mentioned.includes(k) && profile.persona.hobbies.some((h) => h.includes(k)));
     return {
       text: `${josa(mentioned[0], '은', '는')} 제가 잘 몰랐던 분야예요. 어떤 점이 좋아요? 저는 ${mine ?? '이것저것'} 쪽을 좋아하는 편이에요.`,
       roleNotice: false,
