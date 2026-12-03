@@ -1,0 +1,381 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError, type Api, type RoomView } from '../api';
+import { AnimalAvatar, Notice, Sheet } from '../components/ui';
+import { haptic, prefersReducedMotion } from '../lib/motion';
+import { markRoomRead } from '../lib/unread';
+import type { ChatMessage } from '../types';
+
+const MSG_MAX = 300;
+
+function merge(list: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  const seen = new Set(list.map((m) => m.id));
+  const added = incoming.filter((m) => !seen.has(m.id));
+  return added.length ? [...list, ...added] : list;
+}
+
+export function ChatRoomScreen({
+  api,
+  roomId,
+  myNickname,
+  onBack,
+  onLeave,
+}: {
+  api: Api;
+  roomId: string;
+  myNickname: string;
+  onBack: () => void;
+  onLeave: () => void;
+}) {
+  const [room, setRoom] = useState<RoomView | null>(null);
+  const [all, setAll] = useState<ChatMessage[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [pending, setPending] = useState(false);
+  const [awaiting, setAwaiting] = useState<null | 'persona' | 'partner'>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<null | 'switch' | 'leave' | 'menu' | 'pii'>(null);
+  const [roleToast, setRoleToast] = useState(false);
+  const [unreadBelow, setUnreadBelow] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const timers = useRef<number[]>([]);
+  const isNearBottomRef = useRef(true);
+  const forceScrollRef = useRef(true);
+
+  const later = (fn: () => void, ms: number) => {
+    timers.current.push(window.setTimeout(fn, ms));
+  };
+
+  const reload = useCallback(async () => {
+    try {
+      const r = await api.getRoom(roomId);
+      setRoom(r.room);
+      setAll(r.messages);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : '대화방을 불러오지 못했어요.');
+    }
+  }, [api, roomId]);
+
+  useEffect(() => {
+    void reload();
+    const off = api.subscribe((e) => {
+      if (e.roomId !== roomId) return;
+      if (e.type === 'room') return void reload();
+      setAll((list) => merge(list, [e.message]));
+      if (!isNearBottomRef.current && e.message.sender !== 'me') {
+        setUnreadBelow((n) => n + 1);
+      }
+      if (e.message.sender === 'persona') {
+        setAwaiting(null);
+      }
+      if (e.message.sender === 'partner') setAwaiting(null);
+    });
+    const t = timers.current;
+    return () => {
+      off();
+      t.forEach((id) => window.clearTimeout(id));
+    };
+  }, [api, roomId, reload]);
+
+  useEffect(() => {
+    isNearBottomRef.current = true;
+    forceScrollRef.current = true;
+    setUnreadBelow(0);
+  }, [roomId]);
+
+  useEffect(() => {
+    if (!room) return;
+    const latestTs = all[all.length - 1]?.createdAt ?? 0;
+    markRoomRead(roomId, Math.max(Date.now(), latestTs));
+  }, [roomId, room, all]);
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    if (forceScrollRef.current || isNearBottomRef.current) {
+      forceScrollRef.current = false;
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
+    }
+  }, [all.length, pending, awaiting]);
+
+  if (loadError) {
+    return (
+      <main className="screen screen--center">
+        <Notice tone="warn">{loadError}</Notice>
+        <button className="btn btn--primary btn--block" onClick={onBack}>
+          대화방 목록으로
+        </button>
+      </main>
+    );
+  }
+  if (!room) {
+    return (
+      <main className="screen screen--center">
+        <p className="center muted">불러오는 중…</p>
+      </main>
+    );
+  }
+
+  const profile = room.partner;
+  const isPersona = room.mode === 'persona';
+  const isInitiator = room.role === 'initiator';
+  const canPersona = isPersona && room.personaTurns < room.maxPersonaTurns;
+  const inputDisabled = (isPersona && !canPersona) || pending;
+  const messages = all;
+  const typing = pending || awaiting !== null;
+
+  const send = async (force = false) => {
+    const value = text.trim();
+    if (!value || inputDisabled) return;
+    setError(null);
+    forceScrollRef.current = true;
+    setUnreadBelow(0);
+    setPending(true);
+    try {
+      const res = await api.send(room.id, value, force);
+      setText('');
+      setRoom(res.room);
+      setAll((list) => merge(list, res.messages));
+      if (res.messages.some((m) => m.kind === 'role' && m.ownerOnly)) {
+        setRoleToast(true);
+        later(() => setRoleToast(false), 4500);
+      }
+      const answered = res.messages.some((m) => m.sender === 'persona');
+      if (isPersona && !answered) setAwaiting('persona');
+      if (!isPersona && profile.isMock) setAwaiting('partner');
+      later(() => setAwaiting(null), 6000);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'personal_info_confirm') setSheet('pii');
+      else if (err instanceof ApiError && err.code === 'persona_turn_limit') void reload();
+      else setError(err instanceof Error ? err.message : '보내지 못했어요.');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const confirmSwitch = async () => {
+    setSheet(null);
+    forceScrollRef.current = true;
+    setUnreadBelow(0);
+    setPending(true);
+    try {
+      const res = await api.switchToReal(room.id);
+      setRoom(res.room);
+      setAll((list) => merge(list, res.messages));
+      if (profile.isMock && !res.messages.some((m) => m.sender === 'partner')) setAwaiting('partner');
+      later(() => setAwaiting(null), 6000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '전환하지 못했어요.');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <div className="chat">
+      <header className="chat__header">
+        <button className="btn btn--ghost btn--sm" onClick={onBack} aria-label="뒤로">
+          ←
+        </button>
+        <AnimalAvatar animal={profile.animal} size={36} />
+        <div className="chat__who">
+          <strong>{profile.nickname}</strong>
+          <span className="small muted">{isPersona ? '상대의 AI 페르소나' : '실제 상대'}</span>
+        </div>
+        <button className="btn btn--ghost btn--sm" onClick={() => setSheet('menu')} aria-label="메뉴">
+          ⋯
+        </button>
+      </header>
+
+      {!isPersona && (
+        <div className="chat__status chat__status--real" role="status">
+          <span className="real-badge">👤 실제 상대와 대화 중</span>
+        </div>
+      )}
+      {roleToast && (
+        <div className="toast" role="alert">
+          ℹ️ AI 페르소나는 상담사가 아니라 소개용이에요.
+        </div>
+      )}
+
+      <div className="chat__body">
+        <div
+          className="chat__list"
+          ref={listRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            isNearBottomRef.current = nearBottom;
+            if (nearBottom) setUnreadBelow(0);
+          }}
+        >
+          {messages.map((m) => (
+            <MessageBubble
+              key={m.id}
+              m={m}
+              partnerName={profile.nickname}
+              myName={myNickname}
+              ownPersona={!isInitiator}
+            />
+          ))}
+          {typing && (
+            <div className={`bubble-row bubble-row--them`}>
+              <div className={`bubble bubble--${isPersona ? 'persona' : 'partner'} typing`}>
+                <span />
+                <span />
+                <span />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {unreadBelow > 0 && (
+          <button
+            type="button"
+            className="chat__jump"
+            onClick={() => {
+              haptic(8);
+              setUnreadBelow(0);
+              forceScrollRef.current = true;
+              listRef.current?.scrollTo({
+                top: listRef.current.scrollHeight,
+                behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+              });
+            }}
+          >
+            새 메시지 {unreadBelow > 1 ? `${unreadBelow}개 ` : ''}↓
+          </button>
+        )}
+      </div>
+
+      <footer className="chat__footer">
+        {isPersona && (
+          <button className="btn btn--talk btn--block" onClick={() => setSheet('switch')}>
+            💬 대화하기
+          </button>
+        )}
+        {error && <p className="field__help field__help--error">{error}</p>}
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
+          }}
+        >
+          <input
+            className="input composer__input"
+            value={text}
+            maxLength={MSG_MAX}
+            disabled={inputDisabled}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (error) setError(null);
+            }}
+            placeholder={
+              isPersona
+                ? canPersona
+                  ? `AI 페르소나에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
+                  : "모의 대화를 모두 사용했어요. '대화하기'를 눌러 보세요"
+                : '메시지 보내기'
+            }
+            aria-label="메시지 입력"
+          />
+          <button className="btn btn--primary composer__send" type="submit" disabled={inputDisabled || !text.trim()}>
+            전송
+          </button>
+        </form>
+      </footer>
+
+      <Sheet open={sheet === 'menu'} title="대화방 메뉴" onClose={() => setSheet(null)}>
+        <div className="menu-list">
+          <button className="menu-item menu-item--danger" onClick={() => setSheet('leave')}>
+            🚪 방 나가기
+          </button>
+        </div>
+      </Sheet>
+
+      <Sheet open={sheet === 'switch'} title="실제 상대와 대화를 시작할까요?" centerTitle onClose={() => setSheet(null)}>
+        <div className="bottom-actions bottom-actions--stack">
+          <button className="btn btn--primary btn--block" onClick={confirmSwitch}>
+            확인했어요, 실제 대화 시작
+          </button>
+          <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
+            아직은 페르소나와 더 이야기할래요
+          </button>
+        </div>
+      </Sheet>
+
+      <Sheet open={sheet === 'pii'} title="개인정보가 포함된 것 같아요" onClose={() => setSheet(null)}>
+        <p>
+          연락처·주소 같은 정보는 충분히 대화하고 신뢰가 쌓인 뒤에 신중하게 공유해 주세요. 앱 밖에서의 일에는
+          서비스가 관여할 수 없어요.
+        </p>
+        <div className="bottom-actions bottom-actions--stack">
+          <button className="btn btn--primary btn--block" onClick={() => setSheet(null)}>
+            다시 쓸게요
+          </button>
+          <button
+            className="btn btn--ghost btn--block"
+            onClick={() => {
+              setSheet(null);
+              void send(true);
+            }}
+          >
+            그래도 보내기
+          </button>
+        </div>
+      </Sheet>
+
+      <Sheet open={sheet === 'leave'} title="방을 나갈까요?" onClose={() => setSheet(null)}>
+        <p>방을 나가면 이 대화는 목록에서 사라지고, 다음 프로필을 둘러볼 수 있어요.</p>
+        <div className="bottom-actions bottom-actions--stack">
+          <button className="btn btn--danger btn--block" onClick={onLeave}>
+            나가고 다음 프로필 보기
+          </button>
+          <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
+            취소
+          </button>
+        </div>
+      </Sheet>
+    </div>
+  );
+}
+
+function MessageBubble({
+  m,
+  partnerName,
+  myName,
+  ownPersona,
+}: {
+  m: ChatMessage;
+  partnerName: string;
+  myName: string;
+  /** 내가 페르소나의 주인인 방 (상대가 내 페르소나와 대화했던 방) */
+  ownPersona: boolean;
+}) {
+  if (m.sender === 'system') {
+    return (
+      <div className={`sys sys--${m.kind ?? 'notice'}`} role={m.kind === 'transition' ? 'status' : undefined}>
+        {m.ownerOnly && <span className="sys__private">나만 보기</span>}
+        {m.text}
+      </div>
+    );
+  }
+  const mine = m.sender === 'me' || (ownPersona && m.sender === 'persona');
+  const label =
+    m.sender === 'persona'
+      ? ownPersona
+        ? '🤖 내 AI 페르소나'
+        : `🤖 ${partnerName}의 AI 페르소나`
+      : m.sender === 'partner'
+        ? partnerName
+        : myName;
+  return (
+    <div className={`bubble-row ${mine ? 'bubble-row--me' : 'bubble-row--them'}`}>
+      {(!mine || m.sender === 'persona') && <span className="bubble__label">{label}</span>}
+      <div className={`bubble bubble--${m.sender}`}>{m.text}</div>
+    </div>
+  );
+}

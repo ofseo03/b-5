@@ -4,7 +4,7 @@ import { MOCK_PROFILES } from '../domain/mockProfiles.js';
 import { RuleError, type Answer, type Message, type NewMessage, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
 import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
 import { QUESTIONS } from '../domain/questions.js';
-import type { AnimalId, PersonaCard } from '../domain/types.js';
+import { oppositeGender, type AnimalId, type Gender, type PersonaCard } from '../domain/types.js';
 import { canSee } from '../domain/visibility.js';
 import { TRANSITION_TEXT, type OnboardingDraft, type Store } from './store.js';
 
@@ -29,14 +29,14 @@ export class MemoryStore implements Store {
     if (!seed) return;
     MOCK_PROFILES.forEach((p, i) => {
       const id = MOCK_USER_IDS[p.id];
-      this.users.set(id, { id, nickname: p.nickname, animal: p.animal, isMock: true, createdAt: new Date(2026, 0, 1, 0, i) });
+      this.users.set(id, { id, nickname: p.nickname, animal: p.animal, gender: p.gender, isMock: true, createdAt: new Date(2026, 0, 1, 0, i) });
       this.personas.set(id, { ...p.persona, intro: p.intro });
     });
   }
 
-  async createUser(nickname: string, animal: AnimalId, passwordHash: string): Promise<User> {
+  async createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender): Promise<User> {
     if (await this.getUserByNickname(nickname)) throw new RuleError('invalid', 'nickname already taken');
-    const user: User = { id: randomUUID(), nickname, animal, isMock: false, createdAt: new Date() };
+    const user: User = { id: randomUUID(), nickname, animal, gender, isMock: false, createdAt: new Date() };
     this.users.set(user.id, user);
     this.passwordHashes.set(user.id, passwordHash);
     return user;
@@ -99,9 +99,12 @@ export class MemoryStore implements Store {
     const me = this.personas.get(userId);
     if (!me) return [];
     const swiped = this.swipes.get(userId) ?? new Map();
+    // 남성에게는 여성, 여성에게는 남성만 추천한다 (내 성별 정보가 없으면 거르지 않음)
+    const wanted = oppositeGender(this.users.get(userId)?.gender);
     const result: Recommendation[] = [];
     for (const user of this.users.values()) {
       if (user.id === userId || swiped.has(user.id) || (await this.findOpenRoom(userId, user.id))) continue;
+      if (wanted && user.gender !== wanted) continue;
       const persona = this.personas.get(user.id);
       if (!persona) continue;
       const m = keywordMatch(me, persona);
