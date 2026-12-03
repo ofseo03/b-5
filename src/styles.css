@@ -192,8 +192,9 @@ p {
   gap: 8px;
 }
 .hero__animals {
-  font-size: 34px;
-  letter-spacing: 4px;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
 }
 .hero__title {
   font-size: 36px;
@@ -279,11 +280,15 @@ p {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
+  /* 캐릭터가 64개라 목록 안에서 스크롤한다 */
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 2px;
 }
 .animal-option {
   background: var(--surface);
   border: 2px solid transparent;
-  border-radius: 16px;
+  border-radius: 6px;
   padding: 10px 4px;
   display: flex;
   flex-direction: column;
@@ -298,11 +303,12 @@ p {
 }
 
 .avatar {
-  display: inline-grid;
-  place-items: center;
-  border-radius: 50%;
+  display: block;
+  border-radius: 6px;
   flex: none;
-  line-height: 1;
+  object-fit: cover;
+  background: var(--line);
+  user-select: none;
 }
 
 /* ---------- notices ---------- */
@@ -337,19 +343,6 @@ p {
 .safety-list {
   font-size: 14px;
   line-height: 1.55;
-}
-
-.ai-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: var(--ai);
-  color: #fff;
-  font-weight: 800;
-  font-size: 12px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  white-space: nowrap;
 }
 
 /* ---------- questions ---------- */
@@ -1002,4 +995,59 @@ p {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ---------- explore: 되돌리기 · 넘긴 프로필 다시 보기 ---------- */
+.swipe-actions__middle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.undo-btn {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.undo-btn:disabled {
+  color: var(--muted);
+  opacity: 0.6;
+}
+.reset-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 14px;
+}
+
+/* ---------- 토키 확인 절차 ---------- */
+.confirm-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 12px 0 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.confirm-check input {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  flex: none;
+}
+.chat__phase {
+  font-weight: 800;
 }

@@ -6,22 +6,16 @@ import type { AnimalId, PersonaCard } from '../types';
 export function AnimalAvatar({ animal, size = 48 }: { animal: AnimalId; size?: number }) {
   const a = getAnimal(animal);
   return (
-    <span
+    <img
       className="avatar"
-      style={{ width: size, height: size, fontSize: size * 0.58, background: a.color }}
-      role="img"
-      aria-label={a.name}
-    >
-      {a.emoji}
-    </span>
-  );
-}
-
-export function AiBadge({ fixed = false }: { fixed?: boolean }) {
-  return (
-    <span className={`ai-badge${fixed ? ' ai-badge--fixed' : ''}`} aria-label="AI 페르소나">
-      🤖 AI 페르소나
-    </span>
+      src={a.image}
+      width={size}
+      height={size}
+      alt={`${a.name} 캐릭터`}
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+    />
   );
 }
 
@@ -116,10 +110,9 @@ export function PersonaCardView({
       <header className="persona-card__head">
         <AnimalAvatar animal={animal} size={64} />
         <div>
-          <p className="persona-card__eyebrow">내 페르소나 카드</p>
+          <p className="persona-card__eyebrow">내 토키 카드</p>
           <h3 className="persona-card__name">{nickname}</h3>
         </div>
-        <AiBadge />
       </header>
       <section className="persona-card__section">
         <h4>🧡 성격</h4>

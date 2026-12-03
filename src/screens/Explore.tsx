@@ -8,13 +8,21 @@ const SWIPE_THRESHOLD = 90;
 export function Explore({
   queue,
   onSwipe,
+  undoCount,
+  onUndo,
+  canResetPassed,
+  passedCount,
   onResetPassed,
-  hasPassed,
 }: {
   queue: Match[];
   onSwipe: (profileId: string, liked: boolean) => void;
+  /** 되돌릴 수 있는 넘긴 프로필 수 (최대 3) */
+  undoCount: number;
+  onUndo: () => void;
+  /** '넘긴 프로필 다시 보기'를 지금 쓸 수 있는지 */
+  canResetPassed: boolean;
+  passedCount: number;
   onResetPassed: () => void;
-  hasPassed: boolean;
 }) {
   const [dx, setDx] = useState(0);
   const [leaving, setLeaving] = useState<'left' | 'right' | null>(null);
@@ -24,6 +32,19 @@ export function Explore({
   const [dragging, setDragging] = useState(false);
 
   const top = queue[0];
+
+  const undoButton = (
+    <button
+      className="undo-btn"
+      onClick={() => {
+        if (!leaving) onUndo();
+      }}
+      disabled={undoCount === 0}
+      aria-label={`방금 넘긴 프로필 되돌리기, ${undoCount}번 남음`}
+    >
+      ↶ 되돌리기{undoCount > 0 ? ` ${undoCount}` : ''}
+    </button>
+  );
   const profile = top ? getMockProfile(top.profileId) : undefined;
 
   const decide = (liked: boolean) => {
@@ -44,11 +65,12 @@ export function Explore({
           <div className="empty__emoji">🐾</div>
           <h2>지금은 더 볼 프로필이 없어요</h2>
           <p className="muted">대화방에서 이야기를 이어가거나, 넘긴 프로필을 다시 볼 수 있어요.</p>
-          {hasPassed && (
+          {canResetPassed && (
             <button className="btn btn--primary" onClick={onResetPassed}>
-              넘긴 프로필 다시 보기
+              넘긴 프로필 {passedCount}명 다시 보기
             </button>
           )}
+          {undoCount > 0 && undoButton}
         </div>
       </section>
     );
@@ -65,6 +87,15 @@ export function Explore({
           일치도란?
         </button>
       </div>
+
+      {canResetPassed && (
+        <div className="reset-banner" role="status">
+          <span>넘긴 프로필 {passedCount}명을 다시 볼 수 있어요</span>
+          <button className="link-btn" onClick={onResetPassed}>
+            다시 보기
+          </button>
+        </div>
+      )}
 
       <div className="deck">
         {queue[1] && <div className="swipe-card swipe-card--behind" aria-hidden />}
@@ -126,7 +157,10 @@ export function Explore({
         <button className="round-btn round-btn--no" onClick={() => decide(false)} aria-label="No, 다음 프로필">
           ✕
         </button>
-        <span className="muted small">← No · Yes →</span>
+        <div className="swipe-actions__middle">
+          <span className="muted small">← No · Yes →</span>
+          {undoButton}
+        </div>
         <button className="round-btn round-btn--yes" onClick={() => decide(true)} aria-label="Yes, 관심 있어요">
           ♥
         </button>
@@ -144,17 +178,17 @@ export function Explore({
 
       <Sheet
         open={pendingYes !== null}
-        title={`${pendingYes?.nickname ?? ''} 님의 AI 페르소나와 대화해 볼까요?`}
+        title={`${pendingYes?.nickname ?? ''} 님의 토키와 프리톡 해 볼까요?`}
         onClose={() => setPendingYes(null)}
       >
         <Notice title="대화 전 안내">
           <ul className="plain-list">
             <li>
-              먼저 상대의 <b>AI 페르소나</b>와 최대 5번 이야기할 수 있어요.
+              먼저 상대의 <b>토키</b>와 최대 5번 이야기할 수 있어요.
             </li>
-            <li>AI 페르소나는 실제 상대와 다를 수 있어요.</li>
+            <li>토키는 상대의 답변을 바탕으로 AI가 만든 캐릭터라 실제 상대와 다를 수 있어요.</li>
             <li>실제 대화를 시작하기 전까지 이 대화는 나만 볼 수 있어요.</li>
-            <li>AI 페르소나는 연애·심리 상담사가 아니에요.</li>
+            <li>토키는 연애·심리 상담사가 아니에요.</li>
           </ul>
         </Notice>
         <div className="bottom-actions bottom-actions--stack">
@@ -166,7 +200,7 @@ export function Explore({
               if (p) onSwipe(p.id, true);
             }}
           >
-            AI 페르소나와 대화 시작
+            프리톡 시작
           </button>
           <button className="btn btn--ghost btn--block" onClick={() => setPendingYes(null)}>
             조금 더 고민할게요

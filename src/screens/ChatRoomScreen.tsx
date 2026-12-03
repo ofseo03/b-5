@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { getMockProfile } from '../data/mockProfiles';
-import { AiBadge, AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
+import { AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
 import {
   addMessages,
   canTalkToPersona,
   makeMessage,
+  personaHasSpoken,
   remainingPersonaTurns,
   startRealChat,
   visibleMessages,
@@ -61,7 +62,7 @@ export function ChatRoomScreen({
     const pii = detectPersonalInfo(value);
     if (pii.length > 0) {
       if (isPersona) {
-        setError(`${pii.join(', ')}(으)로 보이는 내용이 있어요. AI 페르소나에게는 개인정보를 보내지 않아도 돼요.`);
+        setError(`${pii.join(', ')}(으)로 보이는 내용이 있어요. 토키에게는 개인정보를 보내지 않아도 돼요.`);
         return;
       }
       if (!force) {
@@ -74,7 +75,7 @@ export function ChatRoomScreen({
 
     if (isPersona) {
       const turn = room.personaTurns;
-      const reply = replyAsPersona(profile, value, turn);
+      const reply = replyAsPersona(profile, value, turn, personaHasSpoken(room));
       const extras: ChatMessage[] = [];
       if (reply.roleNotice) {
         extras.push(makeMessage('system', ROLE_NOTICE, 'persona', { kind: 'role', ownerOnly: true }));
@@ -98,7 +99,7 @@ export function ChatRoomScreen({
               next,
               makeMessage(
                 'system',
-                `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가거나, 방을 나가 다음 프로필을 볼 수 있어요.`,
+                `프리톡 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가거나, 방을 나가 다음 프로필을 볼 수 있어요.`,
                 'persona',
                 { kind: 'notice', ownerOnly: true },
               ),
@@ -152,7 +153,7 @@ export function ChatRoomScreen({
         <AnimalAvatar animal={profile.animal} size={36} />
         <div className="chat__who">
           <strong>{profile.nickname}</strong>
-          <span className="small muted">{isPersona ? '상대의 AI 페르소나' : '실제 상대'}</span>
+          <span className="small muted">{isPersona ? '상대의 토키' : '실제 상대'}</span>
         </div>
         <button className="btn btn--ghost btn--sm" onClick={() => setSheet('menu')} aria-label="메뉴">
           ⋯
@@ -161,9 +162,9 @@ export function ChatRoomScreen({
 
       {isPersona ? (
         <div className="chat__status chat__status--ai" role="status">
-          <AiBadge fixed />
+          <span className="chat__phase">프리톡</span>
           <span>
-            모의 대화 {room.personaTurns}/{MAX_PERSONA_TURNS} · 🔒 나만 보는 대화
+            {room.personaTurns}/{MAX_PERSONA_TURNS}회 · 🔒 나만 보는 대화
           </span>
         </div>
       ) : (
@@ -187,7 +188,7 @@ export function ChatRoomScreen({
 
       {roleToast && (
         <div className="toast" role="alert">
-          ℹ️ AI 페르소나는 상담사가 아니라 소개용이에요.
+          ℹ️ 토키는 상담사가 아니라 소개용이에요.
         </div>
       )}
 
@@ -235,8 +236,8 @@ export function ChatRoomScreen({
                 ? '미리보기 중에는 보낼 수 없어요'
                 : isPersona
                   ? canPersona
-                    ? `AI 페르소나에게 말 걸기 (남은 ${remainingPersonaTurns(room)}회)`
-                    : "모의 대화를 모두 사용했어요. '대화하기'를 눌러 보세요"
+                    ? `토키에게 말 걸기 (남은 ${remainingPersonaTurns(room)}회)`
+                    : "프리톡을 모두 사용했어요. '대화하기'를 눌러 보세요"
                   : '메시지 보내기'
             }
             aria-label="메시지 입력"
@@ -271,10 +272,10 @@ export function ChatRoomScreen({
         <Notice tone="warn" title="전환 전에 확인해 주세요">
           <ul className="plain-list">
             <li>
-              지금까지는 <b>AI 페르소나</b>와의 대화였어요. 실제 상대는 페르소나와 다를 수 있어요.
+              지금까지는 AI가 만든 <b>토키</b>와의 대화였어요. 실제 상대는 토키와 다를 수 있어요.
             </li>
             <li>
-              새 방이 아닌 <b>이 채팅방</b>에서 이어지며, 지금까지의 페르소나 대화가 <b>상대에게도 공개</b>돼요.
+              새 방이 아닌 <b>이 채팅방</b>에서 이어지며, 지금까지의 프리톡이 <b>상대에게도 공개</b>돼요.
             </li>
           </ul>
         </Notice>
@@ -286,7 +287,7 @@ export function ChatRoomScreen({
             확인했어요, 실제 대화 시작
           </button>
           <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
-            아직은 페르소나와 더 이야기할래요
+            아직은 토키와 더 이야기할래요
           </button>
         </div>
       </Sheet>
@@ -357,7 +358,7 @@ function MessageBubble({
   const mine = partnerView ? m.sender !== 'me' : m.sender === 'me';
   const label =
     m.sender === 'persona'
-      ? `🤖 ${partnerName}의 AI 페르소나`
+      ? `${partnerName} 님의 토키`
       : m.sender === 'partner'
         ? partnerName
         : myName;
