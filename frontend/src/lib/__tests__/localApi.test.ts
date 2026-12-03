@@ -25,16 +25,31 @@ async function answerAll(api: LocalApi, skip: string[] = []) {
 async function ready() {
   const api = new LocalApi({ persona: 0, partner: 0 });
   await api.deleteAll();
-  await api.signUp('산책하는 수달', 'otter', '123456');
+  await api.signUp('산책하는 수달', 'otter', '123456', 'male');
   await answerAll(api);
   return api;
 }
 
 describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
+  it('남성에게는 여성, 여성에게는 남성 가상 프로필만 추천한다', async () => {
+    const forMale = await (await ready()).recommendations();
+    expect(forMale.length).toBeGreaterThan(0);
+    expect(forMale.map((r) => r.profile.nickname)).toContain('이영희');
+
+    const api = new LocalApi({ persona: 0, partner: 0 });
+    await api.deleteAll();
+    await api.signUp('여성수달', 'otter', '123456', 'female');
+    await answerAll(api);
+    const forFemale = await api.recommendations();
+    expect(forFemale.map((r) => r.profile.nickname)).toContain('홍길동');
+    expect(forFemale.map((r) => r.profile.nickname)).not.toContain('이영희');
+    expect(forMale.map((r) => r.profile.nickname)).not.toContain('홍길동');
+  });
+
   it('온보딩은 질문 순서대로 하나씩만 받고, 완료 전에는 세션이 저장되지 않는다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter', '123456');
+    await api.signUp('산책하는 수달', 'otter', '123456', 'female');
     expect(await api.restore()).toBeNull();
 
     // 빈 답변·순서 위반·중복 답변은 백엔드와 같은 오류 코드로 거부
@@ -50,7 +65,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   it('온보딩 완료 시 5섹션 페르소나 카드가 확정된다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter', '123456');
+    await api.signUp('산책하는 수달', 'otter', '123456', 'female');
     const state = await api.getOnboarding();
     expect(state.draft?.answered).toEqual([]);
     expect(state.nextQuestion?.id).toBe('weekend');

@@ -868,41 +868,61 @@ p {
   max-width: 480px;
   transform: translateX(-50%);
 }
-/* 인트로 좌우 스와이프 미리보기 — 앱 컬럼 가장자리에 붙는 작은 패널.
-   드래그 중 clip-path로 서랍처럼 열리고, opacity는 드래그 거리에 비례해 페이드인/아웃된다 */
-.nav-preview--left,
-.nav-preview--right {
-  /* 궤도(동물 아바타·궤도선)보다 위 — 궤도가 패널을 가리지 않게 */
-  z-index: 1;
+/* 인트로 좌우 스와이프: 상자 없이 '회원가입'·'로그인' 글자만.
+   미는 거리에 맞춰 가장자리에서 밀려 들어오며 커지고 선명해진다 (위치·크기·투명도는 Onboarding.tsx에서 계산).
+   넘어갈 지점(SWIPE_THRESHOLD)을 지나면 분홍으로 바뀌며 한 번 톡 튄다 */
+.intro-word {
+  position: absolute;
   top: 50%;
-  bottom: auto;
-  width: 200px;
-  padding: 14px 18px;
-  transform: translateY(-50%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    var(--shadow);
-  transition: opacity var(--dur-fast) ease;
-  align-items: flex-start;
-}
-.nav-preview--left {
-  left: 0;
-  right: auto;
-  border-radius: 0 20px 20px 0;
-  border-right: 1px solid var(--line);
-}
-.nav-preview--right {
-  left: auto;
-  right: 0;
-  align-items: flex-end;
-  border-radius: 20px 0 0 20px;
-  border-left: 1px solid var(--line);
-}
-.nav-preview--left .nav-preview__title,
-.nav-preview--right .nav-preview__title {
-  font-size: 16px;
+  z-index: 1;
+  pointer-events: none;
+  font-size: 22px;
   font-weight: 800;
   color: var(--ink);
+  white-space: nowrap;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.intro-word--left {
+  left: 20px;
+  transform-origin: left center;
+}
+.intro-word--right {
+  right: 20px;
+  transform-origin: right center;
+}
+/* 놓친 드래그로 제자리 복귀할 때만 부드럽게 사라진다 (드래그 중에는 손가락을 바로 따라옴) */
+.intro-word--snap {
+  transition:
+    transform var(--dur-leave) var(--ease-spring),
+    opacity var(--dur-leave) ease;
+}
+.intro-word__text {
+  display: inline-block;
+  transition:
+    color var(--dur-fast) ease,
+    text-shadow var(--dur-fast) ease;
+}
+.intro-word.is-ready .intro-word__text {
+  color: var(--primary);
+  text-shadow: 0 0 14px rgba(255, 93, 115, 0.45);
+  animation: intro-word-pop 320ms var(--ease-spring);
+}
+@keyframes intro-word-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro-word.is-ready .intro-word__text {
+    animation: none;
+  }
 }
 .nav-preview.is-ready {
   border-color: rgba(255, 93, 115, 0.5);
@@ -2000,4 +2020,82 @@ p {
   .swipe-card--enter {
     animation: none !important;
   }
+}
+
+/* 비밀번호 보기/숨기기 버튼 */
+.password-wrap {
+  position: relative;
+}
+.password-wrap .input {
+  width: 100%;
+  padding-right: 52px;
+}
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.password-toggle[aria-pressed='true'] {
+  color: var(--primary);
+}
+
+/* 회원가입 성별 선택 (남성 / 여성) */
+.gender-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.gender-toggle__btn {
+  height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    background var(--dur-fast) ease;
+}
+.gender-toggle__btn.is-selected {
+  border-color: var(--primary);
+  background: rgba(255, 93, 115, 0.12);
+  color: var(--primary);
+}
+
+/* 내 카드 맨 아래: 원래 화면(프로필 둘러보기)으로 돌아가는 동그라미 X 버튼 */
+.round-close {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: 8px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease;
+}
+.round-close:hover,
+.round-close:focus-visible {
+  color: var(--ink);
+  border-color: var(--muted);
 }
