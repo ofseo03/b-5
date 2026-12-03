@@ -1,4 +1,4 @@
-import type { Answer, Message, NewMessage, Persona, Recommendation, Room, User } from '../domain/model.js';
+import type { Answer, Message, NewMessage, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
 import type { AnimalId, PersonaCard } from '../domain/types.js';
 
 /**
@@ -34,8 +34,13 @@ export interface Store {
   savePersona(userId: string, answers: Answer[], persona: PersonaCard): Promise<void>;
   getPersona(userId: string): Promise<Persona | null>;
 
-  recommend(userId: string, limit: number): Promise<Recommendation[]>;
+  /** 추천 목록. includeMock이 false면 가상 프로필을 뺀다 */
+  recommend(userId: string, limit: number, includeMock?: boolean): Promise<Recommendation[]>;
   swipe(swiperId: string, targetId: string, liked: boolean): Promise<void>;
+  /** 그날(`day`, YYYY-MM-DD) 넘긴 프로필 수 (Yes·No 모두). '다시 보기'와 상관없이 센다 */
+  getDailySwipes(userId: string, day: string): Promise<number>;
+  /** 그날 넘긴 수를 1 늘리고 새 값을 돌려준다 */
+  addDailySwipe(userId: string, day: string): Promise<number>;
   /** 넘긴(No) 기록을 지워 다시 볼 수 있게 한다 */
   resetPassed(userId: string): Promise<void>;
 
@@ -46,10 +51,27 @@ export interface Store {
   closeRoom(roomId: string, userId: string): Promise<void>;
 
   addMessage(message: NewMessage): Promise<Message>;
+  /** initiator가 실제 대화를 요청한다. 이미 요청했으면 그대로 */
+  requestRealChat(roomId: string, userId: string): Promise<Room>;
+  /** partner가 요청을 수락해 같은 방에서 실제 대화를 시작한다. 요청이 없으면 거절 */
   startRealChat(roomId: string, userId: string): Promise<Room>;
   visibleMessages(roomId: string, viewerId: string): Promise<Message[]>;
   /** 페르소나 응답 생성용: 페르소나 단계 대화 기록 */
   personaHistory(roomId: string): Promise<Message[]>;
+
+  /**
+   * 차단. 두 사람 사이의 열린 방을 닫고(차단한 사람이 닫은 것으로), 이후 서로 추천에 나오지 않으며 새 방을 열 수 없다.
+   * 이미 차단했다면 아무것도 하지 않는다.
+   */
+  block(blockerId: string, blockedId: string): Promise<void>;
+  /** 내가 차단한 사람 목록 (최근 순) */
+  listBlocks(blockerId: string): Promise<{ userId: string; createdAt: Date }[]>;
+  /** 차단 풀기. 닫힌 방은 다시 열지 않는다. 차단하지 않았다면 아무것도 하지 않는다 */
+  unblock(blockerId: string, blockedId: string): Promise<void>;
+  /** 두 사람 중 누구라도 상대를 차단했는지 */
+  isBlocked(a: string, b: string): Promise<boolean>;
+  /** 신고 기록. 계정을 지워도 남는다 */
+  addReport(report: NewReport): Promise<void>;
 
   close(): Promise<void>;
 }

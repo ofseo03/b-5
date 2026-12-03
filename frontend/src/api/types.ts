@@ -1,3 +1,4 @@
+import type { ReportReason } from '../data/reportReasons';
 import type { AnimalId, Answer, ChatMessage, PersonaCard } from '../types';
 
 /** 백엔드 API(backend/README.md)와 같은 모양의 데이터 */
@@ -15,11 +16,28 @@ export interface PublicProfile {
   isMock?: boolean;
 }
 
+export interface BlockedProfile {
+  profile: PublicProfile;
+  blockedAt: number;
+}
+
 export interface Recommendation {
   profile: PublicProfile;
   score: number;
   common: string[];
   different: string[];
+}
+
+/** 하루 프로필 제한 (서버 설정, 제한이 없으면 null) */
+export interface DailyQuota {
+  limit: number;
+  used: number;
+  remaining: number;
+}
+
+export interface RecommendationPage {
+  items: Recommendation[];
+  daily: DailyQuota | null;
 }
 
 export interface RoomView {
@@ -31,6 +49,8 @@ export interface RoomView {
   personaTurns: number;
   maxPersonaTurns: number;
   createdAt: number;
+  /** '대화하기'로 실제 대화를 요청한 시각. 상대(partner)가 수락하면 실제 대화가 시작된다 */
+  realRequestedAt?: number | null;
   realStartedAt: number | null;
   lastMessage?: ChatMessage | null;
 }
@@ -101,14 +121,30 @@ export interface Api {
   getOnboarding(): Promise<OnboardingState>;
   /** 온보딩 답변 하나를 제출 — 꼬리 질문/다음 질문/완료를 응답으로 받는다 */
   answerOnboarding(answer: Answer): Promise<OnboardingResult>;
-  recommendations(): Promise<Recommendation[]>;
+  /** 추천 목록과 오늘 남은 프로필 수 (하루 제한이 있으면 남은 수만큼만) */
+  recommendations(): Promise<RecommendationPage>;
+  /** 첫 마디 추천 (내 카드와 상대 카드를 보고 최대 3개) */
+  icebreakers(roomId: string): Promise<string[]>;
   swipe(targetId: string, liked: boolean): Promise<RoomView | null>;
   resetPassed(): Promise<void>;
   listRooms(): Promise<RoomView[]>;
   getRoom(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
   send(roomId: string, text: string, confirmPersonalInfo?: boolean): Promise<{ room: RoomView; messages: ChatMessage[] }>;
+  /** '대화하기': 실제 대화 요청 (가상 프로필은 바로 수락해 실제 대화가 시작된다) */
   switchToReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
+  /** 요청을 받은 사람(partner)이 수락한다 */
+  acceptReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
+  /** 요청을 받은 사람(partner)이 거절한다. 방이 닫힌다 */
+  declineReal(roomId: string): Promise<void>;
   leave(roomId: string): Promise<void>;
+  /** 차단: 열린 방이 닫히고, 서로 추천에 나오지 않는다. 상대에게 알리지 않는다 */
+  block(targetId: string): Promise<void>;
+  /** 신고: 기록을 남기고 차단도 함께 한다 */
+  report(input: { targetId: string; roomId?: string; reason: ReportReason; detail?: string }): Promise<void>;
+  /** 내가 차단한 사람 목록 */
+  listBlocks(): Promise<BlockedProfile[]>;
+  /** 차단 풀기 (닫힌 대화방은 다시 열리지 않는다) */
+  unblock(targetId: string): Promise<void>;
   deleteAll(): Promise<void>;
   subscribe(listener: (e: ApiEvent) => void): () => void;
 }

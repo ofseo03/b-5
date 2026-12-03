@@ -54,7 +54,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.query("DELETE FROM chat_rooms; DELETE FROM swipes; DELETE FROM users WHERE NOT is_mock;");
+  await db.query("DELETE FROM reports; DELETE FROM blocks; DELETE FROM chat_rooms; DELETE FROM swipes; DELETE FROM users WHERE NOT is_mock;");
 });
 
 describe('스키마 가드레일', () => {
@@ -179,7 +179,12 @@ describe('채팅방', () => {
     expect(await visible(room.id, HONG)).toHaveLength(0);
     await expect(say(room.id, me, '실제 대화', 'real')).rejects.toThrow(/has not started/);
 
-    const switched = (await db.query('SELECT * FROM start_real_chat($1, $2)', [room.id, me])).rows[0];
+    // 요청만으로는 아무것도 보이지 않고, partner가 수락해야 같은 방에서 전환된다
+    const requested = (await db.query('SELECT * FROM request_real_chat($1, $2)', [room.id, me])).rows[0];
+    expect(requested.mode).toBe('persona');
+    expect(requested.real_requested_at).not.toBeNull();
+    expect(await visible(room.id, HONG)).toHaveLength(0);
+    const switched = (await db.query('SELECT * FROM start_real_chat($1, $2)', [room.id, HONG])).rows[0];
     expect(switched.id).toBe(room.id);
     expect(switched.mode).toBe('real');
 
@@ -204,10 +209,25 @@ describe('채팅방', () => {
     const me = await newUser();
     const stranger = await newUser('지나가는 곰', 'bear');
     const room = await newRoom(me, HONG);
-    await db.query('SELECT start_real_chat($1, $2)', [room.id, me]);
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await db.query('SELECT start_real_chat($1, $2)', [room.id, HONG]);
     await expect(say(room.id, stranger, '끼어들기', 'real')).rejects.toThrow(/1:1 only/);
     expect(await visible(room.id, stranger)).toHaveLength(0);
     await expect(db.query('SELECT start_real_chat($1, $2)', [room.id, stranger])).rejects.toThrow(/not a room member/);
+  });
+
+  it('실제 대화는 initiator가 요청하고 partner만 수락한다', async () => {
+    const me = await newUser();
+    const room = await newRoom(me, HONG);
+    await expect(db.query('SELECT start_real_chat($1, $2)', [room.id, HONG])).rejects.toThrow(/was not requested/);
+    await expect(db.query('SELECT request_real_chat($1, $2)', [room.id, HONG])).rejects.toThrow(/only the initiator/);
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await expect(db.query('SELECT start_real_chat($1, $2)', [room.id, me])).rejects.toThrow(/only the partner/);
+    // 요청 없이 mode만 바꿀 수 없다
+    const other = await newRoom(await newUser('책 읽는 곰', 'bear'), YOUNGHEE);
+    await expect(
+      db.query("UPDATE chat_rooms SET mode = 'real', real_started_at = now() WHERE id = $1", [other.id]),
+    ).rejects.toThrow(/chat_rooms_real_needs_request/);
   });
 
   it('메시지는 수정할 수 없고, 닫힌 방에는 쓸 수 없다', async () => {
@@ -219,5 +239,76 @@ describe('채팅방', () => {
     await expect(say(room.id, me, '또 안녕')).rejects.toThrow(/closed/);
     // 방을 나가면 같은 상대와 새 방을 열 수 있다
     await expect(newRoom(me, HONG)).resolves.toBeTruthy();
+  });
+});
+
+describe('온보딩 진행 상태', () => {
+  it('온보딩 진행 상태를 JSON으로 저장하고, 사용자를 지우면 같이 지워진다', async () => {
+    const me = await newUser();
+    const draft = { answers: [{ questionId: 'weekend', text: '카페' }], card: { hobbies: ['카페'] }, pendingFollowUp: null, followUpsUsed: 0 };
+    await db.query('INSERT INTO onboarding_drafts (user_id, draft) VALUES ($1, $2)', [me, JSON.stringify(draft)]);
+    expect((await db.query('SELECT draft FROM onboarding_drafts WHERE user_id = $1', [me])).rows[0].draft).toEqual(draft);
+    await db.query('DELETE FROM users WHERE id = $1', [me]);
+    expect((await db.query('SELECT count(*)::int AS n FROM onboarding_drafts')).rows[0].n).toBe(0);
+  });
+});
+
+describe('하루 프로필 제한', () => {
+  it('날짜별 횟수를 하나씩 올리고, 음수는 저장할 수 없다', async () => {
+    const me = await newUser();
+    const add = () =>
+      db.query(
+        `INSERT INTO daily_swipes (user_id, day, count) VALUES ($1, '2026-12-01', 1)
+         ON CONFLICT (user_id, day) DO UPDATE SET count = daily_swipes.count + 1 RETURNING count`,
+        [me],
+      );
+    expect((await add()).rows[0].count).toBe(1);
+    expect((await add()).rows[0].count).toBe(2);
+    await expect(db.query("INSERT INTO daily_swipes (user_id, day, count) VALUES ($1, '2026-12-02', -1)", [me])).rejects.toThrow();
+  });
+});
+
+describe('신고 · 차단', () => {
+  const block = (a, b) => db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [a, b]);
+
+  it('차단하면 열린 방이 닫히고, 새 방을 열 수 없다', async () => {
+    const me = await newUser();
+    const room = await newRoom(me, HONG);
+    await block(me, HONG);
+    const { rows } = await db.query('SELECT closed_at, closed_by FROM chat_rooms WHERE id = $1', [room.id]);
+    expect(rows[0].closed_at).not.toBeNull();
+    expect(rows[0].closed_by).toBe(me);
+    await expect(newRoom(me, HONG)).rejects.toThrow(/blocked/);
+    await expect(newRoom(HONG, me)).rejects.toThrow(/blocked/);
+  });
+
+  it('차단한 사이는 서로의 추천에 나오지 않는다', async () => {
+    const me = await newUser();
+    const other = await newUser('책 읽는 곰', 'bear');
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await newPersona(other, ['카페 탐방'], ['배려']);
+    await block(other, me);
+    const mine = (await db.query('SELECT user_id FROM recommend_profiles($1)', [me])).rows.map((r) => r.user_id);
+    const theirs = (await db.query('SELECT user_id FROM recommend_profiles($1)', [other])).rows.map((r) => r.user_id);
+    expect(mine).not.toContain(other);
+    expect(theirs).not.toContain(me);
+    expect(mine).toContain(YOUNGHEE);
+  });
+
+  it('자기 자신은 차단할 수 없다', async () => {
+    const me = await newUser();
+    await expect(block(me, me)).rejects.toThrow();
+  });
+
+  it('신고 사유는 정해진 것만, 계정을 지워도 신고 기록은 남는다', async () => {
+    const me = await newUser();
+    const other = await newUser('책 읽는 곰', 'bear');
+    const ins = (reason) =>
+      db.query('INSERT INTO reports (reporter_id, target_id, reason, detail) VALUES ($1, $2, $3, $4)', [me, other, reason, '불쾌한 말']);
+    await expect(ins('weird')).rejects.toThrow();
+    await ins('abuse');
+    await db.query('DELETE FROM users WHERE id = $1', [other]);
+    const { rows } = await db.query('SELECT reporter_id, target_id, status FROM reports');
+    expect(rows).toEqual([{ reporter_id: me, target_id: null, status: 'open' }]);
   });
 });

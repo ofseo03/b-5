@@ -62,6 +62,11 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(letters.body.error.code).toBe('invalid_password');
     });
 
+    it('개인정보로 보이는 닉네임을 거절한다', async () => {
+      const res = await request(app).post('/api/users').send({ nickname: 'a@b.co', animal: 'cat', password: '123456' }).expect(422);
+      expect(res.body.error.code).toBe('personal_info');
+    });
+
     it('토큰 없이는 내 정보에 접근할 수 없다', async () => {
       await request(app).get('/api/me').expect(401);
       await request(app).get('/api/me').set({ Authorization: 'Bearer forged.token' }).expect(401);
@@ -133,6 +138,14 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
           expect(hasAssertiveLabel([...p.personality, p.tone].join(' '))).toBe(false);
         }
       }
+    });
+
+    it('개인정보가 든 답변은 카드 작성 전에 거절하고, 진행 상태도 그대로다', async () => {
+      const { auth } = await signUp(app);
+      const res = await answerOnboarding(app, auth, { questionId: 'weekend', text: '010-1234-5678로 연락 주세요' }).expect(422);
+      expect(res.body.error).toMatchObject({ code: 'personal_info', details: { questionId: 'weekend' } });
+      // 같은 질문에 다시 답할 수 있다
+      await answerOnboarding(app, auth, ANSWERS[0]).expect(200);
     });
 
     it('질문 순서를 어기거나 이미 답한 질문은 거절한다', async () => {
@@ -217,6 +230,38 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(res.body.error.code).toBe('persona_turn_limit');
     });
 
+    it('평가·상담성 질문에는 본인에게만 보이는 역할 안내와 고정 답변을 준다', async () => {
+      const { me, roomId } = await openRoom();
+      const res = await send(me.auth, roomId, '이 사람과 잘될 확률은 어느 정도야?').expect(201);
+      const role = res.body.messages.find((m: { kind?: string }) => m.kind === 'role');
+      expect(role).toMatchObject({ sender: 'system', ownerOnly: true });
+      expect(role.text).toMatch('상담사가 아니');
+      expect(res.body.messages.find((m: { sender: string }) => m.sender === 'persona').text).toMatch('판단은 드릴 수 없어요');
+    });
+
+    it('위기 신호에는 본인에게만 보이는 상담 기관 안내를 붙인다', async () => {
+      const { me, roomId } = await openRoom();
+      const res = await send(me.auth, roomId, '요즘 너무 힘들어서 죽고 싶어요').expect(201);
+      const notice = res.body.messages.find((m: { text: string }) => m.text.includes('109'));
+      expect(notice).toMatchObject({ sender: 'system', kind: 'role', ownerOnly: true });
+    });
+
+    it('페르소나에게는 개인정보를 보낼 수 없다', async () => {
+      const { me, roomId } = await openRoom();
+      const res = await send(me.auth, roomId, '제 번호는 010-1234-5678이에요').expect(422);
+      expect(res.body.error.code).toBe('personal_info');
+      const room = await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(200);
+      expect(room.body.room.personaTurns).toBe(0);
+    });
+
+    it('실제 대화에서 연락처는 확인을 거쳐야 보낼 수 있다', async () => {
+      const { me, roomId } = await openRoom();
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      const res = await send(me.auth, roomId, '제 번호 010-2222-3333').expect(409);
+      expect(res.body.error.code).toBe('personal_info_confirm');
+      await send(me.auth, roomId, '제 번호 010-2222-3333', { confirmPersonalInfo: true }).expect(201);
+    });
+
     it('공개 규칙: 실제 대화 전 상대는 방도 메시지도 볼 수 없고, 전환 후 같은 방에서 모두 본다', async () => {
       const me = await onboard(app, '산책하는 수달');
       const other = await onboard(app, '책 읽는 곰');
@@ -230,8 +275,22 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(404);
       await send(other.auth, roomId, '끼어들기').expect(404);
 
+      // '대화하기' = 요청. 상대 목록에 요청이 나타나지만, 수락 전에는 메시지를 볼 수 없다
       const sw = await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
-      expect(sw.body.room).toMatchObject({ id: roomId, mode: 'real' });
+      expect(sw.body.room).toMatchObject({ id: roomId, mode: 'persona' });
+      expect(sw.body.room.realRequestedAt).toEqual(expect.any(Number));
+      expect(sw.body.safetyTips.length).toBeGreaterThan(3);
+      const pending = await request(app).get('/api/rooms').set(other.auth).expect(200);
+      expect(pending.body.items).toMatchObject([{ id: roomId, role: 'partner', mode: 'persona' }]);
+      const peek = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
+      expect(peek.body.messages).toEqual([]);
+      await send(other.auth, roomId, '수락 전에 끼어들기').expect(403);
+      // 요청 중에도 initiator는 페르소나와 계속 대화할 수 있다
+      await send(me.auth, roomId, '요청 보낸 뒤 한마디').expect(201);
+
+      const acc = await request(app).post(`/api/rooms/${roomId}/accept`).set(other.auth).expect(200);
+      expect(acc.body.room).toMatchObject({ id: roomId, mode: 'real', role: 'partner' });
+      expect(acc.body.safetyTips.length).toBeGreaterThan(3);
 
       const seen = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
       expect(seen.body.room).toMatchObject({ id: roomId, role: 'partner', mode: 'real' });
@@ -246,6 +305,34 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await send(other.auth, roomId, '안녕하세요!').expect(201);
       const mine = await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(200);
       expect(mine.body.messages.at(-1)).toMatchObject({ sender: 'partner', text: '안녕하세요!', phase: 'real' });
+    });
+
+    it('요청 규칙: initiator만 요청, partner만 수락·거절, 요청 없이는 수락 불가', async () => {
+      const me = await onboard(app, '산책하는 수달');
+      const other = await onboard(app, '책 읽는 곰');
+      const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
+      const roomId = body.room.id;
+      // 요청 전에는 partner에게 방이 없는 것과 같다
+      await request(app).post(`/api/rooms/${roomId}/accept`).set(other.auth).expect(404);
+      await request(app).post(`/api/rooms/${roomId}/accept`).set(me.auth).expect(403);
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      // 다시 눌러도 같은 요청
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(other.auth).expect(403);
+      await request(app).post(`/api/rooms/${roomId}/decline`).set(me.auth).expect(403);
+    });
+
+    it('거절하면 방이 닫히고, 요청한 쪽에는 나간 방처럼 보인다', async () => {
+      const me = await onboard(app, '산책하는 수달');
+      const other = await onboard(app, '책 읽는 곰');
+      const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
+      const roomId = body.room.id;
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      await request(app).post(`/api/rooms/${roomId}/decline`).set(other.auth).expect(204);
+      for (const who of [me, other]) {
+        await request(app).get(`/api/rooms/${roomId}`).set(who.auth).expect(410);
+        expect((await request(app).get('/api/rooms').set(who.auth)).body.items).toEqual([]);
+      }
     });
 
     it('가상 프로필 상대는 실제 대화에서 데모 응답을 보낸다', async () => {
@@ -271,9 +358,188 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await request(app).get('/api/me').set(me.auth).expect(401);
     });
   });
+
+  describe('신고 · 차단', () => {
+    const recIds = async (auth: object) =>
+      (await request(app).get('/api/recommendations').set(auth)).body.items.map((x: { profile: { id: string } }) => x.profile.id);
+
+    /** 두 실제 사용자가 실제 대화 중인 방 */
+    async function realRoom() {
+      const me = await onboard(app, '산책하는 수달');
+      const other = await onboard(app, '책 읽는 곰');
+      const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
+      await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth).expect(200);
+      await request(app).post(`/api/rooms/${body.room.id}/accept`).set(other.auth).expect(200);
+      return { me, other, roomId: body.room.id as string };
+    }
+
+    it('차단하면 방이 닫히고, 서로 추천에 나오지 않으며, 다시 이어질 수 없다', async () => {
+      const { me, other, roomId } = await realRoom();
+      // 페르소나 주인(partner)도 실제 대화가 시작된 방에서 상대를 차단할 수 있다
+      await request(app).post('/api/blocks').set(other.auth).send({ targetId: me.user.id }).expect(204);
+
+      for (const who of [me, other]) {
+        await request(app).get(`/api/rooms/${roomId}`).set(who.auth).expect(410);
+        expect((await request(app).get('/api/rooms').set(who.auth)).body.items).toEqual([]);
+      }
+      expect(await recIds(me.auth)).not.toContain(other.user.id);
+      expect(await recIds(other.auth)).not.toContain(me.user.id);
+      // 차단당한 쪽에는 차단 사실을 알리지 않는다 (없는 프로필처럼 404)
+      const sw = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(404);
+      expect(sw.body.error.code).toBe('not_found');
+      // 같은 차단을 다시 해도 괜찮다
+      await request(app).post('/api/blocks').set(other.auth).send({ targetId: me.user.id }).expect(204);
+    });
+
+    it('가상 프로필도 차단할 수 있고, 자기 자신은 차단할 수 없다', async () => {
+      const { me, roomId } = await openRoom();
+      await request(app).post('/api/blocks').set(me.auth).send({ targetId: HONG }).expect(204);
+      await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(410);
+      expect(await recIds(me.auth)).not.toContain(HONG);
+      await request(app).post('/api/blocks').set(me.auth).send({ targetId: me.user.id }).expect(404);
+    });
+
+    it('차단 목록을 보고 풀 수 있다: 다시 추천에 나오지만 닫힌 방은 그대로', async () => {
+      const { me, roomId } = await openRoom();
+      await request(app).post('/api/blocks').set(me.auth).send({ targetId: HONG }).expect(204);
+      const list = await request(app).get('/api/blocks').set(me.auth).expect(200);
+      expect(list.body.items).toMatchObject([{ profile: { id: HONG, nickname: '홍길동' }, blockedAt: expect.any(Number) }]);
+      expect(Object.keys(list.body.items[0].profile).sort()).toEqual(['animal', 'id', 'intro', 'isMock', 'nickname']);
+
+      // 차단 중에는 다시 이어질 수 없다
+      await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true }).expect(404);
+
+      await request(app).delete(`/api/blocks/${HONG}`).set(me.auth).expect(204);
+      expect((await request(app).get('/api/blocks').set(me.auth)).body.items).toEqual([]);
+      // 닫힌 방은 그대로, 다시 Yes를 누르면 새 방이 열린다
+      await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(410);
+      const again = await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true }).expect(201);
+      expect(again.body.room.id).not.toBe(roomId);
+    });
+
+    it('내가 풀어도 상대가 나를 차단했다면 여전히 서로 보이지 않는다', async () => {
+      const me = await onboard(app, '산책하는 수달');
+      const other = await onboard(app, '책 읽는 곰');
+      await request(app).post('/api/blocks').set(me.auth).send({ targetId: other.user.id }).expect(204);
+      await request(app).post('/api/blocks').set(other.auth).send({ targetId: me.user.id }).expect(204);
+      await request(app).delete(`/api/blocks/${other.user.id}`).set(me.auth).expect(204);
+      expect(await recIds(me.auth)).not.toContain(other.user.id);
+      await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(404);
+      // 남의 차단 목록에는 영향을 주지 않는다
+      expect((await request(app).get('/api/blocks').set(other.auth)).body.items).toHaveLength(1);
+    });
+
+    it('신고하면 기록이 남고 차단도 된다', async () => {
+      const { me, other, roomId } = await realRoom();
+      const res = await request(app)
+        .post('/api/reports')
+        .set(me.auth)
+        .send({ targetId: other.user.id, roomId, reason: 'money', detail: '외부 링크로 송금을 요구했어요' })
+        .expect(201);
+      expect(res.body).toEqual({ blocked: true });
+      await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(410);
+      expect(await recIds(me.auth)).not.toContain(other.user.id);
+      if (store instanceof MemoryStore) {
+        expect(store.reports).toEqual([
+          { reporterId: me.user.id, targetId: other.user.id, roomId, reason: 'money', detail: '외부 링크로 송금을 요구했어요' },
+        ]);
+      }
+      // 이미 나간(닫힌) 방이어도 근거로 다시 신고할 수 있다
+      await request(app).post('/api/reports').set(me.auth).send({ targetId: other.user.id, roomId, reason: 'abuse' }).expect(201);
+    });
+
+    it('신고 사유·내용 길이·방을 검사한다', async () => {
+      const { me, other, roomId } = await realRoom();
+      const send = (body: object) => request(app).post('/api/reports').set(me.auth).send({ targetId: other.user.id, ...body });
+      expect((await send({ reason: 'weird' }).expect(422)).body.error.code).toBe('invalid_reason');
+      expect((await send({ reason: 'abuse', detail: 'x'.repeat(301) }).expect(422)).body.error.code).toBe('invalid_detail');
+      // 다른 사람의 방을 근거로 댈 수 없다
+      const third = await onboard(app, '노래하는 새');
+      await request(app).post('/api/reports').set(third.auth).send({ targetId: other.user.id, roomId, reason: 'abuse' }).expect(404);
+      // 방 없이도 신고할 수 있다
+      await send({ reason: 'fake' }).expect(201);
+    });
+
+    it('메타 정보에 신고 사유 목록이 있다', async () => {
+      const { body } = await request(app).get('/api/meta').expect(200);
+      expect(body.reportReasons.map((r: { id: string }) => r.id)).toEqual(['abuse', 'sexual', 'personal_info', 'money', 'fake', 'other']);
+    });
+  });
+
+  async function openRoom() {
+    const me = await onboard(app);
+    const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true });
+    return { me, roomId: body.room.id as string };
+  }
+});
+
+describe('하루 프로필 제한', () => {
+  it('하루 한도만큼만 넘길 수 있고, 다시 보기로는 늘지 않으며, 다음 날(KST) 다시 채워진다', async () => {
+    let now = new Date('2026-12-01T14:00:00Z'); // KST 23:00
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), {
+      mockReplyDelayMs: 0,
+      dailySwipeLimit: 3,
+      now: () => now,
+    });
+    const app = createApp(service, new TokenSigner('t'));
+    const { auth } = await onboard(app);
+    const recs = async () => (await request(app).get('/api/recommendations').set(auth).expect(200)).body;
+
+    const first = await recs();
+    expect(first.daily).toEqual({ limit: 3, used: 0, remaining: 3 });
+    expect(first.items).toHaveLength(3);
+    for (const item of first.items) {
+      await request(app).post('/api/swipes').set(auth).send({ targetId: item.profile.id, liked: false }).expect(201);
+    }
+    const done = await recs();
+    expect(done).toEqual({ items: [], daily: { limit: 3, used: 3, remaining: 0 } });
+    const blocked = await request(app).post('/api/swipes').set(auth).send({ targetId: HONG, liked: true }).expect(429);
+    expect(blocked.body.error.code).toBe('daily_limit');
+
+    // 넘긴 프로필 다시 보기는 오늘 횟수를 되돌리지 않는다
+    await request(app).delete('/api/swipes/passed').set(auth).expect(204);
+    expect((await recs()).daily.remaining).toBe(0);
+
+    now = new Date('2026-12-01T15:00:00Z'); // KST 다음 날 00:00
+    const next = await recs();
+    expect(next.daily).toEqual({ limit: 3, used: 0, remaining: 3 });
+    expect(next.items).toHaveLength(3);
+  });
+
+  it('한도가 0이면 제한이 없다 (daily: null)', async () => {
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
+    const { auth } = await onboard(app);
+    const { body } = await request(app).get('/api/recommendations').set(auth).expect(200);
+    expect(body.daily).toBeNull();
+    expect(body.items.length).toBeGreaterThan(3);
+  });
 });
 
 describe('가드레일', () => {
+  it('평가·상담성 질문은 LLM 페르소나 엔진에 보내지 않는다', async () => {
+    const calls: string[] = [];
+    const engine = {
+      name: 'spy',
+      reply: async ({ userText }: { userText: string }) => {
+        calls.push(userText);
+        return '안녕하세요';
+      },
+    };
+    const app = createApp(new BFiveService(new MemoryStore(), engine, makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('t'));
+    const me = await onboard(app);
+    const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true });
+    await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: '우리 궁합 어때?' }).expect(201);
+    await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: '주말엔 뭐 해요?' }).expect(201);
+    expect(calls).toEqual(['주말엔 뭐 해요?']);
+  });
+
+  it('메타 정보에 안전 수칙과 역할 안내가 있다', async () => {
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
+    const { body } = await request(app).get('/api/meta').expect(200);
+    expect(body.safetyTips.length).toBeGreaterThan(3);
+    expect(body.roleNotice).toMatch('상담사가 아니');
+  });
+
   it('위치·공유·그룹 관련 경로가 없다', async () => {
     const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
     const { auth } = await signUp(app);

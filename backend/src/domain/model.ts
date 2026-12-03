@@ -1,4 +1,5 @@
 import type { AnimalId, Answer, PersonaCard } from './types.js';
+import type { ReportReason } from './report.js';
 
 export interface User {
   id: string;
@@ -18,6 +19,8 @@ export interface Room {
   partnerId: string;
   mode: 'persona' | 'real';
   personaTurns: number;
+  /** initiator가 실제 대화를 요청한 시각. partner가 수락하면 실제 대화가 시작된다 */
+  realRequestedAt: Date | null;
   realStartedAt: Date | null;
   closedAt: Date | null;
   createdAt: Date;
@@ -52,6 +55,15 @@ export interface Recommendation {
 
 export type { Answer };
 
+/** 신고 한 건 */
+export interface NewReport {
+  reporterId: string;
+  targetId: string;
+  roomId: string | null;
+  reason: ReportReason;
+  detail: string;
+}
+
 /** 서비스 규칙 위반 (DB 트리거와 같은 규칙) */
 export class RuleError extends Error {
   constructor(
@@ -64,6 +76,8 @@ export class RuleError extends Error {
       | 'not_member'
       | 'room_exists'
       | 'follow_up_limit'
+      | 'blocked'
+      | 'real_not_requested'
       | 'invalid',
     message: string,
   ) {

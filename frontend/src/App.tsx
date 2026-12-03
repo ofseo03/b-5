@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ApiError, createApi, type Recommendation, type RoomView, type Session } from './api';
+import { ApiError, createApi, type Recommendation, type DailyQuota, type RoomView, type Session } from './api';
 import { Notice } from './components/ui';
 import { ScreenTransition, type TrDir } from './components/Transition';
 import { ChatList } from './screens/ChatList';
@@ -53,6 +53,10 @@ export default function App() {
   const [rooms, setRooms] = useState<RoomView[]>([]);
   const [hasPassed, setHasPassed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 처리 결과 알림 (신고·차단·요청 거절 등) */
+  const [notice, setNotice] = useState<string | null>(null);
+  /** 오늘 남은 프로필 수 (서버 하루 제한) */
+  const [daily, setDaily] = useState<DailyQuota | null>(null);
   const [myStatus, setMyStatus] = useState('');
   const swipingIds = useRef(new Set<string>());
 
@@ -95,7 +99,8 @@ export default function App() {
     if (!session?.persona) return;
     try {
       const [q, r] = await Promise.all([api.recommendations(), api.listRooms()]);
-      setQueue(q);
+      setQueue(q.items);
+      setDaily(q.daily);
       setRooms(r);
     } catch (err) {
       fail(err);
@@ -147,9 +152,15 @@ export default function App() {
       const room = await api.swipe(profileId, liked);
       if (!liked) setHasPassed(true);
       setQueue((q) => q.filter((x) => x.profile.id !== profileId));
+      setDaily((d) => (d ? { ...d, used: d.used + 1, remaining: Math.max(0, d.remaining - 1) } : d));
       if (room) setView({ name: 'chat', roomId: room.id });
       return true;
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'daily_limit') {
+        setQueue([]);
+        setDaily((d) => (d ? { ...d, used: d.limit, remaining: 0 } : d));
+        return false;
+      }
       fail(err);
       return false;
     } finally {
@@ -212,6 +223,10 @@ export default function App() {
             }
             setView({ name: 'main', tab: 'explore' });
           }}
+          onClosed={(message) => {
+            setNotice(message);
+            setView({ name: 'main', tab: 'chats' });
+          }}
         />
       ) : null;
       break;
@@ -226,6 +241,12 @@ export default function App() {
           <ScreenTransition changeKey={tab} dirOf={tabDirOf}>
           {tab === 'explore' && (
             <Explore
+              api={api}
+              daily={daily}
+              onBlocked={(profileId, message) => {
+                setQueue((q) => q.filter((x) => x.profile.id !== profileId));
+                setNotice(message);
+              }}
               queue={queue}
               rooms={rooms}
               me={session ? { nickname: session.user.nickname, animal: session.user.animal, status: myStatus } : null}
@@ -258,6 +279,11 @@ export default function App() {
               onBack={() => setView({ name: 'main', tab: 'explore' })}
               onRetakeQuestions={() => setView({ name: 'questions' })}
               onReset={handleReset}
+              loadBlocks={() => api.listBlocks()}
+              onUnblock={async (id) => {
+                await api.unblock(id);
+                void refresh();
+              }}
             />
           )}
           </ScreenTransition>
@@ -274,6 +300,16 @@ export default function App() {
           <Notice tone="warn">
             {error}{' '}
             <button className="link-btn" onClick={() => setError(null)}>
+              닫기
+            </button>
+          </Notice>
+        </div>
+      )}
+      {notice && (
+        <div className="app-error" role="status">
+          <Notice tone="safe">
+            {notice}{' '}
+            <button className="link-btn" onClick={() => setNotice(null)}>
               닫기
             </button>
           </Notice>

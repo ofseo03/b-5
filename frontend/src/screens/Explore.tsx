@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import { AnimalAvatar, Notice, Sheet, StarDust } from '../components/ui';
 import { getAnimal } from '../data/animals';
 import { markGuideSeen, shouldShowGuide } from '../lib/guide';
@@ -17,7 +18,7 @@ import {
   updateGestureVelocity,
   type GestureTrack,
 } from '../lib/motion';
-import type { PublicProfile, Recommendation, RoomView } from '../api';
+import type { Api, DailyQuota, PublicProfile, Recommendation, RoomView } from '../api';
 import type { AnimalId } from '../types';
 
 /** 세로 판정이 되려면 가로보다 이 배수 이상 우세해야 한다 (좌우 스와이프를 좁게 만들지 않기 위해) */
@@ -37,7 +38,15 @@ export function Explore({
   hasPassed,
   onSwipeUp,
   onSwipeDown,
+  api,
+  onBlocked,
+  daily,
 }: {
+  api: Api;
+  /** 오늘 남은 프로필 수 (제한이 없으면 null) */
+  daily: DailyQuota | null;
+  /** 신고·차단한 프로필을 목록에서 빼고 알림을 띄운다 */
+  onBlocked: (profileId: string, message: string) => void;
   queue: Recommendation[];
   rooms: RoomView[];
   /** 내 프로필 (상하 스와이프 미리보기용) */
@@ -50,6 +59,7 @@ export function Explore({
   /** 아래로 스와이프 → 대화방 */
   onSwipeDown: () => void;
 }) {
+  const [safety, setSafety] = useState<null | 'menu' | 'report' | 'block'>(null);
   const top = queue[0];
   const profile = top?.profile;
   const targetId = profile?.id ?? EMPTY_TARGET_ID;
@@ -220,10 +230,23 @@ export function Explore({
       >
         <StarDust count={10} />
         <div className="empty">
-          <div className="empty__emoji">🐾</div>
-          <h2>지금은 더 볼 프로필이 없어요</h2>
-          <p className="muted">대화방에서 이야기를 이어가거나, 넘긴 프로필을 다시 볼 수 있어요.</p>
-          {hasPassed && (
+          {daily && daily.remaining === 0 ? (
+            <>
+              <div className="empty__emoji">🌙</div>
+              <h2>오늘의 프로필을 모두 봤어요</h2>
+              <p className="muted">
+                하루에 {daily.limit}명까지 천천히 만나요. 내일 새 프로필을 보여 드릴게요. 그동안 대화방에서 이야기를
+                이어가 보세요.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="empty__emoji">🐾</div>
+              <h2>지금은 더 볼 프로필이 없어요</h2>
+              <p className="muted">대화방에서 이야기를 이어가거나, 넘긴 프로필을 다시 볼 수 있어요.</p>
+            </>
+          )}
+          {hasPassed && !(daily && daily.remaining === 0) && (
             <button className="btn btn--primary" onClick={onResetPassed}>
               넘긴 프로필 다시 보기
             </button>
@@ -476,6 +499,38 @@ export function Explore({
           </div>
         )}
       </div>
+
+      {daily && (
+        <p className="center muted small">
+          오늘 남은 프로필 {daily.remaining}/{daily.limit}
+        </p>
+      )}
+      <p className="center">
+        <button className="link-btn small" onClick={() => setSafety('menu')}>
+          🚩 이 프로필 신고·차단
+        </button>
+      </p>
+
+      <Sheet open={safety === 'menu'} title={`${profile.nickname} 님 프로필`} onClose={() => setSafety(null)}>
+        <div className="menu-list">
+          <button className="menu-item menu-item--danger" onClick={() => setSafety('block')}>
+            🚫 차단하기
+          </button>
+          <button className="menu-item menu-item--danger" onClick={() => setSafety('report')}>
+            🚨 신고하기
+          </button>
+        </div>
+      </Sheet>
+      <ReportBlockSheets
+        api={api}
+        open={safety === 'report' || safety === 'block' ? safety : null}
+        profile={profile}
+        onClose={() => setSafety(null)}
+        onDone={(message) => {
+          setSafety(null);
+          onBlocked(profile.id, message);
+        }}
+      />
 
       <Sheet
         open={activePendingYes !== null}

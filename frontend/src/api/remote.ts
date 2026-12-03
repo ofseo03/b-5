@@ -3,6 +3,9 @@ import {
   ApiError,
   type Api,
   type ApiEvent,
+  type BlockedProfile,
+  type DailyQuota,
+  type RecommendationPage,
   type Me,
   type OnboardingResult,
   type OnboardingState,
@@ -109,8 +112,13 @@ export class RemoteApi implements Api {
     return this.req<Session>('GET', '/api/me');
   }
 
-  async recommendations(): Promise<Recommendation[]> {
-    return (await this.req<{ items: Recommendation[] }>('GET', '/api/recommendations')).items;
+  async recommendations(): Promise<RecommendationPage> {
+    const res = await this.req<{ items: Recommendation[]; daily?: DailyQuota | null }>('GET', '/api/recommendations');
+    return { items: res.items, daily: res.daily ?? null };
+  }
+
+  async icebreakers(roomId: string): Promise<string[]> {
+    return (await this.req<{ items: string[] }>('GET', `/api/rooms/${roomId}/icebreakers`)).items;
   }
 
   async swipe(targetId: string, liked: boolean): Promise<RoomView | null> {
@@ -138,6 +146,30 @@ export class RemoteApi implements Api {
 
   switchToReal(roomId: string) {
     return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/switch`);
+  }
+
+  acceptReal(roomId: string) {
+    return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/accept`);
+  }
+
+  async declineReal(roomId: string) {
+    await this.req('POST', `/api/rooms/${roomId}/decline`);
+  }
+
+  async block(targetId: string) {
+    await this.req('POST', '/api/blocks', { targetId });
+  }
+
+  async report(input: { targetId: string; roomId?: string; reason: string; detail?: string }) {
+    await this.req('POST', '/api/reports', input);
+  }
+
+  async listBlocks(): Promise<BlockedProfile[]> {
+    return (await this.req<{ items: BlockedProfile[] }>('GET', '/api/blocks')).items;
+  }
+
+  async unblock(targetId: string) {
+    await this.req('DELETE', `/api/blocks/${targetId}`);
   }
 
   async leave(roomId: string) {
