@@ -5,6 +5,8 @@ import { ANIMALS } from './domain/animals.js';
 import { RuleError, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
+import { REPORT_REASONS } from './domain/report.js';
+import { ROLE_NOTICE, SAFETY_TIPS } from './domain/safety.js';
 import type { Question } from './domain/types.js';
 import { messageDto, personaDto, recommendationDto, roomDto, userDto } from './serialize.js';
 import { HttpError, type BFiveService } from './service.js';
@@ -21,13 +23,22 @@ const answerSchema = z.object({
   text: z.string().max(200).default(''),
 });
 
-export function createApp(service: BFiveService, signer: TokenSigner, { corsOrigin = process.env.CORS_ORIGIN ?? '*' } = {}) {
+export function createApp(
+  service: BFiveService,
+  signer: TokenSigner,
+  { corsOrigins = (process.env.CORS_ORIGIN ?? '*').split(',').map((o) => o.trim()) }: { corsOrigins?: string[] } = {},
+) {
+  const allowAll = corsOrigins.includes('*');
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
 
   app.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', corsOrigin);
+    // 허용한 주소에서 온 요청에만 그 주소를 돌려준다 (개발용 *는 모두 허용)
+    const origin = req.headers.origin;
+    if (allowAll) res.setHeader('Access-Control-Allow-Origin', '*');
+    else if (origin && corsOrigins.includes(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') return void res.sendStatus(204);
@@ -40,11 +51,15 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
 
   const authed = (req: Request, _res: Response, next: NextFunction) => {
     const header = req.headers.authorization;
-    const userId = signer.verify(header?.startsWith('Bearer ') ? header.slice(7) : null);
-    if (!userId) return next(new HttpError(401, 'unauthorized', '다시 시작해 주세요.'));
+    const token = signer.verify(header?.startsWith('Bearer ') ? header.slice(7) : null);
+    if (!token) return next(new HttpError(401, 'unauthorized', '다시 시작해 주세요.'));
     service
-      .requireUser(userId)
+      .requireUser(token.userId)
       .then((user) => {
+        // 비밀번호를 바꾼 뒤에는 예전 토큰(다른 기기)을 받지 않는다
+        if (user.sessionVersion !== token.version) {
+          throw new HttpError(401, 'session_expired', '비밀번호가 바뀌어 다시 로그인해 주세요.');
+        }
         (req as Authed).user = user;
         next();
       })
@@ -62,6 +77,9 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
       questions: QUESTIONS.map(questionDto),
       maxFollowUps: MAX_FOLLOW_UPS,
       maxPersonaTurns: MAX_PERSONA_TURNS,
+      safetyTips: SAFETY_TIPS,
+      roleNotice: ROLE_NOTICE,
+      reportReasons: REPORT_REASONS,
     });
   });
 
@@ -72,7 +90,7 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
         .object({ nickname: z.string(), animal: z.string(), password: z.string() })
         .parse(req.body);
       const user = await service.createUser(body.nickname, body.animal, body.password);
-      res.status(201).json({ user: userDto(user), token: signer.sign(user.id) });
+      res.status(201).json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
 
@@ -81,7 +99,7 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     wrap(async (req, res) => {
       const body = z.object({ nickname: z.string(), password: z.string() }).parse(req.body);
       const user = await service.login(body.nickname, body.password);
-      res.json({ user: userDto(user), token: signer.sign(user.id) });
+      res.json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
 
@@ -95,12 +113,44 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     }),
   );
 
+  app.put(
+    '/api/me/password',
+    authed,
+    wrap(async (req, res) => {
+      const body = z.object({ currentPassword: z.string(), newPassword: z.string() }).parse(req.body);
+      const version = await service.changePassword(req.user, body.currentPassword, body.newPassword);
+      // 지금 기기는 새 토큰으로 계속 로그인 상태를 유지한다
+      res.json({ token: signer.sign(req.user.id, version) });
+    }),
+  );
+
   app.delete(
     '/api/me',
     authed,
     wrap(async (req, res) => {
       await service.store.deleteUser(req.user.id);
       res.status(204).end();
+    }),
+  );
+
+  // 카드 직접 수정 (취미·성격·말투·가치관·하루 + 한 줄 소개)
+  app.put(
+    '/api/me/persona',
+    authed,
+    wrap(async (req, res) => {
+      const list = z.array(z.string()).max(10);
+      const body = z
+        .object({
+          hobbies: list,
+          personality: list,
+          values: list,
+          tone: z.string(),
+          ideal: z.string().default(''),
+          intro: z.string().default(''),
+        })
+        .parse(req.body);
+      const persona = await service.updatePersona(req.user, body);
+      res.json({ persona: personaDto(persona) });
     }),
   );
 
@@ -140,8 +190,8 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     '/api/recommendations',
     authed,
     wrap(async (req, res) => {
-      const recs = await service.recommendations(req.user);
-      res.json({ items: recs.map(recommendationDto) });
+      const { items, daily } = await service.recommendations(req.user);
+      res.json({ items: items.map(recommendationDto), daily });
     }),
   );
 
@@ -198,12 +248,20 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     }),
   );
 
+  app.get(
+    '/api/rooms/:id/icebreakers',
+    authed,
+    wrap(async (req, res) => {
+      res.json({ items: await service.icebreakers(req.user, String(req.params.id)) });
+    }),
+  );
+
   app.post(
     '/api/rooms/:id/messages',
     authed,
     wrap(async (req, res) => {
-      const body = z.object({ text: z.string() }).parse(req.body);
-      const created = await service.sendMessage(req.user, String(req.params.id), body.text);
+      const body = z.object({ text: z.string(), confirmPersonalInfo: z.boolean().optional() }).parse(req.body);
+      const created = await service.sendMessage(req.user, String(req.params.id), body.text, body.confirmPersonalInfo);
       const room = await service.requireRoom(req.user, String(req.params.id));
       res.status(201).json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
@@ -216,11 +274,35 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     '/api/rooms/:id/switch',
     authed,
     wrap(async (req, res) => {
-      const { room, messages } = await service.startRealChat(req.user, String(req.params.id));
+      // '대화하기': 실제 대화 요청 (가상 프로필은 바로 수락)
+      const { room, messages } = await service.requestRealChat(req.user, String(req.params.id));
       res.json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
         messages: messages.map((m) => messageDto(m, req.user.id)),
+        safetyTips: SAFETY_TIPS,
       });
+    }),
+  );
+
+  app.post(
+    '/api/rooms/:id/accept',
+    authed,
+    wrap(async (req, res) => {
+      const { room, messages } = await service.acceptRealChat(req.user, String(req.params.id));
+      res.json({
+        room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
+        messages: messages.map((m) => messageDto(m, req.user.id)),
+        safetyTips: SAFETY_TIPS,
+      });
+    }),
+  );
+
+  app.post(
+    '/api/rooms/:id/decline',
+    authed,
+    wrap(async (req, res) => {
+      await service.declineRealChat(req.user, String(req.params.id));
+      res.status(204).end();
     }),
   );
 
@@ -230,6 +312,51 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     wrap(async (req, res) => {
       await service.leave(req.user, String(req.params.id));
       res.status(204).end();
+    }),
+  );
+
+  // -------------------------------------------------------------- 신고 · 차단
+  app.post(
+    '/api/blocks',
+    authed,
+    wrap(async (req, res) => {
+      const body = z.object({ targetId: z.string().uuid() }).parse(req.body);
+      await service.block(req.user, body.targetId);
+      res.status(204).end();
+    }),
+  );
+
+  app.get(
+    '/api/blocks',
+    authed,
+    wrap(async (req, res) => {
+      res.json({ items: await service.listBlocks(req.user) });
+    }),
+  );
+
+  app.delete(
+    '/api/blocks/:targetId',
+    authed,
+    wrap(async (req, res) => {
+      await service.unblock(req.user, String(req.params.targetId));
+      res.status(204).end();
+    }),
+  );
+
+  app.post(
+    '/api/reports',
+    authed,
+    wrap(async (req, res) => {
+      const body = z
+        .object({
+          targetId: z.string().uuid(),
+          roomId: z.string().uuid().nullish(),
+          reason: z.string(),
+          detail: z.string().optional(),
+        })
+        .parse(req.body);
+      await service.report(req.user, body);
+      res.status(201).json({ blocked: true });
     }),
   );
 

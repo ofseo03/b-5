@@ -12,6 +12,7 @@ import {
   updateGestureVelocity,
   type GestureTrack,
 } from '../lib/motion';
+import { SAFETY_TIPS } from '../lib/safety';
 import type { AnimalId } from '../types';
 
 const SHEET_DISMISS_THRESHOLD = 88;
@@ -27,6 +28,17 @@ export function AnimalAvatar({ animal, size = 48 }: { animal: AnimalId; size?: n
     >
       {a.emoji}
     </span>
+  );
+}
+
+/** 오프라인 만남 안전 수칙 (CLAUDE.md: 실제 대화 전환 시 표시) */
+export function SafetyTipList() {
+  return (
+    <ul className="safety-list">
+      {SAFETY_TIPS.map((t) => (
+        <li key={t}>{t}</li>
+      ))}
+    </ul>
   );
 }
 

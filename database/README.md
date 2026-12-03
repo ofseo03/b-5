@@ -31,6 +31,8 @@ erDiagram
   users ||--o{ swipes : "Yes / No"
   users ||--o{ chat_rooms : "initiator / partner"
   chat_rooms ||--o{ messages : ""
+  users ||--o{ blocks : "차단"
+  users ||--o{ reports : "신고"
 ```
 
 | 테이블 | 내용 |
@@ -41,6 +43,10 @@ erDiagram
 | `swipes` | Yes/No 기록 |
 | `chat_rooms` | **1:1 고정**(두 사용자 컬럼만, 멤버 테이블 없음), `persona` → `real` 모드, 모의 대화 횟수 |
 | `messages` | 추가만 가능(수정 불가), 단계(`persona`/`real`), 특정 사용자 전용 안내(`audience_id`) |
+| `blocks` | 차단 (차단한 사람 → 차단된 사람). 마이그레이션 `004` |
+| `onboarding_drafts` | 가입 질문 진행 상태(JSON). 카드가 완성되면 지운다. 마이그레이션 `003` |
+| `daily_swipes` | 하루에 넘긴 프로필 수 (사용자·날짜별). 마이그레이션 `006` |
+| `reports` | 신고 사유(정해진 6가지)·내용(300자)·처리 상태. 계정을 지워도 기록은 남는다. 마이그레이션 `004` |
 
 ## DB에서 강제하는 규칙
 
@@ -50,9 +56,12 @@ erDiagram
 | 단정적 성향 문구 금지 | `personas_no_assertive_label` CHECK |
 | 페르소나 모의 대화 최대 5회, initiator만 | `enforce_message_rules` 트리거 + `persona_turns` CHECK |
 | 실제 대화 전환은 같은 방에서, 되돌릴 수 없음 | `start_real_chat()` 함수, `forbid_mode_rollback` 트리거 |
+| 실제 대화는 initiator가 요청하고 partner가 수락해야 시작 | `request_real_chat()`, `start_real_chat()`(partner만, 요청 필요), `chat_rooms_real_needs_request` CHECK. 마이그레이션 `005` |
 | 대화 공개 규칙 | `visible_messages(room, viewer)` 함수 |
 | 1:1만, 같은 두 사람 사이 열린 방 하나 | 컬럼 구조 + `chat_rooms_one_open_pair` 유니크 인덱스 |
 | 키워드 일치도(참고용) 순 추천 | `keyword_match_score()`, `recommend_profiles()` |
+| 차단하면 열린 방이 닫힌다 | `blocks_close_rooms` 트리거 |
+| 차단한 사이에는 새 방을 열 수 없고, 서로 추천에 나오지 않는다 | `chat_rooms_forbid_when_blocked` 트리거, `is_blocked()`, `recommend_profiles()` |
 
 ### 대화 공개 규칙 (`visible_messages`)
 - initiator(상대 페르소나와 대화한 사람): 방의 모든 메시지를 봅니다.
@@ -61,4 +70,4 @@ erDiagram
 - 방에 속하지 않은 사람은 아무것도 볼 수 없습니다.
 
 ## 시드 데이터
-`seeds/001_mock_profiles.sql`에는 홍길동·김철수·이영희 등 **가상 프로필 8개**만 들어 있습니다 (`is_mock = true`). 실제 개인정보는 넣지 마세요.
+`seeds/001_mock_profiles.sql`에는 홍길동·김철수·이영희 등 **가상 프로필 30개**만 들어 있습니다 (`is_mock = true`). 실제 개인정보는 넣지 마세요.

@@ -1,7 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { keywordMatch } from '../domain/matching.js';
 import { MOCK_PROFILES } from '../domain/mockProfiles.js';
-import { RuleError, type Answer, type Message, type NewMessage, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
+import {
+  RuleError,
+  type Answer,
+  type Message,
+  type NewMessage,
+  type NewReport,
+  type Persona,
+  type Recommendation,
+  type Room,
+  type User,
+} from '../domain/model.js';
 import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
 import { QUESTIONS } from '../domain/questions.js';
 import type { AnimalId, PersonaCard } from '../domain/types.js';
@@ -23,23 +33,37 @@ export class MemoryStore implements Store {
   private swipes = new Map<string, Map<string, boolean>>();
   private rooms = new Map<string, Room>();
   private messages = new Map<string, Message[]>();
+  /** `${userId}:${day}` → 그날 넘긴 수 */
+  private dailySwipes = new Map<string, number>();
+  /** `${blocker}:${blocked}` */
+  private blocks = new Map<string, Date>();
+  /** 검토용 신고 기록 (테스트에서 확인) */
+  readonly reports: (Omit<NewReport, 'reporterId' | 'targetId'> & { reporterId: string | null; targetId: string | null })[] = [];
   private seq = 0;
 
   constructor({ seed = true } = {}) {
     if (!seed) return;
     MOCK_PROFILES.forEach((p, i) => {
       const id = MOCK_USER_IDS[p.id];
-      this.users.set(id, { id, nickname: p.nickname, animal: p.animal, isMock: true, createdAt: new Date(2026, 0, 1, 0, i) });
+      this.users.set(id, { id, nickname: p.nickname, animal: p.animal, isMock: true, sessionVersion: 0, createdAt: new Date(2026, 0, 1, 0, i) });
       this.personas.set(id, { ...p.persona, intro: p.intro });
     });
   }
 
   async createUser(nickname: string, animal: AnimalId, passwordHash: string): Promise<User> {
     if (await this.getUserByNickname(nickname)) throw new RuleError('invalid', 'nickname already taken');
-    const user: User = { id: randomUUID(), nickname, animal, isMock: false, createdAt: new Date() };
+    const user: User = { id: randomUUID(), nickname, animal, isMock: false, sessionVersion: 0, createdAt: new Date() };
     this.users.set(user.id, user);
     this.passwordHashes.set(user.id, passwordHash);
     return user;
+  }
+
+  async setPasswordHash(userId: string, passwordHash: string) {
+    const user = this.users.get(userId);
+    if (!user) throw new RuleError('invalid', 'user not found');
+    this.passwordHashes.set(userId, passwordHash);
+    user.sessionVersion += 1;
+    return user.sessionVersion;
   }
 
   async getUserByNickname(nickname: string) {
@@ -62,6 +86,12 @@ export class MemoryStore implements Store {
     this.answers.delete(id);
     this.swipes.delete(id);
     for (const s of this.swipes.values()) s.delete(id);
+    for (const key of [...this.blocks.keys()]) if (key.split(':').includes(id)) this.blocks.delete(key);
+    // 신고 기록은 남기고 사용자 연결만 끊는다 (DB의 ON DELETE SET NULL과 같음)
+    for (const r of this.reports) {
+      if (r.reporterId === id) r.reporterId = null;
+      if (r.targetId === id) r.targetId = null;
+    }
     for (const r of [...this.rooms.values()]) {
       if (r.initiatorId === id || r.partnerId === id) {
         this.rooms.delete(r.id);
@@ -91,17 +121,24 @@ export class MemoryStore implements Store {
     this.personas.set(userId, { ...persona, intro: prev?.intro ?? null });
   }
 
+  async updatePersonaCard(userId: string, card: PersonaCard, intro: string | null) {
+    if (!this.personas.has(userId)) throw new RuleError('invalid', 'persona not found');
+    this.personas.set(userId, { ...card, intro });
+  }
+
   async getPersona(userId: string) {
     return this.personas.get(userId) ?? null;
   }
 
-  async recommend(userId: string, limit: number): Promise<Recommendation[]> {
+  async recommend(userId: string, limit: number, includeMock = true): Promise<Recommendation[]> {
     const me = this.personas.get(userId);
     if (!me) return [];
     const swiped = this.swipes.get(userId) ?? new Map();
     const result: Recommendation[] = [];
     for (const user of this.users.values()) {
       if (user.id === userId || swiped.has(user.id) || (await this.findOpenRoom(userId, user.id))) continue;
+      if (await this.isBlocked(userId, user.id)) continue;
+      if (!includeMock && user.isMock) continue;
       const persona = this.personas.get(user.id);
       if (!persona) continue;
       const m = keywordMatch(me, persona);
@@ -119,6 +156,16 @@ export class MemoryStore implements Store {
     this.swipes.set(swiperId, s);
   }
 
+  async getDailySwipes(userId: string, day: string) {
+    return this.dailySwipes.get(`${userId}:${day}`) ?? 0;
+  }
+
+  async addDailySwipe(userId: string, day: string) {
+    const next = (this.dailySwipes.get(`${userId}:${day}`) ?? 0) + 1;
+    this.dailySwipes.set(`${userId}:${day}`, next);
+    return next;
+  }
+
   async resetPassed(userId: string) {
     const s = this.swipes.get(userId);
     if (!s) return;
@@ -127,6 +174,7 @@ export class MemoryStore implements Store {
 
   async createRoom(initiatorId: string, partnerId: string): Promise<Room> {
     if (initiatorId === partnerId) throw new RuleError('invalid', 'cannot open a room with yourself');
+    if (await this.isBlocked(initiatorId, partnerId)) throw new RuleError('blocked', 'users have blocked each other');
     if (await this.findOpenRoom(initiatorId, partnerId)) throw new RuleError('room_exists', 'an open room already exists');
     const room: Room = {
       id: randomUUID(),
@@ -134,6 +182,7 @@ export class MemoryStore implements Store {
       partnerId,
       mode: 'persona',
       personaTurns: 0,
+      realRequestedAt: null,
       realStartedAt: null,
       closedAt: null,
       createdAt: new Date(),
@@ -208,12 +257,23 @@ export class MemoryStore implements Store {
     return { ...message };
   }
 
+  async requestRealChat(roomId: string, userId: string): Promise<Room> {
+    const r = this.rooms.get(roomId);
+    if (!r) throw new RuleError('not_member', 'room not found');
+    if (r.initiatorId !== userId) throw new RuleError('not_initiator', 'only the initiator requests real chat');
+    if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
+    r.realRequestedAt ??= new Date();
+    return { ...r };
+  }
+
   async startRealChat(roomId: string, userId: string): Promise<Room> {
     const r = this.rooms.get(roomId);
     if (!r) throw new RuleError('not_member', 'room not found');
     if (r.initiatorId !== userId && r.partnerId !== userId) throw new RuleError('not_member', 'not a room member');
     if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
     if (r.mode === 'real') return { ...r };
+    if (r.partnerId !== userId) throw new RuleError('not_member', 'only the partner accepts real chat');
+    if (!r.realRequestedAt) throw new RuleError('real_not_requested', 'real chat was not requested');
     r.mode = 'real';
     r.realStartedAt = new Date();
     await this.addMessage({ roomId, senderType: 'system', phase: 'real', kind: 'transition', body: TRANSITION_TEXT });
@@ -228,6 +288,33 @@ export class MemoryStore implements Store {
 
   async personaHistory(roomId: string) {
     return (this.messages.get(roomId) ?? []).filter((m) => m.phase === 'persona' && m.senderType !== 'system');
+  }
+
+  async block(blockerId: string, blockedId: string) {
+    if (blockerId === blockedId) throw new RuleError('invalid', 'cannot block yourself');
+    if (this.blocks.has(`${blockerId}:${blockedId}`)) return;
+    this.blocks.set(`${blockerId}:${blockedId}`, new Date());
+    const open = await this.findOpenRoom(blockerId, blockedId);
+    if (open) await this.closeRoom(open.id, blockerId);
+  }
+
+  async listBlocks(blockerId: string) {
+    return [...this.blocks.entries()]
+      .filter(([key]) => key.startsWith(`${blockerId}:`))
+      .map(([key, createdAt]) => ({ userId: key.split(':')[1], createdAt }))
+      .sort((x, y) => +y.createdAt - +x.createdAt);
+  }
+
+  async unblock(blockerId: string, blockedId: string) {
+    this.blocks.delete(`${blockerId}:${blockedId}`);
+  }
+
+  async isBlocked(a: string, b: string) {
+    return this.blocks.has(`${a}:${b}`) || this.blocks.has(`${b}:${a}`);
+  }
+
+  async addReport(report: NewReport) {
+    this.reports.push({ ...report });
   }
 
   async close() {}

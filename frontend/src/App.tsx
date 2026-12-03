@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ApiError, createApi, type Recommendation, type RoomView, type Session } from './api';
+import { ApiError, createApi, type Recommendation, type DailyQuota, type RoomView, type Session } from './api';
 import { Notice } from './components/ui';
 import { ScreenTransition, type TrDir } from './components/Transition';
 import { ChatList } from './screens/ChatList';
@@ -9,6 +9,7 @@ import { clearReadRooms } from './lib/unread';
 import { Explore } from './screens/Explore';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
+import { PersonaEditor } from './screens/PersonaEditor';
 import { Questionnaire } from './screens/Questionnaire';
 import type { AnimalId, PersonaCard } from './types';
 
@@ -18,6 +19,7 @@ type View =
   | { name: 'onboarding' }
   | { name: 'questions' }
   | { name: 'main'; tab: Tab }
+  | { name: 'editCard' }
   | { name: 'chat'; roomId: string };
 
 /** 뷰 전환 방향: 온보딩 → 질문 → 메인 → 채팅방 순서의 push/pop */
@@ -25,6 +27,7 @@ const VIEW_ORDER: Record<string, number> = {
   onboarding: 0,
   questions: 1,
   main: 2,
+  editCard: 3,
   chat: 3,
 };
 
@@ -53,6 +56,10 @@ export default function App() {
   const [rooms, setRooms] = useState<RoomView[]>([]);
   const [hasPassed, setHasPassed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 처리 결과 알림 (신고·차단·요청 거절 등) */
+  const [notice, setNotice] = useState<string | null>(null);
+  /** 오늘 남은 프로필 수 (서버 하루 제한) */
+  const [daily, setDaily] = useState<DailyQuota | null>(null);
   const [myStatus, setMyStatus] = useState('');
   const swipingIds = useRef(new Set<string>());
 
@@ -72,6 +79,8 @@ export default function App() {
     if (err instanceof ApiError && err.status === 401) {
       setSession(null);
       setView({ name: 'onboarding' });
+      // 다른 기기에서 비밀번호를 바꿔 로그아웃된 경우에는 이유를 알려 준다
+      if (err.code === 'session_expired') setError(err.message);
       return;
     }
     setError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.');
@@ -95,7 +104,8 @@ export default function App() {
     if (!session?.persona) return;
     try {
       const [q, r] = await Promise.all([api.recommendations(), api.listRooms()]);
-      setQueue(q);
+      setQueue(q.items);
+      setDaily(q.daily);
       setRooms(r);
     } catch (err) {
       fail(err);
@@ -147,9 +157,15 @@ export default function App() {
       const room = await api.swipe(profileId, liked);
       if (!liked) setHasPassed(true);
       setQueue((q) => q.filter((x) => x.profile.id !== profileId));
+      setDaily((d) => (d ? { ...d, used: d.used + 1, remaining: Math.max(0, d.remaining - 1) } : d));
       if (room) setView({ name: 'chat', roomId: room.id });
       return true;
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'daily_limit') {
+        setQueue([]);
+        setDaily((d) => (d ? { ...d, used: d.limit, remaining: 0 } : d));
+        return false;
+      }
       fail(err);
       return false;
     } finally {
@@ -197,6 +213,23 @@ export default function App() {
         />
       ) : null;
       break;
+    case 'editCard':
+      content = session?.persona ? (
+        <PersonaEditor
+          user={session.user}
+          persona={{ ...session.persona, intro: myStatus }}
+          onSave={(card) => api.updatePersona(card)}
+          onDone={(card) => {
+            const { intro, ...persona } = card;
+            setSession((s) => (s ? { ...s, persona } : s));
+            setMyStatus(intro);
+            setNotice('카드를 고쳤어요.');
+            setView({ name: 'main', tab: 'me' });
+          }}
+          onCancel={() => setView({ name: 'main', tab: 'me' })}
+        />
+      ) : null;
+      break;
     case 'chat':
       content = session ? (
         <ChatRoomScreen
@@ -212,6 +245,10 @@ export default function App() {
             }
             setView({ name: 'main', tab: 'explore' });
           }}
+          onClosed={(message) => {
+            setNotice(message);
+            setView({ name: 'main', tab: 'chats' });
+          }}
         />
       ) : null;
       break;
@@ -226,6 +263,12 @@ export default function App() {
           <ScreenTransition changeKey={tab} dirOf={tabDirOf}>
           {tab === 'explore' && (
             <Explore
+              api={api}
+              daily={daily}
+              onBlocked={(profileId, message) => {
+                setQueue((q) => q.filter((x) => x.profile.id !== profileId));
+                setNotice(message);
+              }}
               queue={queue}
               rooms={rooms}
               me={session ? { nickname: session.user.nickname, animal: session.user.animal, status: myStatus } : null}
@@ -258,6 +301,14 @@ export default function App() {
               onBack={() => setView({ name: 'main', tab: 'explore' })}
               onRetakeQuestions={() => setView({ name: 'questions' })}
               onReset={handleReset}
+              onEditCard={() => setView({ name: 'editCard' })}
+              accounts={api.mode === 'remote'}
+              onChangePassword={(current, next) => api.changePassword(current, next)}
+              loadBlocks={() => api.listBlocks()}
+              onUnblock={async (id) => {
+                await api.unblock(id);
+                void refresh();
+              }}
             />
           )}
           </ScreenTransition>
@@ -274,6 +325,16 @@ export default function App() {
           <Notice tone="warn">
             {error}{' '}
             <button className="link-btn" onClick={() => setError(null)}>
+              닫기
+            </button>
+          </Notice>
+        </div>
+      )}
+      {notice && (
+        <div className="app-error" role="status">
+          <Notice tone="safe">
+            {notice}{' '}
+            <button className="link-btn" onClick={() => setNotice(null)}>
               닫기
             </button>
           </Notice>

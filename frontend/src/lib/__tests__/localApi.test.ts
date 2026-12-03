@@ -65,11 +65,11 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
 
   it('추천은 일치도 순, Yes는 같은 방을 돌려주고 추천에서 빠진다', async () => {
     const api = await ready();
-    const recs = await api.recommendations();
+    const recs = (await api.recommendations()).items;
     expect(recs[0].profile.nickname).toBe('이영희');
     const room = await api.swipe(recs[0].profile.id, true);
     expect(room).toMatchObject({ mode: 'persona', role: 'initiator', maxPersonaTurns: 5 });
-    expect((await api.recommendations()).some((r) => r.profile.id === recs[0].profile.id)).toBe(false);
+    expect((await api.recommendations()).items.some((r) => r.profile.id === recs[0].profile.id)).toBe(false);
   });
 
   it('모의 대화 5회, 상담성 질문 역할 안내, 개인정보 차단', async () => {
@@ -82,6 +82,67 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     const err = await api.send(room.id, '여섯 번째').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err.code).toBe('persona_turn_limit');
+  });
+
+  it('차단하면 방이 사라지고 추천·스와이프에서 빠지며, 목록에서 풀 수 있다', async () => {
+    const api = await ready();
+    const room = (await api.swipe('mock-hong', true))!;
+    await api.block('mock-hong');
+    expect((await api.listRooms()).some((r) => r.id === room.id)).toBe(false);
+    expect((await api.recommendations()).items.some((r) => r.profile.id === 'mock-hong')).toBe(false);
+    await expect(api.swipe('mock-hong', true)).rejects.toMatchObject({ code: 'not_found' });
+    expect((await api.listBlocks()).map((b) => b.profile.id)).toEqual(['mock-hong']);
+    await api.unblock('mock-hong');
+    expect(await api.listBlocks()).toEqual([]);
+  });
+
+  it('신고는 사유를 검사하고, 신고하면 차단도 된다', async () => {
+    const api = await ready();
+    await expect(api.report({ targetId: 'mock-hong', reason: 'weird' as never })).rejects.toMatchObject({ code: 'invalid_reason' });
+    await api.report({ targetId: 'mock-hong', reason: 'abuse', detail: '불쾌한 말' });
+    expect((await api.listBlocks()).map((b) => b.profile.id)).toEqual(['mock-hong']);
+  });
+
+  it('카드를 직접 고치면 저장되고, 한 줄 소개는 상태 메시지가 된다. 개인정보·단정 표현은 거절', async () => {
+    const api = await ready();
+    const before = (await api.restore())!.persona!;
+    const saved = await api.updatePersona({ ...before, intro: ' 주말엔 카페에서 책 읽어요 ', hobbies: ['보드게임', '보드게임'] });
+    expect(saved).toMatchObject({ intro: '주말엔 카페에서 책 읽어요', hobbies: ['보드게임'] });
+    expect(await api.getStatus()).toBe('주말엔 카페에서 책 읽어요');
+    expect((await api.restore())!.persona!.hobbies).toEqual(['보드게임']);
+    await expect(api.updatePersona({ ...saved, intro: '010-1234-5678로 연락 주세요' })).rejects.toMatchObject({ code: 'personal_info' });
+    await expect(api.updatePersona({ ...saved, personality: ['당신은 외향형입니다'] })).rejects.toMatchObject({
+      details: { reason: 'assertive_label' },
+    });
+  });
+
+  it('비밀번호 바꾸기: 지금 비밀번호가 맞아야 하고, 새 비밀번호로 로그인된다', async () => {
+    const api = await ready();
+    await expect(api.changePassword('999999', '24681357')).rejects.toMatchObject({ code: 'wrong_password' });
+    await expect(api.changePassword('123456', '12ab')).rejects.toMatchObject({ code: 'invalid_password' });
+    await api.changePassword('123456', '24681357');
+    await expect(api.login('산책하는 수달', '123456')).rejects.toBeTruthy();
+    await expect(api.login('산책하는 수달', '24681357')).resolves.toBeTruthy();
+  });
+
+  it('하루 프로필 제한: 10명까지, 다시 보기로 늘지 않는다', async () => {
+    const api = await ready();
+    const first = await api.recommendations();
+    expect(first.daily).toEqual({ limit: 10, used: 0, remaining: 10 });
+    expect(first.items).toHaveLength(10);
+    for (const r of first.items) await api.swipe(r.profile.id, false);
+    expect(await api.recommendations()).toEqual({ items: [], daily: { limit: 10, used: 10, remaining: 0 } });
+    await api.resetPassed();
+    expect((await api.recommendations()).daily?.remaining).toBe(0);
+    await expect(api.swipe('mock-hong', true)).rejects.toMatchObject({ code: 'daily_limit' });
+  });
+
+  it('첫 마디 추천은 3개, 겹치는 취미부터', async () => {
+    const api = await ready();
+    const room = (await api.swipe('mock-younghee', true))!;
+    const items = await api.icebreakers(room.id);
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatch(/^저도 /);
   });
 
   it('같은 방에서 실제 대화로 전환하고, 연락처는 확인을 거친다', async () => {
