@@ -67,21 +67,25 @@ src/
 | 메서드 · 경로 | 설명 |
 | --- | --- |
 | `GET /api/health` | `{ ok: true }` |
-| `GET /api/meta` | `animals`, `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns` |
-| `POST /api/users` | `{ nickname, animal, password }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID). 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
+| `GET /api/meta` | `animals`, `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns`, `safetyTips`, `roleNotice`, `reportReasons` |
+| `POST /api/users` | `{ nickname, animal, password }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID), 개인정보로 보이면 422 `personal_info`. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
 | `POST /api/auth/login` | `{ nickname, password }` → `{ user, token }`. 틀리면 401 `invalid_credentials`. |
 | `GET /api/me` | `{ user, persona }`. 페르소나 카드: `{ hobbies[], personality[], tone, values[], ideal }` (온보딩 전이면 `null`) |
 | `DELETE /api/me` | 내 데이터 모두 삭제 |
 | `GET /api/me/onboarding` | 진행 상태. `{ draft: null, nextQuestion }` (시작 전) 또는 `{ draft: { card, answered, followUpsUsed }, nextQuestion \| followUp }` |
-| `POST /api/me/onboarding/answer` | `{ answer: { questionId, text } }` → `{ step: 'question', nextQuestion }` / `{ step: 'followUp', followUp: { questionId, text } }` / `{ step: 'done', persona }`. 질문 순서대로 하나씩, 꼬리 질문은 `<질문id>_more`로 최대 2개. 카드 작성 실패는 503 `card_writer_failed` |
+| `POST /api/me/onboarding/answer` | `{ answer: { questionId, text } }` → `{ step: 'question', nextQuestion }` / `{ step: 'followUp', followUp: { questionId, text } }` / `{ step: 'done', persona }`. 질문 순서대로 하나씩, 꼬리 질문은 `<질문id>_more`로 최대 2개. 개인정보가 있으면 카드 작성 전에 422 `personal_info`. 카드 작성 실패는 503 `card_writer_failed` |
 | `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote, common, different }] }` |
 | `POST /api/swipes` | `{ targetId, liked }`. Yes면 페르소나 대화방 `{ room }` 생성 |
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
 | `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화가 시작된 방만 보임) |
 | `GET /api/rooms/:id` | `{ room, messages }` — 공개 규칙을 적용한 메시지 |
-| `POST /api/rooms/:id/messages` | `{ text }` → 201 `{ room, messages }` (새로 생긴 메시지들). 모의 대화 5회 초과 409 `persona_turn_limit` |
+| `POST /api/rooms/:id/messages` | `{ text, confirmPersonalInfo? }` → 201 `{ room, messages }` (새로 생긴 메시지들). 페르소나에게 개인정보 422 `personal_info`, 실제 대화에서 확인 없이 연락처 409 `personal_info_confirm`, 모의 대화 5회 초과 409 `persona_turn_limit` |
 | `POST /api/rooms/:id/switch` | 같은 방에서 실제 대화로 전환 → `{ room, messages, safetyTips }` |
 | `POST /api/rooms/:id/leave` | 방 나가기 |
+| `POST /api/blocks` | `{ targetId }` → 204. 열린 방을 닫고, 서로 추천에 나오지 않으며 새 방을 열 수 없다. 상대에게 알리지 않는다 |
+| `GET /api/blocks` | 내가 차단한 사람 `{ items: [{ profile, blockedAt }] }` (최근 순) |
+| `DELETE /api/blocks/:targetId` | 차단 풀기 → 204. 다시 추천에 나올 수 있다 (상대도 나를 차단했다면 그대로). 닫힌 대화방은 다시 열리지 않는다 |
+| `POST /api/reports` | `{ targetId, roomId?, reason, detail? }` → `{ blocked: true }`. 사유는 `/api/meta`의 `reportReasons`. 신고하면 차단도 된다 |
 | `WS /ws?token=` | 서버 → 클라이언트 이벤트: `message`, `room` |
 
 메시지 형식: `{ id, roomId, sender: 'me'|'partner'|'persona'|'system', text, phase: 'persona'|'real', kind?, ownerOnly, createdAt }` (보는 사람 기준).

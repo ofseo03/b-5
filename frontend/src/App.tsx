@@ -53,6 +53,8 @@ export default function App() {
   const [rooms, setRooms] = useState<RoomView[]>([]);
   const [hasPassed, setHasPassed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 처리 결과 알림 (신고·차단 등) */
+  const [notice, setNotice] = useState<string | null>(null);
   const [myStatus, setMyStatus] = useState('');
   const swipingIds = useRef(new Set<string>());
 
@@ -212,6 +214,10 @@ export default function App() {
             }
             setView({ name: 'main', tab: 'explore' });
           }}
+          onClosed={(message) => {
+            setNotice(message);
+            setView({ name: 'main', tab: 'chats' });
+          }}
         />
       ) : null;
       break;
@@ -226,6 +232,11 @@ export default function App() {
           <ScreenTransition changeKey={tab} dirOf={tabDirOf}>
           {tab === 'explore' && (
             <Explore
+              api={api}
+              onBlocked={(profileId, message) => {
+                setQueue((q) => q.filter((x) => x.profile.id !== profileId));
+                setNotice(message);
+              }}
               queue={queue}
               rooms={rooms}
               me={session ? { nickname: session.user.nickname, animal: session.user.animal, status: myStatus } : null}
@@ -258,6 +269,11 @@ export default function App() {
               onBack={() => setView({ name: 'main', tab: 'explore' })}
               onRetakeQuestions={() => setView({ name: 'questions' })}
               onReset={handleReset}
+              loadBlocks={() => api.listBlocks()}
+              onUnblock={async (id) => {
+                await api.unblock(id);
+                void refresh();
+              }}
             />
           )}
           </ScreenTransition>
@@ -274,6 +290,16 @@ export default function App() {
           <Notice tone="warn">
             {error}{' '}
             <button className="link-btn" onClick={() => setError(null)}>
+              닫기
+            </button>
+          </Notice>
+        </div>
+      )}
+      {notice && (
+        <div className="app-error" role="status">
+          <Notice tone="safe">
+            {notice}{' '}
+            <button className="link-btn" onClick={() => setNotice(null)}>
               닫기
             </button>
           </Notice>

@@ -1,4 +1,4 @@
-import type { Answer, Message, NewMessage, Persona, Recommendation, Room, User } from '../domain/model.js';
+import type { Answer, Message, NewMessage, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
 import type { AnimalId, PersonaCard } from '../domain/types.js';
 
 /**
@@ -51,6 +51,20 @@ export interface Store {
   visibleMessages(roomId: string, viewerId: string): Promise<Message[]>;
   /** 페르소나 응답 생성용: 페르소나 단계 대화 기록 */
   personaHistory(roomId: string): Promise<Message[]>;
+
+  /**
+   * 차단. 두 사람 사이의 열린 방을 닫고(차단한 사람이 닫은 것으로), 이후 서로 추천에 나오지 않으며 새 방을 열 수 없다.
+   * 이미 차단했다면 아무것도 하지 않는다.
+   */
+  block(blockerId: string, blockedId: string): Promise<void>;
+  /** 내가 차단한 사람 목록 (최근 순) */
+  listBlocks(blockerId: string): Promise<{ userId: string; createdAt: Date }[]>;
+  /** 차단 풀기. 닫힌 방은 다시 열지 않는다. 차단하지 않았다면 아무것도 하지 않는다 */
+  unblock(blockerId: string, blockedId: string): Promise<void>;
+  /** 두 사람 중 누구라도 상대를 차단했는지 */
+  isBlocked(a: string, b: string): Promise<boolean>;
+  /** 신고 기록. 계정을 지워도 남는다 */
+  addReport(report: NewReport): Promise<void>;
 
   close(): Promise<void>;
 }
