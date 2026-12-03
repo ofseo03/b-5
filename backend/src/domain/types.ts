@@ -1,3 +1,14 @@
+/** 회원가입 성별 */
+export type Gender = 'male' | 'female';
+export const GENDERS: readonly Gender[] = ['male', 'female'];
+
+/** 추천할 상대 성별: 남성에게는 여성, 여성에게는 남성. 성별 정보가 없으면 null (거르지 않음) */
+export function oppositeGender(gender: Gender | null | undefined): Gender | null {
+  if (gender === 'male') return 'female';
+  if (gender === 'female') return 'male';
+  return null;
+}
+
 export type AnimalId =
   | 'cat'
   | 'dog'
@@ -64,6 +75,7 @@ export interface MockProfile {
   id: string;
   nickname: string;
   animal: AnimalId;
+  gender?: Gender | null;
   intro: string;
   persona: PersonaCard;
 }

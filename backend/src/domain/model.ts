@@ -1,9 +1,11 @@
-import type { AnimalId, Answer, PersonaCard } from './types.js';
+import type { AnimalId, Answer, Gender, PersonaCard } from './types.js';
 
 export interface User {
   id: string;
   nickname: string;
   animal: AnimalId;
+  /** 가입할 때 받은 성별. 가상 프로필·이전 가입자는 null */
+  gender?: Gender | null;
   isMock: boolean;
   createdAt: Date;
 }

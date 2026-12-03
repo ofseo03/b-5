@@ -2,7 +2,7 @@ import pg from 'pg';
 import { RuleError, type Answer, type Message, type NewMessage, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { keywordMatch } from '../domain/matching.js';
-import type { AnimalId, PersonaCard } from '../domain/types.js';
+import { oppositeGender, type AnimalId, type Gender, type PersonaCard } from '../domain/types.js';
 import type { OnboardingDraft, Store } from './store.js';
 
 /**
@@ -25,10 +25,10 @@ export class PgStore implements Store {
     }
   }
 
-  async createUser(nickname: string, animal: AnimalId, passwordHash: string) {
+  async createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender) {
     const { rows } = await this.q(
-      'INSERT INTO users (nickname, animal, password_hash) VALUES ($1, $2, $3) RETURNING *',
-      [nickname, animal, passwordHash],
+      'INSERT INTO users (nickname, animal, password_hash, gender) VALUES ($1, $2, $3, $4) RETURNING *',
+      [nickname, animal, passwordHash, gender],
     );
     return toUser(rows[0]);
   }
@@ -114,12 +114,15 @@ export class PgStore implements Store {
     // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 명사 코사인 매칭으로 계산한다.
     const me = await this.getPersona(userId);
     if (!me) return [];
+    // 남성에게는 여성, 여성에게는 남성만 추천한다 (내 성별 정보가 없으면 거르지 않음)
+    const wanted = oppositeGender((await this.getUser(userId))?.gender);
     const { rows } = await this.q(
-      `SELECT u.id, u.nickname, u.animal, u.is_mock, u.created_at,
+      `SELECT u.id, u.nickname, u.animal, u.gender, u.is_mock, u.created_at,
               p.personality, p.tone, p.hobbies, p."values", p.ideal, p.intro
        FROM users u
        JOIN personas p ON p.user_id = u.id
        WHERE u.id <> $1 AND u.deleted_at IS NULL
+         AND ($2::text IS NULL OR u.gender = $2)
          AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.swiper_id = $1 AND s.target_id = u.id)
          AND NOT EXISTS (
            SELECT 1 FROM chat_rooms r
@@ -127,7 +130,7 @@ export class PgStore implements Store {
              AND least(r.initiator_id, r.partner_id) = least($1, u.id)
              AND greatest(r.initiator_id, r.partner_id) = greatest($1, u.id)
          )`,
-      [userId],
+      [userId, wanted],
     );
     return rows
       .map((r) => {
@@ -140,7 +143,7 @@ export class PgStore implements Store {
         };
         const m = keywordMatch(me, card);
         return {
-          user: { id: r.id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at },
+          user: { id: r.id, nickname: r.nickname, animal: r.animal, gender: r.gender ?? null, isMock: r.is_mock, createdAt: r.created_at },
           intro: r.intro,
           ...m,
         };
@@ -235,7 +238,7 @@ export class PgStore implements Store {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function toUser(r: any): User {
-  return { id: r.id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at };
+  return { id: r.id, nickname: r.nickname, animal: r.animal, gender: r.gender ?? null, isMock: r.is_mock, createdAt: r.created_at };
 }
 
 function toRoom(r: any): Room {

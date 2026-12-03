@@ -215,6 +215,12 @@ export function MyPage({
           <button className="btn btn--danger-ghost btn--block" onClick={() => setConfirm(true)}>
             모든 데이터 지우고 처음부터
           </button>
+          <button type="button" className="round-close" onClick={onBack} aria-label="닫고 프로필 둘러보기로 돌아가기">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+              <line x1="6" y1="6" x2="18" y2="18" />
+              <line x1="18" y1="6" x2="6" y2="18" />
+            </svg>
+          </button>
         </div>
       </div>
 

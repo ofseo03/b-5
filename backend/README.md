@@ -57,7 +57,7 @@ src/
 | 메서드 · 경로 | 설명 |
 | --- | --- |
 | `GET /api/meta` | 동물 캐릭터, 가입 질문, 꼬리 질문·모의 대화 제한, 안전 수칙, 역할 안내 문구 |
-| `POST /api/users` | `{ nickname, animal }` → `{ user, token }`. 닉네임 2~10자, 개인정보로 보이면 422 |
+| `POST /api/users` | `{ nickname, animal, password, gender }` → `{ user, token }`. 닉네임 2~10자, 비밀번호 숫자 6자 이상, `gender`는 `male`/`female`(없거나 다른 값이면 422 `invalid_gender`). 추천은 반대 성별만 보여 준다 |
 | `GET /api/me` | 내 프로필과 페르소나 카드 |
 | `DELETE /api/me` | 내 데이터 모두 삭제 |
 | `PUT /api/me/persona` | `{ answers: [{ questionId, choiceIds, text }] }` → `{ persona }`. 꼬리 질문은 `<질문id>_more`, 최대 2개 |

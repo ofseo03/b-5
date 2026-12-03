@@ -1,10 +1,11 @@
-import type { AnimalId, Answer, ChatMessage, PersonaCard } from '../types';
+import type { AnimalId, Answer, ChatMessage, Gender, PersonaCard } from '../types';
 
 /** 백엔드 API(backend/README.md)와 같은 모양의 데이터 */
 export interface Me {
   id: string;
   nickname: string;
   animal: AnimalId;
+  gender?: Gender | null;
 }
 
 export interface PublicProfile {
@@ -92,7 +93,7 @@ export type OnboardingResult =
 export interface Api {
   readonly mode: 'local' | 'remote';
   restore(): Promise<Session | null>;
-  signUp(nickname: string, animal: AnimalId, password: string): Promise<Me>;
+  signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me>;
   login(nickname: string, password: string): Promise<Session>;
   /** 내 상태 메시지 (한 줄 소개) */
   getStatus(): Promise<string>;
