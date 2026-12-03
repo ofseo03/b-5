@@ -221,3 +221,15 @@ describe('채팅방', () => {
     await expect(newRoom(me, HONG)).resolves.toBeTruthy();
   });
 });
+
+describe('온보딩 진행 상태', () => {
+  it('온보딩 진행 상태를 JSON으로 저장하고, 사용자를 지우면 같이 지워진다', async () => {
+    const me = await newUser();
+    const draft = { answers: [{ questionId: 'weekend', text: '카페' }], card: { hobbies: ['카페'] }, pendingFollowUp: null, followUpsUsed: 0 };
+    await db.query('INSERT INTO onboarding_drafts (user_id, draft) VALUES ($1, $2)', [me, JSON.stringify(draft)]);
+    expect((await db.query('SELECT draft FROM onboarding_drafts WHERE user_id = $1', [me])).rows[0].draft).toEqual(draft);
+    await db.query('DELETE FROM users WHERE id = $1', [me]);
+    expect((await db.query('SELECT count(*)::int AS n FROM onboarding_drafts')).rows[0].n).toBe(0);
+  });
+});
+

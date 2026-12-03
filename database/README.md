@@ -41,6 +41,7 @@ erDiagram
 | `swipes` | Yes/No 기록 |
 | `chat_rooms` | **1:1 고정**(두 사용자 컬럼만, 멤버 테이블 없음), `persona` → `real` 모드, 모의 대화 횟수 |
 | `messages` | 추가만 가능(수정 불가), 단계(`persona`/`real`), 특정 사용자 전용 안내(`audience_id`) |
+| `onboarding_drafts` | 가입 질문 진행 상태(JSON). 카드가 완성되면 지운다. 마이그레이션 `003` |
 
 ## DB에서 강제하는 규칙
 
@@ -61,4 +62,4 @@ erDiagram
 - 방에 속하지 않은 사람은 아무것도 볼 수 없습니다.
 
 ## 시드 데이터
-`seeds/001_mock_profiles.sql`에는 홍길동·김철수·이영희 등 **가상 프로필 8개**만 들어 있습니다 (`is_mock = true`). 실제 개인정보는 넣지 마세요.
+`seeds/001_mock_profiles.sql`에는 홍길동·김철수·이영희 등 **가상 프로필 30개**만 들어 있습니다 (`is_mock = true`). 실제 개인정보는 넣지 마세요.

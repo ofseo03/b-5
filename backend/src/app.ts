@@ -21,13 +21,22 @@ const answerSchema = z.object({
   text: z.string().max(200).default(''),
 });
 
-export function createApp(service: BFiveService, signer: TokenSigner, { corsOrigin = process.env.CORS_ORIGIN ?? '*' } = {}) {
+export function createApp(
+  service: BFiveService,
+  signer: TokenSigner,
+  { corsOrigins = (process.env.CORS_ORIGIN ?? '*').split(',').map((o) => o.trim()) }: { corsOrigins?: string[] } = {},
+) {
+  const allowAll = corsOrigins.includes('*');
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
 
   app.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', corsOrigin);
+    // 허용한 주소에서 온 요청에만 그 주소를 돌려준다 (개발용 *는 모두 허용)
+    const origin = req.headers.origin;
+    if (allowAll) res.setHeader('Access-Control-Allow-Origin', '*');
+    else if (origin && corsOrigins.includes(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') return void res.sendStatus(204);

@@ -24,15 +24,23 @@ export type OnboardingResult =
   | { step: 'followUp'; followUp: { questionId: string; text: string } }
   | { step: 'done'; persona: Persona };
 
-/** 섹션 내용을 카드 초안에 반영한다 (배열 섹션은 병합, 문자열 섹션은 교체) */
-function applySection(card: OnboardingDraft['card'], section: Section, content: string[] | string): OnboardingDraft['card'] {
+/** 카드에서 배열로 저장하는 섹션 (PersonaCard 타입·DB 컬럼과 같음) */
+const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
+
+/**
+ * 섹션 내용을 카드 초안에 반영한다.
+ * 작성기가 어떤 모양으로 돌려주든 카드 타입에 맞춘다: 목록 섹션은 합치고(중복 제거), 문장 섹션은 바꾼다.
+ * (성격은 Q2·Q5 두 답변에서 채워지므로 덮어쓰면 안 된다)
+ */
+export function applySection(card: OnboardingDraft['card'], section: Section, content: string[] | string): OnboardingDraft['card'] {
   const next = { ...card };
-  if (Array.isArray(content)) {
-    const prev = Array.isArray(next[section]) ? (next[section] as string[]) : [];
+  if (LIST_SECTIONS.has(section)) {
+    const items = (Array.isArray(content) ? content : [content]).map((x) => String(x).trim()).filter(Boolean);
+    const prev = next[section] as string[];
     const limit = section === 'hobbies' ? 5 : 3;
-    (next[section] as string[]) = Array.from(new Set([...prev, ...content])).slice(0, limit);
+    (next[section] as string[]) = Array.from(new Set([...prev, ...items])).slice(0, limit);
   } else {
-    (next[section] as string) = String(content);
+    (next[section] as string) = (Array.isArray(content) ? content.join(' ') : String(content)).trim();
   }
   return next;
 }
@@ -58,6 +66,8 @@ const MESSAGE_MAX = 300;
 export interface ServiceOptions {
   /** 가상 프로필 상대의 실제 대화 응답 지연 (데모). 0이면 요청 안에서 바로 답한다 */
   mockReplyDelayMs?: number;
+  /** 가상 프로필(홍길동 등)을 추천·스와이프에 보여 줄지 (기본 true) */
+  showMockProfiles?: boolean;
 }
 
 export class BFiveService {
@@ -174,12 +184,13 @@ export class BFiveService {
   // ---------------------------------------------------------------- explore
   async recommendations(user: User, limit = 20) {
     if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
-    return this.store.recommend(user.id, limit);
+    return this.store.recommend(user.id, limit, this.options.showMockProfiles ?? true);
   }
 
   async swipe(user: User, targetId: string, liked: boolean): Promise<Room | null> {
     const target = await this.store.getUser(targetId);
     if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    if (target.isMock && this.options.showMockProfiles === false) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
     await this.store.swipe(user.id, target.id, liked);
     if (!liked) return null;
     const existing = await this.store.findOpenRoom(user.id, target.id);

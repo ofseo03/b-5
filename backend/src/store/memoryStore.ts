@@ -95,13 +95,14 @@ export class MemoryStore implements Store {
     return this.personas.get(userId) ?? null;
   }
 
-  async recommend(userId: string, limit: number): Promise<Recommendation[]> {
+  async recommend(userId: string, limit: number, includeMock = true): Promise<Recommendation[]> {
     const me = this.personas.get(userId);
     if (!me) return [];
     const swiped = this.swipes.get(userId) ?? new Map();
     const result: Recommendation[] = [];
     for (const user of this.users.values()) {
       if (user.id === userId || swiped.has(user.id) || (await this.findOpenRoom(userId, user.id))) continue;
+      if (!includeMock && user.isMock) continue;
       const persona = this.personas.get(user.id);
       if (!persona) continue;
       const m = keywordMatch(me, persona);
