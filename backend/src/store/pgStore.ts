@@ -11,7 +11,6 @@ import type { OnboardingDraft, Store } from './store.js';
  */
 export class PgStore implements Store {
   private pool: pg.Pool;
-  private onboardingDrafts = new Map<string, OnboardingDraft>();
 
   constructor(connectionString: string) {
     this.pool = new pg.Pool({ connectionString });
@@ -33,7 +32,6 @@ export class PgStore implements Store {
     return toUser(rows[0]);
   }
 
-  /** 닉네임(ID) + 비밀번호 해시 조회. users 테이블에 password_hash 컬럼이 필요하다 (스키마 마이그레이션 예정) */
   async getUserByNickname(nickname: string) {
     const { rows } = await this.q(
       'SELECT * FROM users WHERE btrim(nickname) = $1 AND deleted_at IS NULL AND password_hash IS NOT NULL',
@@ -53,18 +51,22 @@ export class PgStore implements Store {
     await this.q('DELETE FROM users WHERE id = $1 AND NOT is_mock', [id]);
   }
 
+  // 온보딩 진행 상태: onboarding_drafts (마이그레이션 003). 서버가 다시 시작돼도 이어서 답할 수 있다.
   async getOnboardingDraft(userId: string) {
-    // 온보딩 진행 상태는 임시 데이터: DB 테이블이 없어(스키마 미변경) 메모리에 보관한다.
-    // 서버 재시작 시 진행 중인 온보딩은 처음부터 다시 시작된다.
-    return this.onboardingDrafts.get(userId) ?? null;
+    const { rows } = await this.q<{ draft: OnboardingDraft }>('SELECT draft FROM onboarding_drafts WHERE user_id = $1', [userId]);
+    return rows[0]?.draft ?? null;
   }
 
   async saveOnboardingDraft(userId: string, draft: OnboardingDraft) {
-    this.onboardingDrafts.set(userId, structuredClone(draft));
+    await this.q(
+      `INSERT INTO onboarding_drafts (user_id, draft) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET draft = EXCLUDED.draft, updated_at = now()`,
+      [userId, JSON.stringify(draft)],
+    );
   }
 
   async deleteOnboardingDraft(userId: string) {
-    this.onboardingDrafts.delete(userId);
+    await this.q('DELETE FROM onboarding_drafts WHERE user_id = $1', [userId]);
   }
 
   async savePersona(userId: string, answers: Answer[], persona: PersonaCard) {
@@ -110,7 +112,7 @@ export class PgStore implements Store {
     };
   }
 
-  async recommend(userId: string, limit: number): Promise<Recommendation[]> {
+  async recommend(userId: string, limit: number, includeMock = true): Promise<Recommendation[]> {
     // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 명사 코사인 매칭으로 계산한다.
     const me = await this.getPersona(userId);
     if (!me) return [];
@@ -120,6 +122,7 @@ export class PgStore implements Store {
        FROM users u
        JOIN personas p ON p.user_id = u.id
        WHERE u.id <> $1 AND u.deleted_at IS NULL
+         AND ($2::boolean OR NOT u.is_mock)
          AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.swiper_id = $1 AND s.target_id = u.id)
          AND NOT EXISTS (
            SELECT 1 FROM chat_rooms r
@@ -127,7 +130,7 @@ export class PgStore implements Store {
              AND least(r.initiator_id, r.partner_id) = least($1, u.id)
              AND greatest(r.initiator_id, r.partner_id) = greatest($1, u.id)
          )`,
-      [userId],
+      [userId, includeMock],
     );
     return rows
       .map((r) => {
