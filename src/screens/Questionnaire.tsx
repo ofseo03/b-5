@@ -141,19 +141,19 @@ export function Questionnaire({
           />
           <span className={`field__help${pii.length ? ' field__help--error' : ''}`}>
             {pii.length > 0
-              ? `${pii.join(', ')}(으)로 보이는 내용은 지워 주세요. 페르소나에는 필요하지 않아요.`
+              ? `${pii.join(', ')}(으)로 보이는 내용은 지워 주세요. 토키에는 필요하지 않아요.`
               : `${current.text.length}/${TEXT_MAX} · 개인정보는 적지 말아 주세요`}
           </span>
         </label>
       )}
 
       {pii.length > 0 && (
-        <Notice tone="warn">개인정보는 페르소나 생성에 필요하지 않아요. 지운 뒤 계속할 수 있어요.</Notice>
+        <Notice tone="warn">개인정보는 토키를 만드는 데 필요하지 않아요. 지운 뒤 계속할 수 있어요.</Notice>
       )}
 
       <div className="bottom-actions">
         <button className="btn btn--primary btn--block" onClick={next} disabled={!valid}>
-          {isLast ? '내 페르소나 만들기' : step.kind === 'follow' && !current.text.trim() ? '건너뛰기' : '다음'}
+          {isLast ? '내 토키 만들기' : step.kind === 'follow' && !current.text.trim() ? '건너뛰기' : '다음'}
         </button>
       </div>
     </main>

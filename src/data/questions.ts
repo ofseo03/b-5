@@ -51,7 +51,7 @@ export const QUESTIONS: Question[] = [
   {
     id: 'tone',
     title: '대화할 때 어떤 말투가 편해요?',
-    helper: '내 AI 페르소나가 이 말투로 대화해요.',
+    helper: '내 토키가 이 말투로 대화해요.',
     select: 'single',
     choices: [
       { id: 'warm', label: '🌷 다정하고 부드럽게' },

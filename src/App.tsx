@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { MOCK_PROFILES } from './data/mockProfiles';
+import { MOCK_PROFILES, getMockProfile } from './data/mockProfiles';
 import { createRoom } from './lib/chatRoom';
 import { uid } from './lib/id';
-import { rankProfiles } from './lib/matching';
+import { buildQueue, canResetPassed, pushUndo, shuffleDeck } from './lib/deck';
 import { buildPersona } from './lib/persona';
+import { personaGreeting } from './lib/personaChat';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from './lib/storage';
 import { ChatList } from './screens/ChatList';
 import { ChatRoomScreen } from './screens/ChatRoomScreen';
@@ -31,14 +32,30 @@ export default function App() {
 
   useEffect(() => saveState(state), [state]);
 
+  // 예전에 저장된 상태처럼 순서가 없으면 한 번 섞어 둔다
+  useEffect(() => {
+    if (state.user && state.order.length === 0) {
+      const persona = state.user.persona;
+      setState((s) => ({ ...s, order: shuffleDeck(persona, MOCK_PROFILES) }));
+    }
+  }, [state.user, state.order.length]);
+
   const queue = useMemo(() => {
     if (!state.user) return [];
-    return rankProfiles(
+    return buildQueue(
       state.user.persona,
       MOCK_PROFILES,
+      state.order,
       state.swiped.map((s) => s.profileId),
     );
-  }, [state.user, state.swiped]);
+  }, [state.user, state.order, state.swiped]);
+
+  const passedCount = state.swiped.filter((s) => !s.liked).length;
+  const resetAvailable = canResetPassed({
+    passedCount,
+    passesSinceReset: state.passesSinceReset,
+    queue,
+  });
 
   const updateRoom = useCallback((roomId: string, fn: (r: ChatRoom) => ChatRoom) => {
     setState((s) => ({ ...s, rooms: s.rooms.map((r) => (r.id === roomId ? fn(r) : r)) }));
@@ -56,23 +73,61 @@ export default function App() {
     setState((s) => ({
       ...s,
       user: { id: s.user?.id ?? uid('user'), ...base, persona, createdAt: Date.now() },
+      // 페르소나가 바뀌면 일치도도 바뀌므로 순서를 새로 섞는다
+      order: shuffleDeck(persona, MOCK_PROFILES),
     }));
     setView({ name: 'result' });
   };
 
   const handleSwipe = (profileId: string, liked: boolean) => {
     if (!liked) {
-      setState((s) => ({ ...s, swiped: [...s.swiped, { profileId, liked }] }));
+      setState((s) => ({
+        ...s,
+        swiped: [...s.swiped, { profileId, liked }],
+        undo: pushUndo(s.undo, profileId),
+        passesSinceReset: s.passesSinceReset + 1,
+      }));
       return;
     }
     const existing = state.rooms.find((r) => r.partnerId === profileId);
-    const room = existing ?? createRoom(profileId);
+    const partner = getMockProfile(profileId);
+    // 대화를 시작하면 페르소나가 먼저 인사한다
+    const room =
+      existing ??
+      createRoom(profileId, Date.now(), partner ? personaGreeting(partner, state.rooms.length) : undefined);
     setState((s) => ({
       ...s,
       swiped: [...s.swiped, { profileId, liked }],
       rooms: existing ? s.rooms : [...s.rooms, room],
     }));
     setView({ name: 'chat', roomId: room.id });
+  };
+
+  /** 가장 최근에 넘긴(No) 프로필을 다시 맨 앞으로 가져온다 */
+  const handleUndo = () => {
+    setState((s) => {
+      const last = s.undo[s.undo.length - 1];
+      if (!last) return s;
+      const index = s.swiped.map((x) => x.profileId === last && !x.liked).lastIndexOf(true);
+      return {
+        ...s,
+        swiped: index >= 0 ? s.swiped.filter((_, i) => i !== index) : s.swiped,
+        undo: s.undo.slice(0, -1),
+        order: [last, ...s.order.filter((id) => id !== last)],
+        passesSinceReset: Math.max(0, s.passesSinceReset - 1),
+      };
+    });
+  };
+
+  /** 넘긴(No) 프로필을 다시 볼 수 있게 하고 순서를 새로 섞는다. Yes로 대화를 시작한 프로필은 그대로 둔다 */
+  const handleResetPassed = () => {
+    setState((s) => ({
+      ...s,
+      swiped: s.swiped.filter((x) => x.liked),
+      undo: [],
+      passesSinceReset: 0,
+      order: s.user ? shuffleDeck(s.user.persona, MOCK_PROFILES) : s.order,
+    }));
   };
 
   const handleLeave = (roomId: string) => {
@@ -104,7 +159,10 @@ export default function App() {
       content = state.user ? (
         <PersonaResult
           user={state.user}
-          onContinue={() => setView({ name: 'main', tab: 'explore' })}
+          onContinue={() => {
+            setState((s) => (s.user ? { ...s, user: { ...s.user, aiConfirmedAt: Date.now() } } : s));
+            setView({ name: 'main', tab: 'explore' });
+          }}
           onRetry={() => setView({ name: 'questions' })}
         />
       ) : null;
@@ -130,6 +188,19 @@ export default function App() {
         content = <Onboarding onDone={handleOnboarding} />;
         break;
       }
+      // 토키가 AI로 만든 캐릭터라는 안내를 아직 확인하지 않았다면 (예전 버전 사용자 포함) 먼저 확인받는다
+      if (!state.user.aiConfirmedAt) {
+        content = (
+          <PersonaResult
+            user={state.user}
+            onContinue={() =>
+              setState((s) => (s.user ? { ...s, user: { ...s.user, aiConfirmedAt: Date.now() } } : s))
+            }
+            onRetry={() => setView({ name: 'questions' })}
+          />
+        );
+        break;
+      }
       const tab = view.tab;
       content = (
         <div className="main">
@@ -137,8 +208,11 @@ export default function App() {
             <Explore
               queue={queue}
               onSwipe={handleSwipe}
-              hasPassed={state.swiped.some((s) => !s.liked)}
-              onResetPassed={() => setState((s) => ({ ...s, swiped: s.swiped.filter((x) => x.liked) }))}
+              undoCount={state.undo.length}
+              onUndo={handleUndo}
+              canResetPassed={resetAvailable}
+              passedCount={passedCount}
+              onResetPassed={handleResetPassed}
             />
           )}
           {tab === 'chats' && (

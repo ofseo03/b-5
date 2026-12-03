@@ -36,6 +36,25 @@ const TOPIC_TRIGGERS: Record<string, RegExp> = {
   음악: /(음악|노래|플리)/,
 };
 
+/**
+ * 대화를 시작하면 페르소나가 먼저 건네는 첫 인사.
+ * 가볍게 오늘 하루나 요즘 이야기를 물어 대화를 이끈다.
+ * 개인정보(연락처·사는 곳·직장 등)나 위치는 묻지 않는다.
+ */
+const GREETINGS: Record<ToneStyle, string[]> = {
+  warm: ['오늘 하루는 어떻게 보냈어요?', '요즘 소소하게 즐거운 일 있었어요?'],
+  calm: ['오늘은 어떤 하루였어요?', '요즘은 주로 어떻게 쉬는 편이에요?'],
+  playful: ['오늘 뭐 하면서 지냈어요? ㅎㅎ', '요즘 제일 재밌는 거 뭐예요? ㅋㅋ'],
+  polite: ['오늘 하루는 어떻게 보내셨어요?', '요즘 즐겁게 하고 계신 일이 있으세요?'],
+};
+
+export function personaGreeting(profile: MockProfile, variant = 0): string {
+  const style = ENDINGS[profile.persona.toneStyle];
+  const questions = GREETINGS[profile.persona.toneStyle];
+  const question = questions[Math.abs(variant) % questions.length];
+  return `${style.greet} 저는 ${profile.nickname} 님의 토키예요. ${question}`;
+}
+
 export interface PersonaReply {
   text: string;
   /** 평가·상담성 질문이어서 역할 안내를 띄워야 하는지 */
@@ -46,12 +65,18 @@ export interface PersonaReply {
  * 상대 AI 페르소나의 응답을 만든다 (Mock 엔진).
  * 실제 서비스에서는 LLM 호출로 교체하되, 같은 역할 제한 규칙을 지킨다.
  */
-export function replyAsPersona(profile: MockProfile, userText: string, turn: number): PersonaReply {
+export function replyAsPersona(
+  profile: MockProfile,
+  userText: string,
+  turn: number,
+  /** 페르소나가 첫 인사를 이미 건넸는지 (그렇다면 다시 인사하지 않는다) */
+  greeted = false,
+): PersonaReply {
   const style = ENDINGS[profile.persona.toneStyle];
 
   if (isCounselingQuestion(userText)) {
     return {
-      text: `저는 ${profile.nickname} 님을 소개하는 AI 페르소나라서, 잘될 확률이나 관계에 대한 판단은 드릴 수 없어요. 대신 서로 좋아하는 것들 이야기해 볼까요? ${style.ask}`,
+      text: `저는 ${profile.nickname} 님을 소개하는 토키라서, 잘될 확률이나 관계에 대한 판단은 드릴 수 없어요. 대신 서로 좋아하는 것들 이야기해 볼까요? ${style.ask}`,
       roleNotice: true,
     };
   }
@@ -62,10 +87,19 @@ export function replyAsPersona(profile: MockProfile, userText: string, turn: num
     .map(([k]) => k);
   const shared = mentioned.find((k) => profile.persona.interests.includes(k));
 
-  if (turn === 0 || (isGreeting && turn < 2)) {
+  if (!greeted && (turn === 0 || (isGreeting && turn < 2))) {
     const first = profile.persona.interests[0];
     return {
-      text: `${style.greet} 저는 ${profile.nickname} 님의 AI 페르소나예요. ${profile.intro} ${first ? TOPIC_LINES[first] ?? '' : ''}`.trim(),
+      text: `${style.greet} 저는 ${profile.nickname} 님의 토키예요. ${profile.intro} ${first ? TOPIC_LINES[first] ?? '' : ''}`.trim(),
+      roleNotice: false,
+    };
+  }
+
+  // 첫 인사에 답한 경우: 이어서 자기소개와 관심사 질문으로 대화를 넓힌다
+  if (greeted && turn === 0 && !shared) {
+    const first = profile.persona.interests[0];
+    return {
+      text: `${style.react} 저는 ${profile.intro} ${first ? TOPIC_LINES[first] ?? '' : ''}`.trim(),
       roleNotice: false,
     };
   }
@@ -101,14 +135,14 @@ export function replyAsPersona(profile: MockProfile, userText: string, turn: num
 /** 실제 대화 단계에서 상대 응답 시뮬레이션 (데모 전용) */
 export function simulatePartnerReply(profile: MockProfile, userText: string, count: number): string {
   if (count === 0) {
-    return `안녕하세요, ${josa(profile.nickname, '이에요', '예요')}! 제 AI 페르소나랑 나눈 이야기 저도 방금 봤어요. 실제로도 반가워요 🙂`;
+    return `안녕하세요, ${josa(profile.nickname, '이에요', '예요')}! 제 토키랑 나눈 이야기 저도 방금 봤어요. 실제로도 반가워요 🙂`;
   }
   if (isCounselingQuestion(userText)) {
     return '하하, 그건 저도 모르겠어요. 천천히 이야기 나눠 보면서 알아가요!';
   }
   const lines = [
     '오 그렇군요! 저도 비슷한 생각을 한 적 있어요.',
-    '페르소나가 한 말이랑 제 실제 생각은 조금 다를 수도 있어요 ㅎㅎ 직접 이야기하니까 더 좋네요.',
+    '토키가 한 말이랑 제 실제 생각은 조금 다를 수도 있어요 ㅎㅎ 직접 이야기하니까 더 좋네요.',
     '그 얘기 더 듣고 싶어요. 요즘 제일 즐거운 일은 뭐예요?',
     '좋아요, 우리 천천히 알아가 봐요.',
   ];

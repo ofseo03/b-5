@@ -1,18 +1,14 @@
-export type AnimalId =
-  | 'cat'
-  | 'dog'
-  | 'rabbit'
-  | 'fox'
-  | 'bear'
-  | 'penguin'
-  | 'hamster'
-  | 'otter';
+/** 프로필 캐릭터 id (예: 'fox-1'). 종(species)과 번호로 이루어진다 */
+export type AnimalId = string;
 
 export interface Animal {
   id: AnimalId;
-  emoji: string;
+  /** 동물 종 (예: 'fox') */
+  species: string;
+  /** 화면에 보이는 이름 (예: '여우') */
   name: string;
-  color: string;
+  /** 캐릭터 이미지 경로 */
+  image: string;
 }
 
 /** 대화 말투 스타일 (페르소나 응답 톤 결정) */
@@ -71,6 +67,8 @@ export interface UserProfile {
   animal: AnimalId;
   persona: PersonaCard;
   createdAt: number;
+  /** 토키가 AI로 만든 캐릭터라는 안내를 확인한 시각 (확인 전이면 없음) */
+  aiConfirmedAt?: number;
 }
 
 /** 테스트용 가상 프로필 (Mock Data 전용) */

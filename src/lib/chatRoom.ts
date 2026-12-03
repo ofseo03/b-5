@@ -4,8 +4,13 @@ import { MAX_PERSONA_TURNS } from './personaChat';
 
 export type Viewer = 'me' | 'partner';
 
-export function createRoom(partnerId: string, now = Date.now()): ChatRoom {
-  return {
+/**
+ * 새 채팅방을 만든다.
+ * greeting이 있으면 대화 전 안내 다음에 페르소나의 첫 인사를 넣는다.
+ * 첫 인사는 사용자가 보낸 말이 아니므로 모의 대화 횟수(personaTurns)에 포함하지 않는다.
+ */
+export function createRoom(partnerId: string, now = Date.now(), greeting?: string): ChatRoom {
+  const room: ChatRoom = {
     id: uid('room'),
     partnerId,
     mode: 'persona',
@@ -18,10 +23,19 @@ export function createRoom(partnerId: string, now = Date.now()): ChatRoom {
         kind: 'notice',
         phase: 'persona',
         createdAt: now,
-        text: '지금은 상대의 AI 페르소나와 대화 중이에요. AI 페르소나는 실제 상대와 다를 수 있어요. 이 대화는 실제 대화를 시작하기 전까지 나만 볼 수 있어요.',
+        text: '지금은 상대의 토키와 프리톡 중이에요. 토키는 상대의 답변을 바탕으로 AI가 만든 소개용 캐릭터라 실제 상대와 다를 수 있어요. 이 대화는 실제 대화를 시작하기 전까지 나만 볼 수 있어요.',
       },
     ],
   };
+  if (greeting) {
+    room.messages.push({ id: uid('msg'), sender: 'persona', phase: 'persona', createdAt: now, text: greeting });
+  }
+  return room;
+}
+
+/** 페르소나가 이미 말을 건넨 방인지 */
+export function personaHasSpoken(room: ChatRoom): boolean {
+  return room.messages.some((m) => m.sender === 'persona');
 }
 
 export function makeMessage(
@@ -64,7 +78,7 @@ export function startRealChat(room: ChatRoom, now = Date.now()): ChatRoom {
         kind: 'transition',
         phase: 'real',
         createdAt: now,
-        text: '🔔 지금부터 실제 상대와의 대화예요. 위의 AI 페르소나 대화는 이제 두 사람 모두 볼 수 있어요.',
+        text: '🔔 지금부터 실제 상대와의 대화예요. 위의 프리톡은 이제 두 사람 모두 볼 수 있어요.',
       },
     ],
   };

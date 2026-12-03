@@ -22,11 +22,13 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
       <main className="screen screen--center">
         <div className="hero">
           <div className="hero__animals" aria-hidden>
-            🐱🐶🐰🦊🐻
+            {['cat-1', 'dog-1', 'rabbit-1', 'fox-1', 'bear-1'].map((id) => (
+              <AnimalAvatar key={id} animal={id} size={52} />
+            ))}
           </div>
-          <h1 className="hero__title">B-Five</h1>
+          <h1 className="hero__title">똑똑</h1>
           <p className="hero__sub">
-            AI 페르소나와 먼저 가볍게 이야기해 보고,
+            상대의 토키와 먼저 가볍게 이야기해 보고,
             <br />
             마음이 맞으면 같은 방에서 실제 대화를 이어가요.
           </p>
@@ -36,17 +38,17 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
             <b>1</b> 닉네임과 동물 캐릭터로 익명 시작
           </li>
           <li>
-            <b>2</b> 질문에 답하고 내 페르소나 카드 만들기 (5~10분)
+            <b>2</b> 질문에 답하고 내 토키 만들기 (5~10분)
           </li>
           <li>
-            <b>3</b> 프로필을 넘기며 상대 AI 페르소나와 모의 대화
+            <b>3</b> 프로필을 넘기며 상대의 토키와 프리톡
           </li>
           <li>
             <b>4</b> '대화하기'로 같은 방에서 실제 대화 시작
           </li>
         </ol>
         <Notice title="미리 알아 두세요">
-          AI 페르소나는 답변을 바탕으로 만든 소개용 캐릭터라 <b>실제 상대와 다를 수 있어요.</b>
+          토키는 답변을 바탕으로 AI가 만든 소개용 캐릭터라 <b>실제 상대와 다를 수 있어요.</b>
         </Notice>
         <button className="btn btn--primary btn--block" onClick={() => setStep('form')}>
           시작하기
@@ -60,7 +62,7 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
       <h1 className="screen__title">익명 프로필 만들기</h1>
 
       <Notice tone="warn" title="🔒 개인정보는 입력하지 마세요">
-        실명, 연락처, 주소, 학교·직장, SNS 아이디 등은 적지 말아 주세요. B-Five는 닉네임과 동물
+        실명, 연락처, 주소, 학교·직장, SNS 아이디 등은 적지 말아 주세요. 똑똑은 닉네임과 동물
         캐릭터만으로 이용할 수 있어요.
       </Notice>
 
@@ -89,7 +91,7 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
         </label>
 
         <fieldset className="field">
-          <legend className="field__label">동물 캐릭터</legend>
+          <legend className="field__label">동물 캐릭터 ({ANIMALS.length}개)</legend>
           <div className="animal-grid" role="radiogroup">
             {ANIMALS.map((a) => (
               <button
@@ -108,7 +110,7 @@ export function Onboarding({ onDone }: { onDone: (nickname: string, animal: Anim
         </fieldset>
 
         <button className="btn btn--primary btn--block" type="submit" disabled={!canSubmit}>
-          다음: 페르소나 질문
+          다음: 질문에 답하기
         </button>
       </form>
     </main>

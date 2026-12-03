@@ -9,7 +9,7 @@ export function ChatList({ rooms, onOpen }: { rooms: ChatRoom[]; onOpen: (roomId
         <div className="empty">
           <div className="empty__emoji">💬</div>
           <h2>아직 대화방이 없어요</h2>
-          <p className="muted">마음에 드는 프로필에 Yes를 누르면 AI 페르소나와 대화를 시작할 수 있어요.</p>
+          <p className="muted">마음에 드는 프로필에 Yes를 누르면 상대의 토키와 프리톡을 시작할 수 있어요.</p>
         </div>
       </section>
     );
@@ -33,7 +33,7 @@ export function ChatList({ rooms, onOpen }: { rooms: ChatRoom[]; onOpen: (roomId
                   <div className="room-item__top">
                     <strong>{p.nickname}</strong>
                     {r.mode === 'persona' ? (
-                      <span className="pill pill--ai">🤖 AI 페르소나</span>
+                      <span className="pill pill--ai">프리톡</span>
                     ) : (
                       <span className="pill pill--real">👤 실제 대화</span>
                     )}

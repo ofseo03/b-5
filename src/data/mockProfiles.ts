@@ -8,7 +8,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-hong',
     nickname: '홍길동',
-    animal: 'fox',
+    animal: 'fox-1',
     intro: '주말엔 산책하고 전시 보는 걸 좋아해요.',
     persona: {
       personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
@@ -22,7 +22,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-chulsoo',
     nickname: '김철수',
-    animal: 'bear',
+    animal: 'bear-1',
     intro: '요리하고 영화 보는 조용한 주말이 좋아요.',
     persona: {
       personality: ['답변에서 천천히 가까워지는 신중한 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
@@ -36,7 +36,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-younghee',
     nickname: '이영희',
-    animal: 'rabbit',
+    animal: 'rabbit-2',
     intro: '카페 탐방이랑 책 읽는 게 취미예요.',
     persona: {
       personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
@@ -50,7 +50,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-chunhyang',
     nickname: '성춘향',
-    animal: 'cat',
+    animal: 'cat-1',
     intro: '음악 듣고 여행 계획 세우는 걸 좋아해요.',
     persona: {
       personality: ['답변에서 상황에 따라 유연하게 맞추는 경향이 보여요.', '솔직하게 이야기하는 걸 중요하게 여기는 것 같아요.'],
@@ -64,7 +64,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-mongryong',
     nickname: '이몽룡',
-    animal: 'dog',
+    animal: 'dog-1',
     intro: '게임도 운동도 좋아하는 활동파예요.',
     persona: {
       personality: ['답변에서 먼저 말을 건네는 활발한 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
@@ -78,7 +78,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-simcheong',
     nickname: '심청',
-    animal: 'penguin',
+    animal: 'penguin-2',
     intro: '베이킹하고 전시 보러 다니는 걸 좋아해요.',
     persona: {
       personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
@@ -92,7 +92,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-gildong2',
     nickname: '고길동',
-    animal: 'otter',
+    animal: 'otter-1',
     intro: '물가 산책, 사진, 여행을 좋아하는 편이에요.',
     persona: {
       personality: ['답변에서 생각을 정리한 뒤 말하는 신중한 경향이 보여요.', '대화가 잘 통하는 걸 소중히 여기는 것 같아요.'],
@@ -106,7 +106,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-dooly',
     nickname: '박둘리',
-    animal: 'hamster',
+    animal: 'hamster-1',
     intro: '게임이랑 음악, 맛있는 거 만들기를 좋아해요.',
     persona: {
       personality: ['답변에서 말을 걸어 주면 잘 받아 주는 경향이 보여요.', '웃으며 분위기를 풀어 가는 모습이 보여요.'],
