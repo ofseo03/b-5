@@ -5,6 +5,8 @@ import { ANIMALS } from './domain/animals.js';
 import { RuleError, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
+import { REPORT_REASONS } from './domain/report.js';
+import { ROLE_NOTICE, SAFETY_TIPS } from './domain/safety.js';
 import type { Question } from './domain/types.js';
 import { messageDto, personaDto, recommendationDto, roomDto, userDto } from './serialize.js';
 import { HttpError, type BFiveService } from './service.js';
@@ -21,13 +23,22 @@ const answerSchema = z.object({
   text: z.string().max(200).default(''),
 });
 
-export function createApp(service: BFiveService, signer: TokenSigner, { corsOrigin = process.env.CORS_ORIGIN ?? '*' } = {}) {
+export function createApp(
+  service: BFiveService,
+  signer: TokenSigner,
+  { corsOrigins = (process.env.CORS_ORIGIN ?? '*').split(',').map((o) => o.trim()) }: { corsOrigins?: string[] } = {},
+) {
+  const allowAll = corsOrigins.includes('*');
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
 
   app.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', corsOrigin);
+    // 허용한 주소에서 온 요청에만 그 주소를 돌려준다 (개발용 *는 모두 허용)
+    const origin = req.headers.origin;
+    if (allowAll) res.setHeader('Access-Control-Allow-Origin', '*');
+    else if (origin && corsOrigins.includes(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') return void res.sendStatus(204);
@@ -62,6 +73,9 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
       questions: QUESTIONS.map(questionDto),
       maxFollowUps: MAX_FOLLOW_UPS,
       maxPersonaTurns: MAX_PERSONA_TURNS,
+      safetyTips: SAFETY_TIPS,
+      roleNotice: ROLE_NOTICE,
+      reportReasons: REPORT_REASONS,
     });
   });
 
@@ -202,8 +216,8 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     '/api/rooms/:id/messages',
     authed,
     wrap(async (req, res) => {
-      const body = z.object({ text: z.string() }).parse(req.body);
-      const created = await service.sendMessage(req.user, String(req.params.id), body.text);
+      const body = z.object({ text: z.string(), confirmPersonalInfo: z.boolean().optional() }).parse(req.body);
+      const created = await service.sendMessage(req.user, String(req.params.id), body.text, body.confirmPersonalInfo);
       const room = await service.requireRoom(req.user, String(req.params.id));
       res.status(201).json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
@@ -220,6 +234,7 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
       res.json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
         messages: messages.map((m) => messageDto(m, req.user.id)),
+        safetyTips: SAFETY_TIPS,
       });
     }),
   );
@@ -230,6 +245,51 @@ export function createApp(service: BFiveService, signer: TokenSigner, { corsOrig
     wrap(async (req, res) => {
       await service.leave(req.user, String(req.params.id));
       res.status(204).end();
+    }),
+  );
+
+  // -------------------------------------------------------------- 신고 · 차단
+  app.post(
+    '/api/blocks',
+    authed,
+    wrap(async (req, res) => {
+      const body = z.object({ targetId: z.string().uuid() }).parse(req.body);
+      await service.block(req.user, body.targetId);
+      res.status(204).end();
+    }),
+  );
+
+  app.get(
+    '/api/blocks',
+    authed,
+    wrap(async (req, res) => {
+      res.json({ items: await service.listBlocks(req.user) });
+    }),
+  );
+
+  app.delete(
+    '/api/blocks/:targetId',
+    authed,
+    wrap(async (req, res) => {
+      await service.unblock(req.user, String(req.params.targetId));
+      res.status(204).end();
+    }),
+  );
+
+  app.post(
+    '/api/reports',
+    authed,
+    wrap(async (req, res) => {
+      const body = z
+        .object({
+          targetId: z.string().uuid(),
+          roomId: z.string().uuid().nullish(),
+          reason: z.string(),
+          detail: z.string().optional(),
+        })
+        .parse(req.body);
+      await service.report(req.user, body);
+      res.status(201).json({ blocked: true });
     }),
   );
 

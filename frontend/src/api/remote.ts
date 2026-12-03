@@ -3,6 +3,7 @@ import {
   ApiError,
   type Api,
   type ApiEvent,
+  type BlockedProfile,
   type Me,
   type OnboardingResult,
   type OnboardingState,
@@ -138,6 +139,22 @@ export class RemoteApi implements Api {
 
   switchToReal(roomId: string) {
     return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/switch`);
+  }
+
+  async block(targetId: string) {
+    await this.req('POST', '/api/blocks', { targetId });
+  }
+
+  async report(input: { targetId: string; roomId?: string; reason: string; detail?: string }) {
+    await this.req('POST', '/api/reports', input);
+  }
+
+  async listBlocks(): Promise<BlockedProfile[]> {
+    return (await this.req<{ items: BlockedProfile[] }>('GET', '/api/blocks')).items;
+  }
+
+  async unblock(targetId: string) {
+    await this.req('DELETE', `/api/blocks/${targetId}`);
   }
 
   async leave(roomId: string) {

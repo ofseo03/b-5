@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import { AnimalAvatar, Notice, Sheet, StarDust } from '../components/ui';
 import { getAnimal } from '../data/animals';
 import { markGuideSeen, shouldShowGuide } from '../lib/guide';
@@ -17,7 +18,7 @@ import {
   updateGestureVelocity,
   type GestureTrack,
 } from '../lib/motion';
-import type { PublicProfile, Recommendation, RoomView } from '../api';
+import type { Api, PublicProfile, Recommendation, RoomView } from '../api';
 import type { AnimalId } from '../types';
 
 /** 세로 판정이 되려면 가로보다 이 배수 이상 우세해야 한다 (좌우 스와이프를 좁게 만들지 않기 위해) */
@@ -37,7 +38,12 @@ export function Explore({
   hasPassed,
   onSwipeUp,
   onSwipeDown,
+  api,
+  onBlocked,
 }: {
+  api: Api;
+  /** 신고·차단한 프로필을 목록에서 빼고 알림을 띄운다 */
+  onBlocked: (profileId: string, message: string) => void;
   queue: Recommendation[];
   rooms: RoomView[];
   /** 내 프로필 (상하 스와이프 미리보기용) */
@@ -50,6 +56,7 @@ export function Explore({
   /** 아래로 스와이프 → 대화방 */
   onSwipeDown: () => void;
 }) {
+  const [safety, setSafety] = useState<null | 'menu' | 'report' | 'block'>(null);
   const top = queue[0];
   const profile = top?.profile;
   const targetId = profile?.id ?? EMPTY_TARGET_ID;
@@ -476,6 +483,33 @@ export function Explore({
           </div>
         )}
       </div>
+
+      <p className="center">
+        <button className="link-btn small" onClick={() => setSafety('menu')}>
+          🚩 이 프로필 신고·차단
+        </button>
+      </p>
+
+      <Sheet open={safety === 'menu'} title={`${profile.nickname} 님 프로필`} onClose={() => setSafety(null)}>
+        <div className="menu-list">
+          <button className="menu-item menu-item--danger" onClick={() => setSafety('block')}>
+            🚫 차단하기
+          </button>
+          <button className="menu-item menu-item--danger" onClick={() => setSafety('report')}>
+            🚨 신고하기
+          </button>
+        </div>
+      </Sheet>
+      <ReportBlockSheets
+        api={api}
+        open={safety === 'report' || safety === 'block' ? safety : null}
+        profile={profile}
+        onClose={() => setSafety(null)}
+        onDone={(message) => {
+          setSafety(null);
+          onBlocked(profile.id, message);
+        }}
+      />
 
       <Sheet
         open={activePendingYes !== null}

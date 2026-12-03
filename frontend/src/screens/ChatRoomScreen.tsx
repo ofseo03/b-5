@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type RoomView } from '../api';
-import { AnimalAvatar, Notice, Sheet } from '../components/ui';
+import { ReportBlockSheets } from '../components/ReportBlockSheets';
+import { AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
 import { haptic, prefersReducedMotion } from '../lib/motion';
 import { markRoomRead } from '../lib/unread';
 import type { ChatMessage } from '../types';
@@ -19,12 +20,15 @@ export function ChatRoomScreen({
   myNickname,
   onBack,
   onLeave,
+  onClosed,
 }: {
   api: Api;
   roomId: string;
   myNickname: string;
   onBack: () => void;
   onLeave: () => void;
+  /** 신고·차단으로 방이 닫힌 뒤 (알림 문구와 함께) */
+  onClosed: (message: string) => void;
 }) {
   const [room, setRoom] = useState<RoomView | null>(null);
   const [all, setAll] = useState<ChatMessage[]>([]);
@@ -33,7 +37,7 @@ export function ChatRoomScreen({
   const [pending, setPending] = useState(false);
   const [awaiting, setAwaiting] = useState<null | 'persona' | 'partner'>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | 'switch' | 'leave' | 'menu' | 'pii'>(null);
+  const [sheet, setSheet] = useState<null | 'switch' | 'leave' | 'menu' | 'pii' | 'report' | 'block'>(null);
   const [roleToast, setRoleToast] = useState(false);
   const [unreadBelow, setUnreadBelow] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -189,6 +193,13 @@ export function ChatRoomScreen({
         </button>
       </header>
 
+      {/* CLAUDE.md: 페르소나 대화 중 "AI 페르소나" 배지를 화면에 고정 노출 */}
+      {isPersona && (
+        <div className="chat__status chat__status--ai" role="status">
+          <span className="pill pill--ai">🤖 AI 페르소나</span>
+          <span>모의 대화 {room.personaTurns}/{room.maxPersonaTurns} · 나만 보는 대화</span>
+        </div>
+      )}
       {!isPersona && (
         <div className="chat__status chat__status--real" role="status">
           <span className="real-badge">👤 실제 상대와 대화 중</span>
@@ -293,10 +304,36 @@ export function ChatRoomScreen({
           <button className="menu-item menu-item--danger" onClick={() => setSheet('leave')}>
             🚪 방 나가기
           </button>
+          <button className="menu-item menu-item--danger" onClick={() => setSheet('block')}>
+            🚫 차단하기
+          </button>
+          <button className="menu-item menu-item--danger" onClick={() => setSheet('report')}>
+            🚨 신고하기
+          </button>
         </div>
       </Sheet>
 
+      <ReportBlockSheets
+        api={api}
+        open={sheet === 'report' || sheet === 'block' ? sheet : null}
+        profile={profile}
+        roomId={room.id}
+        onClose={() => setSheet(null)}
+        onDone={(message) => {
+          setSheet(null);
+          onClosed(message);
+        }}
+      />
+
       <Sheet open={sheet === 'switch'} title="실제 상대와 대화를 시작할까요?" centerTitle onClose={() => setSheet(null)}>
+        {/* CLAUDE.md: AI 페르소나는 실제 상대와 다를 수 있음 안내 + 실제 대화 전환 시 오프라인 안전 수칙 */}
+        <ul className="plain-list">
+          <li>지금까지는 AI 페르소나와의 대화였어요. 실제 상대는 페르소나와 다를 수 있어요.</li>
+          <li>새 방이 아닌 이 채팅방에서 이어지며, 지금까지의 페르소나 대화가 상대에게도 보여요.</li>
+        </ul>
+        <Notice tone="safe" title="🛡️ 만남 전 안전 수칙">
+          <SafetyTipList />
+        </Notice>
         <div className="bottom-actions bottom-actions--stack">
           <button className="btn btn--primary btn--block" onClick={confirmSwitch}>
             확인했어요, 실제 대화 시작

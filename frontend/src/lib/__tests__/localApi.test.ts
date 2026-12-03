@@ -84,6 +84,25 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(err.code).toBe('persona_turn_limit');
   });
 
+  it('차단하면 방이 사라지고 추천·스와이프에서 빠지며, 목록에서 풀 수 있다', async () => {
+    const api = await ready();
+    const room = (await api.swipe('mock-hong', true))!;
+    await api.block('mock-hong');
+    expect((await api.listRooms()).some((r) => r.id === room.id)).toBe(false);
+    expect((await api.recommendations()).some((r) => r.profile.id === 'mock-hong')).toBe(false);
+    await expect(api.swipe('mock-hong', true)).rejects.toMatchObject({ code: 'not_found' });
+    expect((await api.listBlocks()).map((b) => b.profile.id)).toEqual(['mock-hong']);
+    await api.unblock('mock-hong');
+    expect(await api.listBlocks()).toEqual([]);
+  });
+
+  it('신고는 사유를 검사하고, 신고하면 차단도 된다', async () => {
+    const api = await ready();
+    await expect(api.report({ targetId: 'mock-hong', reason: 'weird' as never })).rejects.toMatchObject({ code: 'invalid_reason' });
+    await api.report({ targetId: 'mock-hong', reason: 'abuse', detail: '불쾌한 말' });
+    expect((await api.listBlocks()).map((b) => b.profile.id)).toEqual(['mock-hong']);
+  });
+
   it('같은 방에서 실제 대화로 전환하고, 연락처는 확인을 거친다', async () => {
     const api = await ready();
     const room = (await api.swipe('mock-hong', true))!;
