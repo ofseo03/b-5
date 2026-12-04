@@ -1,4 +1,5 @@
 import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
+import { REPORT_DETAIL_MAX, REPORT_REASONS } from '../data/reportReasons';
 import { QUESTIONS } from '../data/questions';
 import { addMessages, createRoom, makeMessage, startRealChat, visibleMessages } from '../lib/chatRoom';
 import { uid } from '../lib/id';
@@ -13,6 +14,7 @@ import {
   ApiError,
   type Api,
   type ApiEvent,
+  type BlockedProfile,
   type Me,
   type OnboardingQuestion,
   type OnboardingResult,
@@ -158,7 +160,11 @@ export class LocalApi implements Api {
 
   async recommendations(): Promise<Recommendation[]> {
     const user = this.requireUser();
-    const exclude = [...this.state.swiped.map((s) => s.profileId), ...this.state.rooms.map((r) => r.partnerId)];
+    const exclude = [
+      ...this.state.swiped.map((s) => s.profileId),
+      ...this.state.rooms.map((r) => r.partnerId),
+      ...this.state.blocked,
+    ];
     return rankProfiles(user.persona, MOCK_PROFILES, exclude).map((m) => {
       const p = getMockProfile(m.profileId)!;
       return {
@@ -173,6 +179,7 @@ export class LocalApi implements Api {
   async swipe(targetId: string, liked: boolean): Promise<RoomView | null> {
     this.requireUser();
     if (!getMockProfile(targetId)) throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    if (this.state.blocked.includes(targetId)) throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
     const swiped = [...this.state.swiped.filter((s) => s.profileId !== targetId), { profileId: targetId, liked }];
     if (!liked) {
       this.commit({ ...this.state, swiped });
@@ -281,6 +288,46 @@ export class LocalApi implements Api {
   async leave(roomId: string) {
     this.requireRoom(roomId);
     this.commit({ ...this.state, rooms: this.state.rooms.filter((r) => r.id !== roomId) });
+  }
+
+  async block(targetId: string) {
+    this.requireUser();
+    if (!getMockProfile(targetId)) throw new ApiError(404, 'not_found', '상대를 찾을 수 없어요.');
+    this.commit({
+      ...this.state,
+      blocked: this.state.blocked.includes(targetId) ? this.state.blocked : [...this.state.blocked, targetId],
+      rooms: this.state.rooms.filter((r) => r.partnerId !== targetId),
+    });
+  }
+
+  async report(input: { targetId: string; roomId?: string; reason: string; detail?: string }) {
+    this.requireUser();
+    if (!REPORT_REASONS.some((r) => r.id === input.reason)) throw new ApiError(422, 'invalid_reason', '신고 사유를 골라 주세요.');
+    const detail = (input.detail ?? '').trim();
+    if (detail.length > REPORT_DETAIL_MAX) {
+      throw new ApiError(422, 'invalid_detail', `내용은 ${REPORT_DETAIL_MAX}자 이내로 적어 주세요.`);
+    }
+    if (!getMockProfile(input.targetId)) throw new ApiError(404, 'not_found', '상대를 찾을 수 없어요.');
+    const report = { targetId: input.targetId, roomId: input.roomId ?? null, reason: input.reason, detail, createdAt: Date.now() };
+    this.commit({ ...this.state, reports: [...this.state.reports, report] });
+    await this.block(input.targetId);
+  }
+
+  async listBlocks(): Promise<BlockedProfile[]> {
+    this.requireUser();
+    return [...this.state.blocked]
+      .reverse()
+      .map((id) => getMockProfile(id))
+      .filter((p) => p !== undefined)
+      .map((p) => ({
+        profile: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
+        blockedAt: 0,
+      }));
+  }
+
+  async unblock(targetId: string) {
+    this.requireUser();
+    this.commit({ ...this.state, blocked: this.state.blocked.filter((id) => id !== targetId) });
   }
 
   async deleteAll() {

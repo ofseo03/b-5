@@ -1,4 +1,5 @@
 import type { AnimalId, Answer, PersonaCard } from './types.js';
+import type { ReportReason } from './report.js';
 
 export interface User {
   id: string;
@@ -52,6 +53,15 @@ export interface Recommendation {
 
 export type { Answer };
 
+/** 신고 한 건 */
+export interface NewReport {
+  reporterId: string;
+  targetId: string;
+  roomId: string | null;
+  reason: ReportReason;
+  detail: string;
+}
+
 /** 서비스 규칙 위반 (DB 트리거와 같은 규칙) */
 export class RuleError extends Error {
   constructor(
@@ -64,6 +74,7 @@ export class RuleError extends Error {
       | 'not_member'
       | 'room_exists'
       | 'follow_up_limit'
+      | 'blocked'
       | 'invalid',
     message: string,
   ) {
