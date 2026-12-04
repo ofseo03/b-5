@@ -15,6 +15,10 @@ export interface User {
 
 export interface Persona extends PersonaCard {
   intro?: string | null;
+  /** 페르소나가 상대에게 건넬 첫마디 (주인이 직접 쓴다). 아직 안 썼으면 null */
+  opener?: string | null;
+  /** 위험·욕설 표현으로 플래그된 횟수 (조정 API 판정) */
+  flagCount?: number;
 }
 
 export interface Room {
@@ -66,6 +70,15 @@ export interface NewReport {
   roomId: string | null;
   reason: ReportReason;
   detail: string;
+}
+
+/** 위험·욕설 표현 플래그 한 건 */
+export interface NewModerationFlag {
+  userId: string;
+  roomId?: string | null;
+  messageId?: string | null;
+  source: 'message' | 'opener';
+  categories: string[];
 }
 
 /** 서비스 규칙 위반 (DB 트리거와 같은 규칙) */

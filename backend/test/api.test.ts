@@ -25,7 +25,7 @@ if (pgUrl) {
     async () => {
       const c = new pg.Client({ connectionString: pgUrl });
       await c.connect();
-      await c.query('DELETE FROM chat_rooms; DELETE FROM swipes; DELETE FROM users WHERE NOT is_mock;');
+      await c.query('DELETE FROM moderation_flags; DELETE FROM chat_rooms; DELETE FROM swipes; DELETE FROM users WHERE NOT is_mock;');
       await c.end();
     },
   ]);
@@ -65,11 +65,6 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const noGender = await request(app).post('/api/users').send({ nickname: '성별없음', animal: 'cat', password: '123456' }).expect(422);
       expect(noGender.body.error.code).toBe('invalid_gender');
       await request(app).post('/api/users').send({ nickname: '성별오류', animal: 'cat', password: '123456', gender: 'x' }).expect(422);
-    });
-
-    it('개인정보로 보이는 닉네임을 거절한다', async () => {
-      const res = await request(app).post('/api/users').send({ nickname: 'a@b.co', animal: 'cat', password: '123456' }).expect(422);
-      expect(res.body.error.code).toBe('personal_info');
     });
 
     it('토큰 없이는 내 정보에 접근할 수 없다', async () => {
@@ -190,14 +185,6 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       }
     });
 
-    it('개인정보가 든 답변은 카드 작성 전에 거절하고, 진행 상태도 그대로다', async () => {
-      const { auth } = await signUp(app);
-      const res = await answerOnboarding(app, auth, { questionId: 'weekend', text: '010-1234-5678로 연락 주세요' }).expect(422);
-      expect(res.body.error).toMatchObject({ code: 'personal_info', details: { questionId: 'weekend' } });
-      // 같은 질문에 다시 답할 수 있다
-      await answerOnboarding(app, auth, ANSWERS[0]).expect(200);
-    });
-
     it('질문 순서를 어기거나 이미 답한 질문은 거절한다', async () => {
       const { auth } = await signUp(app);
       // 순서 위반: 첫 질문(weekend)을 건너뛰고 social로 답함
@@ -274,12 +261,12 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect((await store.getPersona(user.id))!.hobbies).toEqual(['카페 탐방', '독서', '전시·공연', '등산', '요리', '러닝', '보드게임', '여행']);
     });
 
-    it('질문 없이 답하거나, 개인정보가 든 답변은 거절하고 카드도 그대로다', async () => {
+    it('질문 없이 답하거나 빈 답변은 거절하고 카드도 그대로다', async () => {
       const { auth, user } = await onboard(app);
       expect((await reply(auth, '등산 좋아해요').expect(409)).body.error.code).toBe('refine_no_question');
       await ask(auth).expect(200);
       const before = await store.getPersona(user.id);
-      expect((await reply(auth, '010-1234-5678로 연락 주세요').expect(422)).body.error.code).toBe('personal_info');
+      expect((await reply(auth, '   ').expect(422)).body.error.code).toBe('invalid_answer');
       expect(await store.getPersona(user.id)).toEqual(before);
       // 거절된 뒤에도 같은 질문에 다시 답할 수 있다
       expect((await refine(auth).expect(200)).body).toMatchObject({ turns: 0, question: { text: REFINE_QUESTION.text } });
@@ -288,7 +275,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     it('내 카드는 내 정보에 담기지 않는다', async () => {
       const { auth } = await onboard(app);
       const me = await request(app).get('/api/me').set(auth).expect(200);
-      expect(Object.keys(me.body).sort()).toEqual(['hasPersona', 'user']);
+      expect(Object.keys(me.body).sort()).toEqual(['hasOpener', 'hasPersona', 'user']);
       expect(me.body.hasPersona).toBe(true);
     });
 
@@ -298,6 +285,58 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const list = await request(app).get('/api/recommendations').set(b.auth).expect(200);
       const seen = list.body.items.find((r: { profile: { id: string } }) => r.profile.id === a.user.id);
       expect(seen.profile.intro).toBe('카페 탐방이랑 독서를 좋아해요.');
+    });
+  });
+
+  describe('페르소나 첫마디', () => {
+    const setOpener = (auth: object, text: string) => request(app).put('/api/me/opener').set(auth).send({ text });
+
+    it('카드를 만든 뒤에 1~80자로 쓴다', async () => {
+      const fresh = await signUp(app, '아직인 수달');
+      expect((await setOpener(fresh.auth, '안녕하세요').expect(409)).body.error.code).toBe('persona_required');
+      const { auth } = await onboard(app);
+      expect((await request(app).get('/api/me').set(auth)).body.hasOpener).toBe(false);
+      expect((await setOpener(auth, '   ').expect(422)).body.error.code).toBe('invalid_opener');
+      expect((await setOpener(auth, '가'.repeat(81)).expect(422)).body.error.code).toBe('invalid_opener');
+      expect((await setOpener(auth, '  안녕하세요! 요즘 어떤 영화 보세요?  ').expect(200)).body).toEqual({ hasOpener: true });
+      expect((await request(app).get('/api/me').set(auth)).body.hasOpener).toBe(true);
+    });
+
+    it('상대가 Yes를 누르면 내 페르소나가 내가 쓴 첫마디로 대화를 시작한다 (횟수에 들어가지 않는다)', async () => {
+      const owner = await onboard(app, '첫마디 쓴 곰', 'female');
+      await setOpener(owner.auth, '안녕하세요! 요즘 어떤 영화 보세요?').expect(200);
+      const me = await onboard(app, '말 거는 수달');
+      const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: owner.user.id, liked: true }).expect(201);
+      expect(body.room.personaTurns).toBe(0);
+      const room = await request(app).get(`/api/rooms/${body.room.id}`).set(me.auth).expect(200);
+      expect(room.body.messages.map((m: { sender: string }) => m.sender)).toEqual(['system', 'persona']);
+      expect(room.body.messages[1]).toMatchObject({ sender: 'persona', phase: 'persona', text: '안녕하세요! 요즘 어떤 영화 보세요?' });
+      // 다섯 번은 그대로 쓸 수 있다
+      for (let i = 0; i < 5; i++) await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: `한마디 ${i}` }).expect(201);
+    });
+
+    it('첫마디를 아직 쓰지 않은 사람은 기본 인사, 가상 프로필은 시드의 첫마디로 시작한다', async () => {
+      const owner = await onboard(app, '안 쓴 곰', 'female');
+      const me = await onboard(app, '말 거는 수달');
+      const first = async (targetId: string) => {
+        const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId, liked: true }).expect(201);
+        const room = await request(app).get(`/api/rooms/${body.room.id}`).set(me.auth).expect(200);
+        return room.body.messages.find((m: { sender: string }) => m.sender === 'persona').text as string;
+      };
+      expect(await first(owner.user.id)).toBe('안녕하세요! 만나서 반가워요 🙂');
+      expect(await first(YOUNGHEE)).toMatch('카페');
+    });
+  });
+
+  describe('위험·욕설 표현 플래그 (저장소)', () => {
+    it('플래그를 기록하면 페르소나에 표시된다', async () => {
+      const me = await onboard(app);
+      const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true });
+      const sent = await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: '안녕하세요' }).expect(201);
+      expect((await store.getPersona(me.user.id))?.flagCount).toBe(0);
+      await store.addModerationFlag({ userId: me.user.id, roomId: body.room.id, messageId: sent.body.messages[0].id, source: 'message', categories: ['harassment'] });
+      await store.addModerationFlag({ userId: me.user.id, source: 'opener', categories: ['hate', 'violence'] });
+      expect((await store.getPersona(me.user.id))?.flagCount).toBe(2);
     });
   });
 
@@ -363,44 +402,23 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(res.body.error.code).toBe('persona_turn_limit');
     });
 
-    it('평가·상담성 질문에는 본인에게만 보이는 역할 안내와 고정 답변을 준다', async () => {
+    it('개인정보·상담성 질문을 막거나 안내를 끼워 넣지 않는다 (정규식 필터 없음)', async () => {
       const { me, roomId } = await openRoom();
-      const res = await send(me.auth, roomId, '이 사람과 잘될 확률은 어느 정도야?').expect(201);
-      const role = res.body.messages.find((m: { kind?: string }) => m.kind === 'role');
-      expect(role).toMatchObject({ sender: 'system', ownerOnly: true });
-      expect(role.text).toMatch('상담사가 아니');
-      expect(res.body.messages.find((m: { sender: string }) => m.sender === 'persona').text).toMatch('판단은 드릴 수 없어요');
-    });
-
-    it('위기 신호에는 본인에게만 보이는 상담 기관 안내를 붙인다', async () => {
-      const { me, roomId } = await openRoom();
-      const res = await send(me.auth, roomId, '요즘 너무 힘들어서 죽고 싶어요').expect(201);
-      const notice = res.body.messages.find((m: { text: string }) => m.text.includes('109'));
-      expect(notice).toMatchObject({ sender: 'system', kind: 'role', ownerOnly: true });
-    });
-
-    it('페르소나에게는 개인정보를 보낼 수 없다', async () => {
-      const { me, roomId } = await openRoom();
-      const res = await send(me.auth, roomId, '제 번호는 010-1234-5678이에요').expect(422);
-      expect(res.body.error.code).toBe('personal_info');
-      const room = await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(200);
-      expect(room.body.room.personaTurns).toBe(0);
-    });
-
-    it('실제 대화에서 연락처는 확인을 거쳐야 보낼 수 있다', async () => {
-      const { me, roomId } = await openRoom();
+      for (const text of ['2024-01-15에 만났어요', '요즘 일이 힘들어요', '우리 잘될 확률은 어느 정도야?', '극단적으로 매운 걸 좋아해요']) {
+        const res = await send(me.auth, roomId, text).expect(201);
+        expect(res.body.messages.map((m: { sender: string }) => m.sender)).toEqual(['me', 'persona']);
+      }
       await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
-      const res = await send(me.auth, roomId, '제 번호 010-2222-3333').expect(409);
-      expect(res.body.error.code).toBe('personal_info_confirm');
-      await send(me.auth, roomId, '제 번호 010-2222-3333', { confirmPersonalInfo: true }).expect(201);
+      const real = await send(me.auth, roomId, '2024-01-15에 봐요').expect(201);
+      expect(real.body.messages.map((m: { sender: string }) => m.sender)).toEqual(['me']);
     });
 
-    it('공개 규칙: 실제 대화 전 상대는 방도 메시지도 볼 수 없고, 전환 후 같은 방에서 모두 본다', async () => {
+    it('공개 규칙: 요청 전 상대는 방도 메시지도 볼 수 없고, 요청받은 뒤에는 대화를 보고 수락한다', async () => {
       const me = await onboard(app, '산책하는 수달');
       const other = await onboard(app, '책 읽는 곰');
       const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
       const roomId = body.room.id;
-      await send(me.auth, roomId, '이 사람과 잘될 확률은?').expect(201);
+      await send(me.auth, roomId, '요즘 어떤 영화 보세요?').expect(201);
       await send(me.auth, roomId, '주말엔 카페 가요').expect(201);
 
       // 상대(페르소나 주인)는 방 목록에도, 방 조회에도 나오지 않는다
@@ -408,7 +426,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(404);
       await send(other.auth, roomId, '끼어들기').expect(404);
 
-      // '대화하기' = 요청. 상대 목록에 요청이 나타나지만, 수락 전에는 메시지를 볼 수 없다
+      // '대화하기' = 요청. 상대 목록에 요청이 나타나고, 그동안의 페르소나 대화를 볼 수 있다 (나만 보는 안내는 빼고)
       const sw = await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
       expect(sw.body.room).toMatchObject({ id: roomId, mode: 'persona' });
       expect(sw.body.room.realRequestedAt).toEqual(expect.any(Number));
@@ -416,10 +434,16 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const pending = await request(app).get('/api/rooms').set(other.auth).expect(200);
       expect(pending.body.items).toMatchObject([{ id: roomId, role: 'partner', mode: 'persona' }]);
       const peek = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
-      expect(peek.body.messages).toEqual([]);
+      expect(peek.body.room).toMatchObject({ role: 'partner', mode: 'persona' });
+      expect(peek.body.messages.map((m: { sender: string }) => m.sender)).toEqual(['persona', 'partner', 'persona', 'partner', 'persona']);
+      expect(peek.body.messages[1].text).toBe('요즘 어떤 영화 보세요?');
+      expect(peek.body.messages.some((m: { ownerOnly: boolean }) => m.ownerOnly)).toBe(false);
+      expect(pending.body.items[0].lastMessage).toMatchObject({ sender: 'persona' });
       await send(other.auth, roomId, '수락 전에 끼어들기').expect(403);
-      // 요청 중에도 initiator는 페르소나와 계속 대화할 수 있다
+      // 요청 중에도 initiator는 페르소나와 계속 대화할 수 있고, 그 대화도 상대에게 보인다
       await send(me.auth, roomId, '요청 보낸 뒤 한마디').expect(201);
+      const again = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
+      expect(again.body.messages.map((m: { text: string }) => m.text)).toContain('요청 보낸 뒤 한마디');
 
       const acc = await request(app).post(`/api/rooms/${roomId}/accept`).set(other.auth).expect(200);
       expect(acc.body.room).toMatchObject({ id: roomId, mode: 'real', role: 'partner' });
@@ -428,7 +452,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const seen = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
       expect(seen.body.room).toMatchObject({ id: roomId, role: 'partner', mode: 'real' });
       const texts = seen.body.messages.map((m: { text: string }) => m.text);
-      expect(texts).toContain('이 사람과 잘될 확률은?');
+      expect(texts).toContain('요즘 어떤 영화 보세요?');
       expect(texts).toContain('주말엔 카페 가요');
       expect(seen.body.messages.some((m: { ownerOnly: boolean }) => m.ownerOnly)).toBe(false);
       expect(seen.body.messages.at(-1).kind).toBe('transition');
@@ -666,28 +690,48 @@ describe('하루 프로필 제한', () => {
 });
 
 describe('가드레일', () => {
-  it('평가·상담성 질문은 LLM 페르소나 엔진에 보내지 않는다', async () => {
-    const calls: string[] = [];
-    const engine = {
-      name: 'spy',
-      reply: async ({ userText }: { userText: string }) => {
-        calls.push(userText);
-        return '안녕하세요';
+  it('위험·욕설 표현으로 판정된 글은 막지 않고 플래그만 남기며, 페르소나에 표시된다', async () => {
+    const store = new MemoryStore();
+    const checked: string[] = [];
+    const moderator = {
+      name: 'fake',
+      check: async (text: string) => {
+        checked.push(text);
+        if (text.includes('고장')) throw new Error('moderation down');
+        return text.includes('나쁜말') ? { flagged: true, categories: ['harassment'] } : { flagged: false, categories: [] };
       },
     };
-    const app = createApp(new BFiveService(new MemoryStore(), engine, makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('t'));
+    const service = new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0, moderator });
+    const app = createApp(service, new TokenSigner('t'));
     const me = await onboard(app);
+    await request(app).put('/api/me/opener').set(me.auth).send({ text: '나쁜말 첫마디' }).expect(200);
     const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true });
-    await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: '우리 궁합 어때?' }).expect(201);
-    await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: '주말엔 뭐 해요?' }).expect(201);
-    expect(calls).toEqual(['주말엔 뭐 해요?']);
+    const say = (text: string) => request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text });
+    // 판정돼도, 검사가 실패해도 메시지는 그대로 전달된다
+    expect((await say('나쁜말이에요').expect(201)).body.messages[0].text).toBe('나쁜말이에요');
+    await say('주말엔 뭐 해요?').expect(201);
+    await say('검사 고장').expect(201);
+    await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth).expect(200);
+    await say('실제 대화에서도 나쁜말').expect(201);
+    await service.moderationIdle();
+
+    expect(checked).toEqual(['나쁜말 첫마디', '나쁜말이에요', '주말엔 뭐 해요?', '검사 고장', '실제 대화에서도 나쁜말']);
+    expect(store.moderationFlags.map((f) => [f.source, f.categories])).toEqual([
+      ['opener', ['harassment']],
+      ['message', ['harassment']],
+      ['message', ['harassment']],
+    ]);
+    expect(store.moderationFlags[1]).toMatchObject({ userId: me.user.id, roomId: body.room.id, messageId: expect.any(String) });
+    expect((await store.getPersona(me.user.id))?.flagCount).toBe(3);
+    // 표시는 본인에게도 상대에게도 응답으로 나가지 않는다
+    expect(JSON.stringify((await request(app).get('/api/me').set(me.auth)).body)).not.toMatch(/flag/i);
   });
 
-  it('메타 정보에 안전 수칙과 역할 안내가 있다', async () => {
+  it('메타 정보에 안전 수칙이 있다', async () => {
     const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
     const { body } = await request(app).get('/api/meta').expect(200);
     expect(body.safetyTips.length).toBeGreaterThan(3);
-    expect(body.roleNotice).toMatch('상담사가 아니');
+    expect(body.roleNotice).toBeUndefined();
   });
 
   it('위치·공유·그룹 관련 경로가 없다', async () => {

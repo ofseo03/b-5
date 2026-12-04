@@ -17,18 +17,18 @@ npm run dev
 | 환경 변수 | 설명 | 기본값 |
 | --- | --- | --- |
 | `PORT` | 포트 | `8787` |
-| `DATABASE_URL` | PostgreSQL 연결 문자열. 없으면 메모리 저장소(가상 프로필 포함)로 동작 | 없음 |
-| `NODE_ENV` | `production`이면 아래 위험한 기본값을 허용하지 않고, 설정이 모자라면 서버를 띄우지 않는다 (`src/config.ts`) | 없음 |
-| `SESSION_SECRET` | 익명 세션 토큰 서명 키. 운영에서는 필수, 32자 이상 | 실행마다 무작위 |
+| `DATABASE_URL` | PostgreSQL 연결 문자열. 없으면 메모리 저장소로 동작 (가상 프로필은 `database/seeds/mock_profiles.json`에서 읽는다) | 없음 |
+| `SESSION_SECRET` | 익명 세션 토큰 서명 키. `NODE_ENV=production`이면 필수 | 실행마다 무작위 |
 | `ANTHROPIC_API_KEY` | 있으면 Claude API로 페르소나가 답함, 없으면 규칙 기반 목업 | 없음 |
 | `PERSONA_MODEL` | 페르소나 응답 모델 | `claude-opus-5-5` |
 | `CARD_MODEL` | 가입 질문 카드 작성 모델. `ANTHROPIC_API_KEY`가 없으면 가입 질문 답변 시 503 | `claude-opus-5-5` |
 | `DAILY_SWIPE_LIMIT` | 하루에 넘길 수 있는 프로필 수 (Yes·No 모두, 한국 시간 자정에 다시 채워짐). `0`이면 제한 없음 | `10` |
 | `MOCK_REPLY_DELAY_MS` | 가상 프로필 상대의 데모 응답 지연 | `1200` |
-| `CORS_ORIGIN` | 허용할 프론트엔드 주소. 쉼표로 여러 개. 운영에서는 필수이고 `*`는 안 됨 | `*` (개발) |
-| `MOCK_PROFILES` | `on`/`off` — 가상 프로필(홍길동 등)을 추천·스와이프에 보여 줄지 | 개발 `on`, 운영 `off` |
+| `CORS_ORIGIN` | 허용할 프론트엔드 주소. 쉼표로 여러 개 | `*` |
+| `OPENAI_API_KEY` | 있으면 채팅 메시지와 페르소나 첫마디를 OpenAI Moderation API로 확인해 위험·욕설 표현에 플래그를 남긴다. 없으면 확인하지 않는다 | 없음 |
+| `MODERATION_MODEL` | Moderation 모델 | `omni-moderation-latest` |
 
-PostgreSQL을 쓸 때는 `database/`(데이터베이스 브랜치)의 마이그레이션과 시드를 먼저 적용하세요.
+PostgreSQL을 쓸 때는 `database/`(데이터베이스 브랜치)의 마이그레이션과 시드를 먼저 적용하세요. 가상 프로필(홍길동 등)은 서버 코드가 아니라 DB에 있습니다 (`npm run seed`).
 
 ## 테스트
 
@@ -49,7 +49,8 @@ src/
   domain/      프론트엔드와 같은 규칙: 질문, 페르소나 생성, 키워드 일치도, 안전 규칙, 공개 규칙(visibility.ts)
   store/       Store 인터페이스, MemoryStore(개발·테스트), PgStore(PostgreSQL)
   persona/     페르소나 응답 엔진(engine.ts: Claude API / 규칙 기반 목업)과 카드 작성기(cardWriter.ts: Claude API)
-  service.ts   서비스 규칙 (모의 대화 5회, 역할 안내, 개인정보 차단, 같은 방 전환)
+  service.ts   서비스 규칙 (모의 대화 5회, 페르소나 첫마디, 실제 대화 요청·수락, 같은 방 전환)
+  moderation.ts  위험·욕설 표현 확인 (OpenAI Moderation API, 플래그만 남김)
   app.ts       REST API
   realtime.ts  WebSocket 이벤트 전달
 ```
@@ -61,25 +62,25 @@ src/
 | 메서드 · 경로 | 설명 |
 | --- | --- |
 | `GET /api/health` | `{ ok: true }` |
-| `GET /api/meta` | `animals`, `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns`, `safetyTips`, `roleNotice`, `reportReasons` |
-| `POST /api/users` | `{ nickname, animal, password, gender }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID), 개인정보로 보이면 422 `personal_info`. `gender`는 `male`/`female`(없거나 다른 값이면 422 `invalid_gender`)이고, 추천은 반대 성별만 보여 준다. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
+| `GET /api/meta` | `animals`, `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns`, `maxOpenerLength`, `safetyTips`, `reportReasons` |
+| `POST /api/users` | `{ nickname, animal, password, gender }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID). `gender`는 `male`/`female`(없거나 다른 값이면 422 `invalid_gender`)이고, 추천은 반대 성별만 보여 준다. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
 | `POST /api/auth/login` | `{ nickname, password }` → `{ user, token }`. 틀리면 401 `invalid_credentials`. 같은 닉네임으로 15분 안에 5번 틀리면 429 `too_many_attempts` (`details.retryAfterSeconds`) |
 | `PUT /api/me/password` | `{ currentPassword, newPassword }` → `{ token }` (지금 기기용 새 토큰, 다른 기기는 로그아웃 — 이후 401 `session_expired`). 지금 비밀번호가 틀리면 403 `wrong_password`(로그아웃되지 않게 401 대신), 정책 위반 422 `invalid_password`, 같은 비밀번호 422 `same_password` |
-| `GET /api/me` | `{ user, hasPersona }`. 페르소나 카드 내용은 본인에게 돌려주지 않고, 만들었는지만 알린다 |
+| `GET /api/me` | `{ user, hasPersona, hasOpener }`. 페르소나 카드 내용은 본인에게 돌려주지 않고, 만들었는지만 알린다 |
+| `PUT /api/me/opener` | `{ text }` → `{ hasOpener: true }`. 내 페르소나가 상대에게 건넬 첫마디(1~80자, 아니면 422 `invalid_opener`). 카드가 없으면 409 `persona_required` |
 | `DELETE /api/me` | 내 데이터 모두 삭제 |
 | `GET /api/me/onboarding` | 진행 상태. `{ draft: null, nextQuestion }` (시작 전) 또는 `{ draft: { answered, followUpsUsed }, nextQuestion \| followUp }` |
-| `POST /api/me/onboarding/answer` | `{ answer: { questionId, text } }` → `{ step: 'question', nextQuestion }` / `{ step: 'followUp', followUp: { questionId, text } }` / `{ step: 'done' }` (완성된 카드는 응답에 담지 않는다). 질문 순서대로 하나씩, 꼬리 질문은 `<질문id>_more`로 최대 2개. 개인정보가 있으면 카드 작성 전에 422 `personal_info`. 카드 작성 실패는 503 `card_writer_failed` |
+| `POST /api/me/onboarding/answer` | `{ answer: { questionId, text } }` → `{ step: 'question', nextQuestion }` / `{ step: 'followUp', followUp: { questionId, text } }` / `{ step: 'done' }` (완성된 카드는 응답에 담지 않는다). 질문 순서대로 하나씩, 꼬리 질문은 `<질문id>_more`로 최대 2개. 카드 작성 실패는 503 `card_writer_failed` |
 | `GET /api/me/refine` | 페르소나 구체화 대화 진행 상태 `{ turns, maxTurns: 5, question: { text } \| null }`. 카드가 없으면 409 `persona_required` |
 | `POST /api/me/refine/question` | 다음 추가 질문 → 진행 상태. 질문은 카드 작성기(LLM)가 지금 카드를 보고 정한다. 답하지 않은 질문이 있으면 그 질문을 다시 준다. 5회를 모두 썼으면 409 `refine_limit` |
-| `POST /api/me/refine/answer` | `{ text }` → 진행 상태. 답변에서 새로 드러난 내용만 카드에 덧붙인다(기존 내용은 그대로). 응답에 카드는 없다. 질문 없이 답하면 409 `refine_no_question`, 개인정보가 있으면 422 `personal_info` |
+| `POST /api/me/refine/answer` | `{ text }` → 진행 상태. 답변에서 새로 드러난 내용만 카드에 덧붙인다(기존 내용은 그대로). 응답에 카드는 없다. 질문 없이 답하면 409 `refine_no_question` |
 | `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote, common, different }], daily: { limit, used, remaining } \| null }`. 하루 제한이 있으면 남은 수만큼만 |
-| `POST /api/swipes` | `{ targetId, liked }`. Yes면 페르소나 대화방 `{ room }` 생성. 오늘 한도를 다 쓰면 429 `daily_limit` |
+| `POST /api/swipes` | `{ targetId, liked }`. Yes면 페르소나 대화방 `{ room }` 생성. 방에는 본인 전용 안내와, 상대의 AI 페르소나가 건네는 첫마디(상대가 써 둔 말, 없으면 기본 인사)가 먼저 들어간다. 오늘 한도를 다 쓰면 429 `daily_limit` |
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
-| `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화가 시작된 방만 보임) |
+| `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화를 요청받았거나 시작된 방만 보임) |
 | `GET /api/rooms/:id` | `{ room, messages }` — 공개 규칙을 적용한 메시지 |
-| `GET /api/rooms/:id/icebreakers` | 첫 마디 추천 `{ items: string[] }` (최대 3개). 겹치는 취미 → 상대 취미 → 가치관 → 일반 질문 순. AI 페르소나와 대화하는 동안에만 주고, 실제 대화로 넘어간 방에서는 빈 목록 |
-| `POST /api/rooms/:id/messages` | `{ text, confirmPersonalInfo? }` → 201 `{ room, messages }` (새로 생긴 메시지들). 페르소나에게 개인정보 422 `personal_info`, 실제 대화에서 확인 없이 연락처 409 `personal_info_confirm`, 모의 대화 5회 초과 409 `persona_turn_limit` |
-| `POST /api/rooms/:id/switch` | '대화하기' = 실제 대화 **요청** (initiator만) → `{ room, messages, safetyTips }`. `room.realRequestedAt`이 채워지고, 상대 목록에 요청이 나타난다. 가상 프로필은 바로 수락해 `mode: 'real'` |
+| `POST /api/rooms/:id/messages` | `{ text }` → 201 `{ room, messages }` (새로 생긴 메시지들). 모의 대화 5회 초과 409 `persona_turn_limit`. 내용으로 메시지를 막지 않는다 |
+| `POST /api/rooms/:id/switch` | '대화하기' = 실제 대화 **요청** (initiator만) → `{ room, messages, safetyTips }`. `room.realRequestedAt`이 채워지고, 상대 목록에 요청이 나타나며, 상대도 지금까지의 페르소나 대화를 볼 수 있다. 가상 프로필은 바로 수락해 `mode: 'real'` |
 | `POST /api/rooms/:id/accept` | 요청을 받은 사람(partner)이 수락 → 같은 방에서 실제 대화 시작 `{ room, messages, safetyTips }`. 요청이 없으면 409 `real_not_requested` |
 | `POST /api/rooms/:id/decline` | partner가 거절 → 204, 방이 닫힌다 (요청한 쪽에는 나간 방과 같게 410) |
 | `POST /api/rooms/:id/leave` | 방 나가기 |
@@ -93,10 +94,10 @@ src/
 
 ### 서비스 규칙
 - **페르소나 모의 대화:** 관심(Yes)을 보낸 사람만, 최대 5회. 5회째에는 본인 전용 안내를 붙입니다.
-- **역할 제한:** "잘될 확률" 같은 평가·상담성 질문에는 LLM을 부르지 않고, 본인에게만 보이는 역할 안내와 고정 답변을 보냅니다. 위기 신호에는 상담 기관 안내를 붙입니다.
-- **개인정보:** 페르소나에게 보내는 메시지와 가입 답변에 연락처 등이 있으면 거절합니다. 실제 대화에서는 확인(`confirmPersonalInfo`)을 거쳐야 보낼 수 있습니다.
-- **실제 대화 요청:** '대화하기'는 요청을 보내고, 상대가 수락해야 같은 방에서 실제 대화가 시작됩니다. 요청을 받은 상대에게는 방이 목록에 보이지만, 수락 전에는 메시지가 보이지 않습니다.
-- **공개 규칙:** 실제 대화 요청 전에는 상대에게 방의 존재도, 메시지도 보이지 않습니다. 전환 후에는 같은 방의 페르소나 대화까지 보입니다. 본인 전용 안내는 계속 비공개입니다. REST 응답과 WebSocket 모두 같은 규칙(`domain/visibility.ts`)을 따릅니다.
+- **페르소나 첫마디:** 가입 질문을 마친 뒤 본인이 쓴다(1~80자). 방이 열리면 상대의 AI 페르소나가 이 말로 먼저 말을 건다. 모의 대화 5회에는 들어가지 않는다.
+- **위험·욕설 표현:** 개인정보·상담성 질문을 정규식으로 걸러 막거나 안내를 끼워 넣지 않는다. `OPENAI_API_KEY`가 있으면 채팅 메시지(페르소나 대화·실제 대화)와 첫마디를 OpenAI Moderation API로 확인하고, 걸리면 `moderation_flags`에 기록한다(보낸 사람·방·메시지·분류). DB 트리거가 그 사람의 `personas.flag_count`를 올린다. 확인은 응답을 기다리지 않고 뒤에서 하며, 메시지를 막지 않고, 플래그는 API 응답에 담지 않는다. 확인에 실패하면 플래그 없이 넘어간다.
+- **실제 대화 요청:** '대화하기'는 요청을 보내고, 상대가 수락해야 같은 방에서 실제 대화가 시작됩니다. 요청을 받은 상대에게는 방이 목록에 보이고, 수락하기 전에도 지금까지의 페르소나 대화를 읽을 수 있습니다 (대화를 보고 수락·거절).
+- **공개 규칙:** 실제 대화 요청 전에는 상대에게 방의 존재도, 메시지도 보이지 않습니다. 요청한 뒤에는 같은 방의 페르소나 대화가 상대에게도 보입니다. 본인 전용 안내는 계속 비공개입니다. REST 응답과 WebSocket 모두 같은 규칙(`domain/visibility.ts`)을 따릅니다.
 - **1:1 전용:** 초대·그룹·위치·공유 API는 없습니다.
 
 ### 페르소나 카드 작성

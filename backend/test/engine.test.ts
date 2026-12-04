@@ -1,6 +1,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { MOCK_PROFILES } from '../src/domain/mockProfiles.js';
+import { loadSeedProfiles } from '../src/store/seedProfiles.js';
+
+const MOCK_PROFILES = loadSeedProfiles();
 import { ClaudePersonaEngine, buildSystemPrompt } from '../src/persona/engine.js';
 
 const profile = MOCK_PROFILES[0];

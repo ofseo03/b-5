@@ -1,4 +1,3 @@
-import { MOCK_PROFILES } from './mockProfiles.js';
 import type { Match, MockProfile, PersonaCard } from './types.js';
 
 /**
@@ -149,7 +148,7 @@ export function cardLabels(card: PersonaCard): string[] {
  * (두 카드만으로는 겹치는 조각이 모두 "모든 카드에 나옴"이 되어 0점이 되므로).
  */
 export function keywordMatch(me: PersonaCard, other: PersonaCard, idf?: IdfTable): Omit<Match, 'profileId'> {
-  const table = idf ?? buildIdf([...MOCK_PROFILES.map((p) => p.persona), me, other]);
+  const table = idf ?? buildIdf([me, other]);
   return matchWith(me, tfidfVectors(me, table), other, table);
 }
 

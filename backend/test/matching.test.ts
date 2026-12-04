@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildIdf, cardLabels, cardText, keywordMatch, rankProfiles } from '../src/domain/matching.js';
-import { MOCK_PROFILES } from '../src/domain/mockProfiles.js';
+import { loadSeedProfiles } from '../src/store/seedProfiles.js';
+
+const MOCK_PROFILES = loadSeedProfiles();
 import type { PersonaCard } from '../src/domain/types.js';
 
 const card = (over: Partial<PersonaCard>): PersonaCard => ({ hobbies: [], personality: [], tone: '', values: [], ideal: '', ...over });

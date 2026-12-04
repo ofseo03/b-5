@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { introFromCard } from '../domain/intro.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
-import { MOCK_PROFILES } from '../domain/mockProfiles.js';
 import {
   RuleError,
   type Answer,
   type Message,
   type NewMessage,
+  type NewModerationFlag,
   type NewReport,
   type Persona,
   type Recommendation,
@@ -18,12 +18,8 @@ import { QUESTIONS } from '../domain/questions.js';
 import { MAX_REFINE_TURNS, type CardSection, type Refinement } from '../domain/refine.js';
 import { oppositeGender, type AnimalId, type Gender, type PersonaCard } from '../domain/types.js';
 import { canSee } from '../domain/visibility.js';
+import { loadSeedProfiles, type SeedProfile } from './seedProfiles.js';
 import { TRANSITION_TEXT, type OnboardingDraft, type Store } from './store.js';
-
-/** DB 시드와 같은 고정 id (database/seeds/001_mock_profiles.sql) */
-export const MOCK_USER_IDS: Record<string, string> = Object.fromEntries(
-  MOCK_PROFILES.map((p, i) => [p.id, `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`]),
-);
 
 /** 개발·테스트용 메모리 저장소. 데이터베이스 없이 같은 규칙으로 동작한다. */
 export class MemoryStore implements Store {
@@ -41,15 +37,16 @@ export class MemoryStore implements Store {
   /** `${blocker}:${blocked}` */
   private blocks = new Map<string, Date>();
   /** 검토용 신고 기록 (테스트에서 확인) */
+  /** 위험·욕설 표현 플래그 기록 (테스트에서 확인) */
+  readonly moderationFlags: NewModerationFlag[] = [];
   readonly reports: (Omit<NewReport, 'reporterId' | 'targetId'> & { reporterId: string | null; targetId: string | null })[] = [];
   private seq = 0;
 
-  constructor({ seed = true } = {}) {
-    if (!seed) return;
-    MOCK_PROFILES.forEach((p, i) => {
-      const id = MOCK_USER_IDS[p.id];
-      this.users.set(id, { id, nickname: p.nickname, animal: p.animal, gender: p.gender, isMock: true, sessionVersion: 0, createdAt: new Date(2026, 0, 1, 0, i) });
-      this.personas.set(id, { ...p.persona, intro: p.intro });
+  /** 가상 프로필은 database/seeds/mock_profiles.json에서 읽는다 (DB 시드와 같은 내용·같은 id) */
+  constructor({ profiles = loadSeedProfiles() }: { profiles?: SeedProfile[] } = {}) {
+    profiles.forEach((p, i) => {
+      this.users.set(p.id, { id: p.id, nickname: p.nickname, animal: p.animal, gender: p.gender, isMock: true, sessionVersion: 0, createdAt: new Date(2026, 0, 1, 0, i) });
+      this.personas.set(p.id, { ...p.persona, intro: p.intro, opener: p.opener, flagCount: 0 });
     });
   }
 
@@ -88,6 +85,7 @@ export class MemoryStore implements Store {
     this.personas.delete(id);
     this.answers.delete(id);
     this.refinements.delete(id);
+    for (let i = this.moderationFlags.length - 1; i >= 0; i--) if (this.moderationFlags[i].userId === id) this.moderationFlags.splice(i, 1);
     this.swipes.delete(id);
     for (const s of this.swipes.values()) s.delete(id);
     for (const key of [...this.blocks.keys()]) if (key.split(':').includes(id)) this.blocks.delete(key);
@@ -122,7 +120,13 @@ export class MemoryStore implements Store {
     if (followUps > 2) throw new RuleError('follow_up_limit', 'follow-up questions are limited to 2 per user');
     this.answers.set(userId, answers);
     const prev = this.personas.get(userId);
-    this.personas.set(userId, { ...persona, intro: prev?.intro ?? null });
+    this.personas.set(userId, { ...persona, intro: prev?.intro ?? null, opener: prev?.opener ?? null, flagCount: prev?.flagCount ?? 0 });
+  }
+
+  async setOpener(userId: string, opener: string) {
+    const prev = this.personas.get(userId);
+    if (!prev) throw new RuleError('invalid', 'persona not found');
+    this.personas.set(userId, { ...prev, opener });
   }
 
   async getPersona(userId: string) {
@@ -148,10 +152,10 @@ export class MemoryStore implements Store {
     const item = this.refinements.get(userId)?.find((r) => r.turn === turn && r.answer === null);
     if (!prev || !item) throw new RuleError('invalid', 'no pending refine question');
     item.answer = answer;
-    this.personas.set(userId, { ...card, intro: prev.intro ?? null });
+    this.personas.set(userId, { ...prev, ...card });
   }
 
-  async recommend(userId: string, limit: number, includeMock = true): Promise<Recommendation[]> {
+  async recommend(userId: string, limit: number): Promise<Recommendation[]> {
     const me = this.personas.get(userId);
     if (!me) return [];
     const swiped = this.swipes.get(userId) ?? new Map();
@@ -163,7 +167,6 @@ export class MemoryStore implements Store {
     for (const user of this.users.values()) {
       if (user.id === userId || swiped.has(user.id) || (await this.findOpenRoom(userId, user.id))) continue;
       if (await this.isBlocked(userId, user.id)) continue;
-      if (!includeMock && user.isMock) continue;
       if (wanted && user.gender !== wanted) continue;
       const persona = this.personas.get(user.id);
       if (!persona) continue;
@@ -337,6 +340,14 @@ export class MemoryStore implements Store {
 
   async isBlocked(a: string, b: string) {
     return this.blocks.has(`${a}:${b}`) || this.blocks.has(`${b}:${a}`);
+  }
+
+  async addModerationFlag(flag: NewModerationFlag) {
+    if (!this.users.has(flag.userId)) throw new RuleError('invalid', 'user not found');
+    if (!flag.categories.length) throw new RuleError('invalid', 'categories are required');
+    this.moderationFlags.push({ ...flag });
+    const persona = this.personas.get(flag.userId);
+    if (persona) persona.flagCount = (persona.flagCount ?? 0) + 1;
   }
 
   async addReport(report: NewReport) {

@@ -15,7 +15,7 @@ export interface PersonaReplyInput {
   turn: number;
 }
 
-/** 상대 AI 페르소나의 응답을 만든다. 평가·상담성 질문은 이 엔진에 오기 전에 걸러진다. */
+/** 상대 AI 페르소나의 응답을 만든다. 상담·평가를 하지 않는 등의 역할 제한은 시스템 프롬프트에 담는다. */
 export interface PersonaEngine {
   readonly name: string;
   reply(input: PersonaReplyInput): Promise<string>;

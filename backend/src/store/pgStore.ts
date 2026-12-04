@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { RuleError, type Answer, type Message, type NewMessage, type NewReport, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
+import { RuleError, type Answer, type Message, type NewMessage, type NewModerationFlag, type NewReport, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
 import { introFromCard } from '../domain/intro.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
@@ -165,10 +165,17 @@ export class PgStore implements Store {
       values: r.values,
       ideal: r.ideal,
       intro: r.intro,
+      opener: r.opener ?? null,
+      flagCount: r.flag_count ?? 0,
     };
   }
 
-  async recommend(userId: string, limit: number, includeMock = true): Promise<Recommendation[]> {
+  async setOpener(userId: string, opener: string) {
+    const { rowCount } = await this.q('UPDATE personas SET opener = $2, updated_at = now() WHERE user_id = $1', [userId, opener]);
+    if (!rowCount) throw new RuleError('invalid', 'persona not found');
+  }
+
+  async recommend(userId: string, limit: number): Promise<Recommendation[]> {
     // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 글자 n-gram TF-IDF로 계산한다.
     const me = await this.getPersona(userId);
     if (!me) return [];
@@ -181,8 +188,7 @@ export class PgStore implements Store {
        JOIN personas p ON p.user_id = u.id
        WHERE u.id <> $1 AND u.deleted_at IS NULL
          AND NOT is_blocked($1, u.id)
-         AND ($2::boolean OR NOT u.is_mock)
-         AND ($3::text IS NULL OR u.gender = $3)
+         AND ($2::text IS NULL OR u.gender = $2)
          AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.swiper_id = $1 AND s.target_id = u.id)
          AND NOT EXISTS (
            SELECT 1 FROM chat_rooms r
@@ -190,7 +196,7 @@ export class PgStore implements Store {
              AND least(r.initiator_id, r.partner_id) = least($1, u.id)
              AND greatest(r.initiator_id, r.partner_id) = greatest($1, u.id)
          )`,
-      [userId, includeMock, wanted],
+      [userId, wanted],
     );
     // IDF는 지금 있는 모든 카드(가상 프로필 + 가입한 사람)로 계산한다. 새 사람이 들어오면 함께 바뀐다
     const all = await this.q(
@@ -338,6 +344,17 @@ export class PgStore implements Store {
   async isBlocked(a: string, b: string) {
     const { rows } = await this.q<{ blocked: boolean }>('SELECT is_blocked($1, $2) AS blocked', [a, b]);
     return rows[0].blocked;
+  }
+
+  // 페르소나 표시(flag_count, flagged_at)는 DB 트리거가 올린다 (마이그레이션 012)
+  async addModerationFlag(f: NewModerationFlag) {
+    await this.q('INSERT INTO moderation_flags (user_id, room_id, message_id, source, categories) VALUES ($1, $2, $3, $4, $5)', [
+      f.userId,
+      f.roomId ?? null,
+      f.messageId ?? null,
+      f.source,
+      f.categories,
+    ]);
   }
 
   async addReport(r: NewReport) {

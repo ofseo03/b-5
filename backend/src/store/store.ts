@@ -1,11 +1,11 @@
-import type { Answer, Message, NewMessage, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
+import type { Answer, Message, NewMessage, NewModerationFlag, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
 import type { CardSection, Refinement } from '../domain/refine.js';
 import type { AnimalId, Gender, PersonaCard } from '../domain/types.js';
 
 /**
  * 저장소 인터페이스.
  * 구현체(MemoryStore, PgStore)는 모두 같은 서비스 규칙을 지킨다:
- * 꼬리 질문 2개, 구체화 대화 5회, 1:1 방, 페르소나 모의 대화 5회, 같은 방 전환, 공개 규칙.
+ * 꼬리 질문 2개, 구체화 대화 5회, 1:1 방, 페르소나 모의 대화 5회, 같은 방 전환, 공개 규칙(요청받은 뒤부터 상대도 본다).
  */
 /** 온보딩 진행 상태: 지금까지 답변과 섹션별로 채워진 카드 초안 */
 export interface OnboardingDraft {
@@ -36,6 +36,8 @@ export interface Store {
 
   savePersona(userId: string, answers: Answer[], persona: PersonaCard): Promise<void>;
   getPersona(userId: string): Promise<Persona | null>;
+  /** 페르소나 첫마디를 저장한다. 페르소나가 없으면 거절 */
+  setOpener(userId: string, opener: string): Promise<void>;
 
   /** 구체화 대화 기록 (회차 순). 답하지 않은 질문은 answer가 null */
   listRefinements(userId: string): Promise<Refinement[]>;
@@ -44,8 +46,8 @@ export interface Store {
   /** 던져 놓은 질문에 답을 적고, 내용을 덧붙인 카드를 함께 저장한다 */
   answerRefinement(userId: string, turn: number, answer: string, card: PersonaCard): Promise<void>;
 
-  /** 추천 목록. includeMock이 false면 가상 프로필을 뺀다 */
-  recommend(userId: string, limit: number, includeMock?: boolean): Promise<Recommendation[]>;
+  /** 추천 목록 (반대 성별만, 넘겼거나 대화 중인 사람·차단한 사이는 뺀다) */
+  recommend(userId: string, limit: number): Promise<Recommendation[]>;
   swipe(swiperId: string, targetId: string, liked: boolean): Promise<void>;
   /** 그날(`day`, YYYY-MM-DD) 넘긴 프로필 수 (Yes·No 모두). '다시 보기'와 상관없이 센다 */
   getDailySwipes(userId: string, day: string): Promise<number>;
@@ -80,6 +82,8 @@ export interface Store {
   unblock(blockerId: string, blockedId: string): Promise<void>;
   /** 두 사람 중 누구라도 상대를 차단했는지 */
   isBlocked(a: string, b: string): Promise<boolean>;
+  /** 위험·욕설 표현 플래그를 기록하고, 그 사람의 페르소나에 표시한다 (flagCount) */
+  addModerationFlag(flag: NewModerationFlag): Promise<void>;
   /** 신고 기록. 계정을 지워도 남는다 */
   addReport(report: NewReport): Promise<void>;
 

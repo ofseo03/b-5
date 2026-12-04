@@ -6,10 +6,10 @@ import { RuleError, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { REPORT_REASONS } from './domain/report.js';
-import { ROLE_NOTICE, SAFETY_TIPS } from './domain/safety.js';
+import { SAFETY_TIPS } from './domain/safety.js';
 import type { Question } from './domain/types.js';
 import { messageDto, recommendationDto, roomDto, userDto } from './serialize.js';
-import { HttpError, type BFiveService } from './service.js';
+import { HttpError, OPENER_MAX, type BFiveService } from './service.js';
 
 type Authed = Request & { user: User };
 /** 질문 직렬화: 꼬리 질문은 LLM(cardWriter)이 답변마다 판단하므로 어떤 질문이든 나올 수 있다 */
@@ -77,8 +77,8 @@ export function createApp(
       questions: QUESTIONS.map(questionDto),
       maxFollowUps: MAX_FOLLOW_UPS,
       maxPersonaTurns: MAX_PERSONA_TURNS,
+      maxOpenerLength: OPENER_MAX,
       safetyTips: SAFETY_TIPS,
-      roleNotice: ROLE_NOTICE,
       reportReasons: REPORT_REASONS,
     });
   });
@@ -108,8 +108,9 @@ export function createApp(
     '/api/me',
     authed,
     wrap(async (req, res) => {
-      // 카드 내용은 본인에게 돌려주지 않는다. 만들었는지만 알린다
-      res.json({ user: userDto(req.user), hasPersona: Boolean(await service.store.getPersona(req.user.id)) });
+      // 카드 내용은 본인에게 돌려주지 않는다. 만들었는지, 첫마디를 썼는지만 알린다
+      const persona = await service.store.getPersona(req.user.id);
+      res.json({ user: userDto(req.user), hasPersona: Boolean(persona), hasOpener: Boolean(persona?.opener) });
     }),
   );
 
@@ -164,6 +165,16 @@ export function createApp(
     }),
   );
 
+  // 페르소나 첫마디: 상대가 Yes를 누르면 내 AI 페르소나가 이 말로 대화를 시작한다
+  app.put(
+    '/api/me/opener',
+    authed,
+    wrap(async (req, res) => {
+      const { text } = z.object({ text: z.string() }).parse(req.body);
+      await service.setOpener(req.user, text);
+      res.json({ hasOpener: true });
+    }),
+  );
   // -------------------------------------------------------------- persona refine
   // 구체화 대화: 카드 완성 뒤 질문·답변을 최대 5회 더 나눈다. 응답에 카드 내용은 담지 않는다.
   app.get(
@@ -254,20 +265,12 @@ export function createApp(
     }),
   );
 
-  app.get(
-    '/api/rooms/:id/icebreakers',
-    authed,
-    wrap(async (req, res) => {
-      res.json({ items: await service.icebreakers(req.user, String(req.params.id)) });
-    }),
-  );
-
   app.post(
     '/api/rooms/:id/messages',
     authed,
     wrap(async (req, res) => {
-      const body = z.object({ text: z.string(), confirmPersonalInfo: z.boolean().optional() }).parse(req.body);
-      const created = await service.sendMessage(req.user, String(req.params.id), body.text, body.confirmPersonalInfo);
+      const body = z.object({ text: z.string() }).parse(req.body);
+      const created = await service.sendMessage(req.user, String(req.params.id), body.text);
       const room = await service.requireRoom(req.user, String(req.params.id));
       res.status(201).json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
