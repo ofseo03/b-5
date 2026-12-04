@@ -188,10 +188,10 @@ html[data-appearance='light'] {
   --sheet-shadow: inset 0 1px 0 #fff, 0 -10px 40px rgba(60, 30, 70, 0.14);
   --input-sunken: #fff;
   --focus-ring: 0 0 0 3px rgba(217, 54, 83, 0.14);
-  /* 코치마크: 다크처럼 카드 색에 스며들게 — 카드보다 살짝 짙은 라벤더 면 + 연한 점선 */
-  --guide-bg: rgba(120, 90, 150, 0.08);
-  --guide-ink: rgba(34, 30, 41, 0.7);
-  --guide-line: rgba(110, 80, 140, 0.3);
+  /* 코치마크: 다크처럼 칸 면은 카드와 거의 같고(밝기 2~3 차이), 중앙 쪽 점선만 얼핏 보이게 */
+  --guide-bg: rgba(34, 30, 41, 0.012);
+  --guide-ink: rgba(34, 30, 41, 0.62);
+  --guide-line: rgba(34, 30, 41, 0.2);
   --guide-blur: none;
   --seg-on: #fff;
   --seg-on-shadow: 0 1px 2px rgba(60, 30, 70, 0.08), 0 2px 8px rgba(60, 30, 70, 0.06);
