@@ -28,6 +28,23 @@ describe('RemoteApi — 백엔드 API 모양', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('실제 대화 요청은 /switch, 수락·거절은 /accept·/decline', async () => {
+    const calls = fakeServer({
+      'POST /api/rooms/r1/switch': () => ({ room: { id: 'r1', mode: 'persona', realRequestedAt: 1 }, messages: [] }),
+      'POST /api/rooms/r1/accept': () => ({ room: { id: 'r1', mode: 'real' }, messages: [] }),
+      'POST /api/rooms/r1/decline': () => ({}),
+    });
+    const api = new RemoteApi('http://api.test');
+    expect((await api.switchToReal('r1')).room.mode).toBe('persona');
+    expect((await api.acceptReal('r1')).room.mode).toBe('real');
+    await api.declineReal('r1');
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST /api/rooms/r1/switch',
+      'POST /api/rooms/r1/accept',
+      'POST /api/rooms/r1/decline',
+    ]);
+  });
+
   it('차단·신고·차단 목록·풀기 경로', async () => {
     const calls = fakeServer({
       'POST /api/blocks': () => ({}),

@@ -33,6 +33,8 @@ export class MemoryStore implements Store {
   private swipes = new Map<string, Map<string, boolean>>();
   private rooms = new Map<string, Room>();
   private messages = new Map<string, Message[]>();
+  /** `${userId}:${day}` → 그날 넘긴 수 */
+  private dailySwipes = new Map<string, number>();
   /** `${blocker}:${blocked}` */
   private blocks = new Map<string, Date>();
   /** 검토용 신고 기록 (테스트에서 확인) */
@@ -141,6 +143,16 @@ export class MemoryStore implements Store {
     this.swipes.set(swiperId, s);
   }
 
+  async getDailySwipes(userId: string, day: string) {
+    return this.dailySwipes.get(`${userId}:${day}`) ?? 0;
+  }
+
+  async addDailySwipe(userId: string, day: string) {
+    const next = (this.dailySwipes.get(`${userId}:${day}`) ?? 0) + 1;
+    this.dailySwipes.set(`${userId}:${day}`, next);
+    return next;
+  }
+
   async resetPassed(userId: string) {
     const s = this.swipes.get(userId);
     if (!s) return;
@@ -157,6 +169,7 @@ export class MemoryStore implements Store {
       partnerId,
       mode: 'persona',
       personaTurns: 0,
+      realRequestedAt: null,
       realStartedAt: null,
       closedAt: null,
       createdAt: new Date(),
@@ -231,12 +244,23 @@ export class MemoryStore implements Store {
     return { ...message };
   }
 
+  async requestRealChat(roomId: string, userId: string): Promise<Room> {
+    const r = this.rooms.get(roomId);
+    if (!r) throw new RuleError('not_member', 'room not found');
+    if (r.initiatorId !== userId) throw new RuleError('not_initiator', 'only the initiator requests real chat');
+    if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
+    r.realRequestedAt ??= new Date();
+    return { ...r };
+  }
+
   async startRealChat(roomId: string, userId: string): Promise<Room> {
     const r = this.rooms.get(roomId);
     if (!r) throw new RuleError('not_member', 'room not found');
     if (r.initiatorId !== userId && r.partnerId !== userId) throw new RuleError('not_member', 'not a room member');
     if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
     if (r.mode === 'real') return { ...r };
+    if (r.partnerId !== userId) throw new RuleError('not_member', 'only the partner accepts real chat');
+    if (!r.realRequestedAt) throw new RuleError('real_not_requested', 'real chat was not requested');
     r.mode = 'real';
     r.realStartedAt = new Date();
     await this.addMessage({ roomId, senderType: 'system', phase: 'real', kind: 'transition', body: TRANSITION_TEXT });

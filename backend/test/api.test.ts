@@ -275,9 +275,22 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(404);
       await send(other.auth, roomId, '끼어들기').expect(404);
 
+      // '대화하기' = 요청. 상대 목록에 요청이 나타나지만, 수락 전에는 메시지를 볼 수 없다
       const sw = await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
-      expect(sw.body.room).toMatchObject({ id: roomId, mode: 'real' });
+      expect(sw.body.room).toMatchObject({ id: roomId, mode: 'persona' });
+      expect(sw.body.room.realRequestedAt).toEqual(expect.any(Number));
       expect(sw.body.safetyTips.length).toBeGreaterThan(3);
+      const pending = await request(app).get('/api/rooms').set(other.auth).expect(200);
+      expect(pending.body.items).toMatchObject([{ id: roomId, role: 'partner', mode: 'persona' }]);
+      const peek = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
+      expect(peek.body.messages).toEqual([]);
+      await send(other.auth, roomId, '수락 전에 끼어들기').expect(403);
+      // 요청 중에도 initiator는 페르소나와 계속 대화할 수 있다
+      await send(me.auth, roomId, '요청 보낸 뒤 한마디').expect(201);
+
+      const acc = await request(app).post(`/api/rooms/${roomId}/accept`).set(other.auth).expect(200);
+      expect(acc.body.room).toMatchObject({ id: roomId, mode: 'real', role: 'partner' });
+      expect(acc.body.safetyTips.length).toBeGreaterThan(3);
 
       const seen = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
       expect(seen.body.room).toMatchObject({ id: roomId, role: 'partner', mode: 'real' });
@@ -292,6 +305,34 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await send(other.auth, roomId, '안녕하세요!').expect(201);
       const mine = await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(200);
       expect(mine.body.messages.at(-1)).toMatchObject({ sender: 'partner', text: '안녕하세요!', phase: 'real' });
+    });
+
+    it('요청 규칙: initiator만 요청, partner만 수락·거절, 요청 없이는 수락 불가', async () => {
+      const me = await onboard(app, '산책하는 수달');
+      const other = await onboard(app, '책 읽는 곰');
+      const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
+      const roomId = body.room.id;
+      // 요청 전에는 partner에게 방이 없는 것과 같다
+      await request(app).post(`/api/rooms/${roomId}/accept`).set(other.auth).expect(404);
+      await request(app).post(`/api/rooms/${roomId}/accept`).set(me.auth).expect(403);
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      // 다시 눌러도 같은 요청
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(other.auth).expect(403);
+      await request(app).post(`/api/rooms/${roomId}/decline`).set(me.auth).expect(403);
+    });
+
+    it('거절하면 방이 닫히고, 요청한 쪽에는 나간 방처럼 보인다', async () => {
+      const me = await onboard(app, '산책하는 수달');
+      const other = await onboard(app, '책 읽는 곰');
+      const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
+      const roomId = body.room.id;
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      await request(app).post(`/api/rooms/${roomId}/decline`).set(other.auth).expect(204);
+      for (const who of [me, other]) {
+        await request(app).get(`/api/rooms/${roomId}`).set(who.auth).expect(410);
+        expect((await request(app).get('/api/rooms').set(who.auth)).body.items).toEqual([]);
+      }
     });
 
     it('가상 프로필 상대는 실제 대화에서 데모 응답을 보낸다', async () => {
@@ -328,6 +369,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const other = await onboard(app, '책 읽는 곰');
       const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
       await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth).expect(200);
+      await request(app).post(`/api/rooms/${body.room.id}/accept`).set(other.auth).expect(200);
       return { me, other, roomId: body.room.id as string };
     }
 
@@ -429,6 +471,48 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true });
     return { me, roomId: body.room.id as string };
   }
+});
+
+describe('하루 프로필 제한', () => {
+  it('하루 한도만큼만 넘길 수 있고, 다시 보기로는 늘지 않으며, 다음 날(KST) 다시 채워진다', async () => {
+    let now = new Date('2026-12-01T14:00:00Z'); // KST 23:00
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), {
+      mockReplyDelayMs: 0,
+      dailySwipeLimit: 3,
+      now: () => now,
+    });
+    const app = createApp(service, new TokenSigner('t'));
+    const { auth } = await onboard(app);
+    const recs = async () => (await request(app).get('/api/recommendations').set(auth).expect(200)).body;
+
+    const first = await recs();
+    expect(first.daily).toEqual({ limit: 3, used: 0, remaining: 3 });
+    expect(first.items).toHaveLength(3);
+    for (const item of first.items) {
+      await request(app).post('/api/swipes').set(auth).send({ targetId: item.profile.id, liked: false }).expect(201);
+    }
+    const done = await recs();
+    expect(done).toEqual({ items: [], daily: { limit: 3, used: 3, remaining: 0 } });
+    const blocked = await request(app).post('/api/swipes').set(auth).send({ targetId: HONG, liked: true }).expect(429);
+    expect(blocked.body.error.code).toBe('daily_limit');
+
+    // 넘긴 프로필 다시 보기는 오늘 횟수를 되돌리지 않는다
+    await request(app).delete('/api/swipes/passed').set(auth).expect(204);
+    expect((await recs()).daily.remaining).toBe(0);
+
+    now = new Date('2026-12-01T15:00:00Z'); // KST 다음 날 00:00
+    const next = await recs();
+    expect(next.daily).toEqual({ limit: 3, used: 0, remaining: 3 });
+    expect(next.items).toHaveLength(3);
+  });
+
+  it('한도가 0이면 제한이 없다 (daily: null)', async () => {
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
+    const { auth } = await onboard(app);
+    const { body } = await request(app).get('/api/recommendations').set(auth).expect(200);
+    expect(body.daily).toBeNull();
+    expect(body.items.length).toBeGreaterThan(3);
+  });
 });
 
 describe('가드레일', () => {

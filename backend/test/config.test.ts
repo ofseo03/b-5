@@ -12,7 +12,7 @@ const SECRET = 'x'.repeat(32);
 
 describe('서버 설정', () => {
   it('개발 기본값: CORS 모두 허용, 가상 프로필 켜짐, 하루 10명', () => {
-    expect(loadConfig({})).toMatchObject({ production: false, corsOrigins: ['*'], showMockProfiles: true });
+    expect(loadConfig({})).toMatchObject({ production: false, corsOrigins: ['*'], showMockProfiles: true, dailySwipeLimit: 10 });
   });
 
   it('운영에서는 SESSION_SECRET(32자 이상)과 CORS_ORIGIN이 필요하고, *는 안 된다', () => {

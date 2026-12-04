@@ -154,8 +154,8 @@ export function createApp(
     '/api/recommendations',
     authed,
     wrap(async (req, res) => {
-      const recs = await service.recommendations(req.user);
-      res.json({ items: recs.map(recommendationDto) });
+      const { items, daily } = await service.recommendations(req.user);
+      res.json({ items: items.map(recommendationDto), daily });
     }),
   );
 
@@ -212,6 +212,14 @@ export function createApp(
     }),
   );
 
+  app.get(
+    '/api/rooms/:id/icebreakers',
+    authed,
+    wrap(async (req, res) => {
+      res.json({ items: await service.icebreakers(req.user, String(req.params.id)) });
+    }),
+  );
+
   app.post(
     '/api/rooms/:id/messages',
     authed,
@@ -230,12 +238,35 @@ export function createApp(
     '/api/rooms/:id/switch',
     authed,
     wrap(async (req, res) => {
-      const { room, messages } = await service.startRealChat(req.user, String(req.params.id));
+      // '대화하기': 실제 대화 요청 (가상 프로필은 바로 수락)
+      const { room, messages } = await service.requestRealChat(req.user, String(req.params.id));
       res.json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
         messages: messages.map((m) => messageDto(m, req.user.id)),
         safetyTips: SAFETY_TIPS,
       });
+    }),
+  );
+
+  app.post(
+    '/api/rooms/:id/accept',
+    authed,
+    wrap(async (req, res) => {
+      const { room, messages } = await service.acceptRealChat(req.user, String(req.params.id));
+      res.json({
+        room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
+        messages: messages.map((m) => messageDto(m, req.user.id)),
+        safetyTips: SAFETY_TIPS,
+      });
+    }),
+  );
+
+  app.post(
+    '/api/rooms/:id/decline',
+    authed,
+    wrap(async (req, res) => {
+      await service.declineRealChat(req.user, String(req.params.id));
+      res.status(204).end();
     }),
   );
 

@@ -8,6 +8,7 @@ export interface ServerConfig {
   corsOrigins: string[];
   /** 가상 프로필(홍길동 등)을 추천·스와이프에 보여 줄지 */
   showMockProfiles: boolean;
+  dailySwipeLimit: number;
   mockReplyDelayMs: number;
 }
 
@@ -39,6 +40,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       .map((o) => o.trim().replace(/\/$/, ''))
       .filter(Boolean),
     showMockProfiles: mock === 'on',
+    dailySwipeLimit: Number(env.DAILY_SWIPE_LIMIT ?? 10),
     mockReplyDelayMs: Number(env.MOCK_REPLY_DELAY_MS ?? 1200),
   };
 }

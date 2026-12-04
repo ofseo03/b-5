@@ -161,6 +161,21 @@ export class PgStore implements Store {
     );
   }
 
+  async getDailySwipes(userId: string, day: string) {
+    const { rows } = await this.q<{ count: number }>('SELECT count FROM daily_swipes WHERE user_id = $1 AND day = $2', [userId, day]);
+    return rows[0]?.count ?? 0;
+  }
+
+  async addDailySwipe(userId: string, day: string) {
+    const { rows } = await this.q<{ count: number }>(
+      `INSERT INTO daily_swipes (user_id, day, count) VALUES ($1, $2, 1)
+       ON CONFLICT (user_id, day) DO UPDATE SET count = daily_swipes.count + 1
+       RETURNING count`,
+      [userId, day],
+    );
+    return rows[0].count;
+  }
+
   async resetPassed(userId: string) {
     await this.q('DELETE FROM swipes WHERE swiper_id = $1 AND NOT liked', [userId]);
   }
@@ -212,6 +227,11 @@ export class PgStore implements Store {
       [m.roomId, m.senderType, m.senderUserId ?? null, m.phase, m.kind ?? null, m.audienceId ?? null, m.body],
     );
     return toMessage(rows[0]);
+  }
+
+  async requestRealChat(roomId: string, userId: string) {
+    const { rows } = await this.q('SELECT * FROM request_real_chat($1, $2)', [roomId, userId]);
+    return toRoom(rows[0]);
   }
 
   async startRealChat(roomId: string, userId: string) {
@@ -281,6 +301,7 @@ function toRoom(r: any): Room {
     partnerId: r.partner_id,
     mode: r.mode,
     personaTurns: r.persona_turns,
+    realRequestedAt: r.real_requested_at ?? null,
     realStartedAt: r.real_started_at,
     closedAt: r.closed_at,
     createdAt: r.created_at,
@@ -311,6 +332,9 @@ const MESSAGE_CODES: [RegExp, RuleError['code']][] = [
   [/chat_rooms_one_open_pair/, 'room_exists'],
   [/follow-up questions/, 'follow_up_limit'],
   [/blocked each other/, 'blocked'],
+  [/only the initiator requests/, 'not_initiator'],
+  [/only the partner accepts/, 'not_member'],
+  [/was not requested/, 'real_not_requested'],
 ];
 
 function toRuleError(err: unknown): unknown {

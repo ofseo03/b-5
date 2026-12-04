@@ -18,7 +18,7 @@ import {
   updateGestureVelocity,
   type GestureTrack,
 } from '../lib/motion';
-import type { Api, PublicProfile, Recommendation, RoomView } from '../api';
+import type { Api, DailyQuota, PublicProfile, Recommendation, RoomView } from '../api';
 import type { AnimalId } from '../types';
 
 /** 세로 판정이 되려면 가로보다 이 배수 이상 우세해야 한다 (좌우 스와이프를 좁게 만들지 않기 위해) */
@@ -40,8 +40,11 @@ export function Explore({
   onSwipeDown,
   api,
   onBlocked,
+  daily,
 }: {
   api: Api;
+  /** 오늘 남은 프로필 수 (제한이 없으면 null) */
+  daily: DailyQuota | null;
   /** 신고·차단한 프로필을 목록에서 빼고 알림을 띄운다 */
   onBlocked: (profileId: string, message: string) => void;
   queue: Recommendation[];
@@ -227,10 +230,23 @@ export function Explore({
       >
         <StarDust count={10} />
         <div className="empty">
-          <div className="empty__emoji">🐾</div>
-          <h2>지금은 더 볼 프로필이 없어요</h2>
-          <p className="muted">대화방에서 이야기를 이어가거나, 넘긴 프로필을 다시 볼 수 있어요.</p>
-          {hasPassed && (
+          {daily && daily.remaining === 0 ? (
+            <>
+              <div className="empty__emoji">🌙</div>
+              <h2>오늘의 프로필을 모두 봤어요</h2>
+              <p className="muted">
+                하루에 {daily.limit}명까지 천천히 만나요. 내일 새 프로필을 보여 드릴게요. 그동안 대화방에서 이야기를
+                이어가 보세요.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="empty__emoji">🐾</div>
+              <h2>지금은 더 볼 프로필이 없어요</h2>
+              <p className="muted">대화방에서 이야기를 이어가거나, 넘긴 프로필을 다시 볼 수 있어요.</p>
+            </>
+          )}
+          {hasPassed && !(daily && daily.remaining === 0) && (
             <button className="btn btn--primary" onClick={onResetPassed}>
               넘긴 프로필 다시 보기
             </button>
@@ -484,6 +500,11 @@ export function Explore({
         )}
       </div>
 
+      {daily && (
+        <p className="center muted small">
+          오늘 남은 프로필 {daily.remaining}/{daily.limit}
+        </p>
+      )}
       <p className="center">
         <button className="link-btn small" onClick={() => setSafety('menu')}>
           🚩 이 프로필 신고·차단

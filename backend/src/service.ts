@@ -3,6 +3,7 @@ import { RuleError, type Answer, type Message, type Persona, type Room, type Use
 import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { josa } from './domain/josa.js';
+import { icebreakers } from './domain/icebreakers.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import {
   CRISIS_NOTICE,
@@ -75,10 +76,24 @@ const MESSAGE_MAX = 300;
 export interface ServiceOptions {
   /** 가상 프로필 상대의 실제 대화 응답 지연 (데모). 0이면 요청 안에서 바로 답한다 */
   mockReplyDelayMs?: number;
+  /** 하루에 넘길 수 있는 프로필 수 (Yes·No 모두). 0이면 제한 없음 */
+  dailySwipeLimit?: number;
+  /** 현재 시각 (테스트용) */
+  now?: () => Date;
   /** 가상 프로필(홍길동 등)을 추천·스와이프에 보여 줄지 (기본 true) */
   showMockProfiles?: boolean;
 }
 
+export interface DailyQuota {
+  limit: number;
+  used: number;
+  remaining: number;
+}
+
+/** 한국 시간 기준 날짜 (YYYY-MM-DD). 하루 제한은 자정(KST)에 다시 채워진다 */
+export function kstDay(date: Date): string {
+  return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 
 export class BFiveService {
   readonly events = new EventEmitter();
@@ -202,9 +217,25 @@ export class BFiveService {
     return { step: 'question', question: next };
   }
 
+  // ---------------------------------------------------------------- explore
+  /** 오늘 넘긴 수와 남은 수. 제한이 없으면 null */
+  async dailyQuota(user: User): Promise<DailyQuota | null> {
+    const limit = this.options.dailySwipeLimit ?? 0;
+    if (limit <= 0) return null;
+    const used = await this.store.getDailySwipes(user.id, kstDay(this.options.now?.() ?? new Date()));
+    return { limit, used, remaining: Math.max(0, limit - used) };
+  }
+
+  /** 추천 목록. 하루 제한이 있으면 오늘 남은 수만큼만 돌려준다 */
   async recommendations(user: User, limit = 20) {
     if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
-    return this.store.recommend(user.id, limit, this.options.showMockProfiles ?? true);
+    const daily = await this.dailyQuota(user);
+    const items = await this.store.recommend(
+      user.id,
+      daily ? Math.min(limit, daily.remaining) : limit,
+      this.options.showMockProfiles ?? true,
+    );
+    return { items: daily?.remaining === 0 ? [] : items, daily };
   }
 
   async swipe(user: User, targetId: string, liked: boolean): Promise<Room | null> {
@@ -213,7 +244,12 @@ export class BFiveService {
     if (target.isMock && this.options.showMockProfiles === false) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
     // 차단한 사이라는 사실은 알리지 않는다
     if (await this.store.isBlocked(user.id, target.id)) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    const daily = await this.dailyQuota(user);
+    if (daily && daily.remaining <= 0) {
+      throw new HttpError(429, 'daily_limit', '오늘 볼 수 있는 프로필을 모두 봤어요. 내일 새 프로필을 보여 드릴게요.', daily);
+    }
     await this.store.swipe(user.id, target.id, liked);
+    if (daily) await this.store.addDailySwipe(user.id, kstDay(this.options.now?.() ?? new Date()));
     if (!liked) return null;
     const existing = await this.store.findOpenRoom(user.id, target.id);
     if (existing) return existing;
@@ -235,10 +271,18 @@ export class BFiveService {
     if (!room || (room.initiatorId !== user.id && room.partnerId !== user.id)) {
       throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
     }
-    // 실제 대화 전에는 partner에게 방의 존재도 알리지 않는다 (닫힌 방이어도)
+    // 실제 대화를 요청받기 전에는 partner에게 방의 존재도 알리지 않는다 (닫힌 방이어도)
     if (!canSeeRoom({ ...room, closedAt: null }, user.id)) throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
     if (room.closedAt) throw new HttpError(410, 'room_closed', '이미 나간 대화방이에요.');
     return room;
+  }
+
+  /** 첫 마디 추천: 내 카드와 상대 카드를 보고 고른다 */
+  async icebreakers(user: User, roomId: string): Promise<string[]> {
+    const room = await this.requireRoom(user, roomId);
+    const otherId = room.initiatorId === user.id ? room.partnerId : room.initiatorId;
+    const [mine, theirs] = await Promise.all([this.store.getPersona(user.id), this.store.getPersona(otherId)]);
+    return theirs ? icebreakers(mine, theirs) : [];
   }
 
   async messages(user: User, roomId: string) {
@@ -324,17 +368,55 @@ export class BFiveService {
     return created;
   }
 
-  async startRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+  /**
+   * '대화하기': initiator가 실제 대화를 요청한다. 같은 방에서 partner가 수락하면 시작된다.
+   * 가상 프로필은 바로 수락한다 (데모).
+   */
+  async requestRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
     const before = await this.requireRoom(user, roomId);
-    const room = await this.store.startRealChat(before.id, user.id);
-    if (before.mode === 'persona') {
-      for (const id of [room.initiatorId, room.partnerId]) this.emit({ type: 'room', userId: id, room });
-      const all = await this.store.visibleMessages(room.id, room.partnerId);
-      const transition = all.filter((m) => m.kind === 'transition');
-      await this.broadcast(room, transition);
-      await this.maybeSimulatePartner(room, user, '');
+    if (before.mode === 'real') return { room: before, messages: await this.store.visibleMessages(before.id, user.id) };
+    if (before.initiatorId !== user.id) {
+      throw new HttpError(403, 'not_initiator', '실제 대화 요청은 상대에게 관심을 보낸 사람만 할 수 있어요.');
     }
+    const requested = await this.store.requestRealChat(before.id, user.id);
+    const partner = await this.store.getUser(requested.partnerId);
+    if (partner?.isMock) {
+      await this.beginRealChat(requested, partner.id);
+      await this.maybeSimulatePartner((await this.store.getRoom(requested.id))!, user, '');
+    } else if (!before.realRequestedAt) {
+      // 상대 목록에 요청이 나타나도록 알린다 (메시지는 수락 전까지 보이지 않는다)
+      for (const id of [requested.initiatorId, requested.partnerId]) this.emit({ type: 'room', userId: id, room: requested });
+    }
+    const room = (await this.store.getRoom(requested.id))!;
     return { room, messages: await this.store.visibleMessages(room.id, user.id) };
+  }
+
+  /** partner가 요청을 수락: 같은 방에서 실제 대화가 시작되고, 두 사람 모두 이전 대화를 볼 수 있다 */
+  async acceptRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+    const before = await this.requireRoom(user, roomId);
+    if (before.mode === 'real') return { room: before, messages: await this.store.visibleMessages(before.id, user.id) };
+    if (before.partnerId !== user.id) throw new HttpError(403, 'not_partner', '요청을 받은 사람만 수락할 수 있어요.');
+    if (!before.realRequestedAt) throw new HttpError(409, 'real_not_requested', '아직 실제 대화 요청이 없어요.');
+    const room = await this.beginRealChat(before, user.id);
+    return { room, messages: await this.store.visibleMessages(room.id, user.id) };
+  }
+
+  /** partner가 요청을 거절: 방이 닫힌다. initiator에게는 방을 나간 것과 같게 보인다 */
+  async declineRealChat(user: User, roomId: string): Promise<void> {
+    const room = await this.requireRoom(user, roomId);
+    if (room.partnerId !== user.id) throw new HttpError(403, 'not_partner', '요청을 받은 사람만 거절할 수 있어요.');
+    if (room.mode === 'real') throw new HttpError(409, 'real_started', '이미 실제 대화가 시작됐어요. 방 나가기를 이용해 주세요.');
+    if (!room.realRequestedAt) throw new HttpError(409, 'real_not_requested', '아직 실제 대화 요청이 없어요.');
+    await this.store.closeRoom(room.id, user.id);
+    this.emit({ type: 'room', userId: room.initiatorId, room: { ...room, closedAt: new Date() } });
+  }
+
+  private async beginRealChat(before: Room, partnerId: string): Promise<Room> {
+    const room = await this.store.startRealChat(before.id, partnerId);
+    for (const id of [room.initiatorId, room.partnerId]) this.emit({ type: 'room', userId: id, room });
+    const all = await this.store.visibleMessages(room.id, room.partnerId);
+    await this.broadcast(room, all.filter((m) => m.kind === 'transition'));
+    return room;
   }
 
   async leave(user: User, roomId: string) {
