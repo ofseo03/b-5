@@ -480,7 +480,23 @@ export function Explore({
             <p className="swipe-card__intro">{profile.intro}</p>
             {profile.isMock && <p className="test-label">테스트용 가상 프로필</p>}
           </div>
+          {/* 신고·차단은 카드에 붙어 있어 카드를 넘기면 함께 넘어간다. 누를 때 카드 드래그가 시작되지 않게 막는다 */}
+          <button
+            type="button"
+            className="link-btn small swipe-card__report"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => setSafety('menu')}
+          >
+            🚩 이 프로필 신고·차단
+          </button>
         </article>
+
+        {/* 오늘 남은 프로필 수는 카드 위쪽에 떠 있고, 카드를 넘겨도 제자리에 남는다 */}
+        {daily && (
+          <p className="deck__daily">
+            오늘 남은 프로필 {daily.remaining}/{daily.limit}
+          </p>
+        )}
 
         {/* 첫 진입 코치마크: 카드(deck) 영역에 정확히 맞춘다 — 위쪽 빈 공간과 무관하게 좌우 대칭 */}
         {showGuide && (
@@ -501,17 +517,6 @@ export function Explore({
           </div>
         )}
       </div>
-
-      {daily && (
-        <p className="center muted small">
-          오늘 남은 프로필 {daily.remaining}/{daily.limit}
-        </p>
-      )}
-      <p className="center">
-        <button className="link-btn small" onClick={() => setSafety('menu')}>
-          🚩 이 프로필 신고·차단
-        </button>
-      </p>
 
       <Sheet open={safety === 'menu'} title={`${profile.nickname} 님 프로필`} onClose={() => setSafety(null)}>
         <div className="menu-list">
