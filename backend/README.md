@@ -62,7 +62,7 @@ src/
 | --- | --- |
 | `GET /api/health` | `{ ok: true }` |
 | `GET /api/meta` | `animals`, `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns`, `safetyTips`, `roleNotice`, `reportReasons` |
-| `POST /api/users` | `{ nickname, animal, password }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID), 개인정보로 보이면 422 `personal_info`. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
+| `POST /api/users` | `{ nickname, animal, password, gender }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID), 개인정보로 보이면 422 `personal_info`. `gender`는 `male`/`female`(없거나 다른 값이면 422 `invalid_gender`)이고, 추천은 반대 성별만 보여 준다. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
 | `POST /api/auth/login` | `{ nickname, password }` → `{ user, token }`. 틀리면 401 `invalid_credentials`. 같은 닉네임으로 15분 안에 5번 틀리면 429 `too_many_attempts` (`details.retryAfterSeconds`) |
 | `PUT /api/me/password` | `{ currentPassword, newPassword }` → `{ token }` (지금 기기용 새 토큰, 다른 기기는 로그아웃 — 이후 401 `session_expired`). 지금 비밀번호가 틀리면 403 `wrong_password`(로그아웃되지 않게 401 대신), 정책 위반 422 `invalid_password`, 같은 비밀번호 422 `same_password` |
 | `GET /api/me` | `{ user, hasPersona }`. 페르소나 카드 내용은 본인에게 돌려주지 않고, 만들었는지만 알린다 |

@@ -1,10 +1,12 @@
-import type { AnimalId, Answer, PersonaCard } from './types.js';
+import type { AnimalId, Answer, Gender, PersonaCard } from './types.js';
 import type { ReportReason } from './report.js';
 
 export interface User {
   id: string;
   nickname: string;
   animal: AnimalId;
+  /** 가입할 때 받은 성별. 가상 프로필·이전 가입자는 null */
+  gender?: Gender | null;
   isMock: boolean;
   /** 비밀번호를 바꿀 때마다 1씩 오른다. 토큰에 담긴 버전과 다르면 로그아웃된 것으로 본다 */
   sessionVersion: number;

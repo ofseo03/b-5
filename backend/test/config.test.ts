@@ -55,7 +55,7 @@ describe('가상 프로필 끄기', () => {
       new TokenSigner('t'),
     );
     const me = await onboard(app, '실제만수달');
-    const other = await onboard(app, '실제만곰');
+    const other = await onboard(app, '실제만곰', 'female');
     const { body } = await request(app).get('/api/recommendations').set(me.auth).expect(200);
     expect(body.items.map((x: { profile: { id: string } }) => x.profile.id)).toEqual([other.user.id]);
     await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true }).expect(404);

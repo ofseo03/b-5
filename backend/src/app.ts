@@ -87,9 +87,9 @@ export function createApp(
     '/api/users',
     wrap(async (req, res) => {
       const body = z
-        .object({ nickname: z.string(), animal: z.string(), password: z.string() })
+        .object({ nickname: z.string(), animal: z.string(), password: z.string(), gender: z.string().optional() })
         .parse(req.body);
-      const user = await service.createUser(body.nickname, body.animal, body.password);
+      const user = await service.createUser(body.nickname, body.animal, body.password, body.gender ?? '');
       res.status(201).json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );

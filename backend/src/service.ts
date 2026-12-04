@@ -15,7 +15,7 @@ import {
   isCounselingQuestion,
   isCrisisSignal,
 } from './domain/safety.js';
-import type { AnimalId, MockProfile, Question } from './domain/types.js';
+import { GENDERS, type AnimalId, type Gender, type MockProfile, type Question } from './domain/types.js';
 import { canSee, canSeeRoom } from './domain/visibility.js';
 import { QUESTION_SECTION, type CardWriter, type RefineQuestion, type Section, type SectionResult } from './persona/cardWriter.js';
 import type { PersonaEngine } from './persona/engine.js';
@@ -152,19 +152,20 @@ export class BFiveService {
   }
 
   // ---------------------------------------------------------------- users
-  async createUser(nickname: string, animal: string, password: string): Promise<User> {
+  async createUser(nickname: string, animal: string, password: string, gender: string): Promise<User> {
     const name = nickname.trim();
     if (name.length < 2 || name.length > 10) throw new HttpError(422, 'invalid_nickname', '닉네임은 2~10자로 정해 주세요.');
     const pii = detectPersonalInfo(name);
     if (pii.length) throw new HttpError(422, 'personal_info', '개인정보 대신 별명을 써 주세요.', { kinds: pii });
     if (!ANIMALS.includes(animal as AnimalId)) throw new HttpError(422, 'invalid_animal', '동물 캐릭터를 골라 주세요.');
+    if (!GENDERS.includes(gender as Gender)) throw new HttpError(422, 'invalid_gender', '성별을 골라 주세요.');
     const passwordError = validatePasswordPolicy(password);
     if (passwordError) throw new HttpError(422, 'invalid_password', passwordError);
     if (await this.store.getUserByNickname(name)) {
       throw new HttpError(409, 'nickname_taken', '이미 사용 중인 닉네임이에요. 다른 별명으로 가입해 주세요.');
     }
     const passwordHash = await hashPassword(password);
-    return this.store.createUser(name, animal as AnimalId, passwordHash);
+    return this.store.createUser(name, animal as AnimalId, passwordHash, gender as Gender);
   }
 
   /** 닉네임(ID) + 비밀번호 로그인 */
@@ -645,7 +646,7 @@ export class BFiveService {
     if (!user || !persona) throw new HttpError(404, 'not_found', '상대 프로필을 찾을 수 없어요.');
     const { intro, ...card } = persona;
     // 가입한 사람은 소개를 적지 않으므로 카드의 취미로 한 줄 소개를 만든다
-    return { id: user.id, nickname: user.nickname, animal: user.animal, intro: intro || introFromCard(card), persona: card };
+    return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, intro: intro || introFromCard(card), persona: card };
   }
 
   async publicProfile(userId: string) {

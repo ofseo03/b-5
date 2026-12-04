@@ -4,7 +4,7 @@ import { introFromCard } from '../domain/intro.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
 import type { CardSection, Refinement } from '../domain/refine.js';
-import type { AnimalId, PersonaCard } from '../domain/types.js';
+import { oppositeGender, type AnimalId, type Gender, type PersonaCard } from '../domain/types.js';
 import type { OnboardingDraft, Store } from './store.js';
 
 /**
@@ -26,10 +26,10 @@ export class PgStore implements Store {
     }
   }
 
-  async createUser(nickname: string, animal: AnimalId, passwordHash: string) {
+  async createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender) {
     const { rows } = await this.q(
-      'INSERT INTO users (nickname, animal, password_hash) VALUES ($1, $2, $3) RETURNING *',
-      [nickname, animal, passwordHash],
+      'INSERT INTO users (nickname, animal, password_hash, gender) VALUES ($1, $2, $3, $4) RETURNING *',
+      [nickname, animal, passwordHash, gender],
     );
     return toUser(rows[0]);
   }
@@ -172,14 +172,17 @@ export class PgStore implements Store {
     // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 글자 n-gram TF-IDF로 계산한다.
     const me = await this.getPersona(userId);
     if (!me) return [];
+    // 남성에게는 여성, 여성에게는 남성만 추천한다 (내 성별 정보가 없으면 거르지 않음)
+    const wanted = oppositeGender((await this.getUser(userId))?.gender);
     const { rows } = await this.q(
-      `SELECT u.id, u.nickname, u.animal, u.is_mock, u.session_version, u.created_at,
+      `SELECT u.id, u.nickname, u.animal, u.gender, u.is_mock, u.session_version, u.created_at,
               p.personality, p.tone, p.hobbies, p."values", p.ideal, p.intro
        FROM users u
        JOIN personas p ON p.user_id = u.id
        WHERE u.id <> $1 AND u.deleted_at IS NULL
          AND NOT is_blocked($1, u.id)
          AND ($2::boolean OR NOT u.is_mock)
+         AND ($3::text IS NULL OR u.gender = $3)
          AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.swiper_id = $1 AND s.target_id = u.id)
          AND NOT EXISTS (
            SELECT 1 FROM chat_rooms r
@@ -187,7 +190,7 @@ export class PgStore implements Store {
              AND least(r.initiator_id, r.partner_id) = least($1, u.id)
              AND greatest(r.initiator_id, r.partner_id) = greatest($1, u.id)
          )`,
-      [userId, includeMock],
+      [userId, includeMock, wanted],
     );
     // IDF는 지금 있는 모든 카드(가상 프로필 + 가입한 사람)로 계산한다. 새 사람이 들어오면 함께 바뀐다
     const all = await this.q(
@@ -358,6 +361,7 @@ function toUser(r: any): User {
     id: r.id,
     nickname: r.nickname,
     animal: r.animal,
+    gender: r.gender ?? null,
     isMock: r.is_mock,
     sessionVersion: r.session_version ?? 0,
     createdAt: r.created_at,

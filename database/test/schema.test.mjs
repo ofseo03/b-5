@@ -91,6 +91,13 @@ describe('스키마 가드레일', () => {
     ).rejects.toThrow(/personas_no_assertive_label/);
   });
 
+  it('성별은 male/female만 저장할 수 있고, 가상 프로필은 남녀 15명씩이다', async () => {
+    await expect(db.query("INSERT INTO users (nickname, animal, gender) VALUES ('성별오류', 'cat', 'x')")).rejects.toThrow();
+    await db.query("INSERT INTO users (nickname, animal, gender) VALUES ('성별수달', 'otter', 'female')");
+    const { rows } = await db.query('SELECT gender, count(*)::int AS n FROM users WHERE is_mock GROUP BY gender ORDER BY gender');
+    expect(rows).toEqual([{ gender: 'female', n: 15 }, { gender: 'male', n: 15 }]);
+  });
+
   it('닉네임은 고유하다 (로그인 ID)', async () => {
     await newUser('고유닉네임');
     await expect(newUser('고유닉네임')).rejects.toThrow();

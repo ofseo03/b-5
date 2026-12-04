@@ -1,11 +1,12 @@
 import type { ReportReason } from '../data/reportReasons';
-import type { AnimalId, Answer, ChatMessage } from '../types';
+import type { AnimalId, Answer, ChatMessage, Gender } from '../types';
 
 /** 백엔드 API(backend/README.md)와 같은 모양의 데이터 */
 export interface Me {
   id: string;
   nickname: string;
   animal: AnimalId;
+  gender?: Gender | null;
 }
 
 export interface PublicProfile {
@@ -123,7 +124,7 @@ export type OnboardingResult =
 export interface Api {
   readonly mode: 'local' | 'remote';
   restore(): Promise<Session | null>;
-  signUp(nickname: string, animal: AnimalId, password: string): Promise<Me>;
+  signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me>;
   login(nickname: string, password: string): Promise<Session>;
   /** 온보딩 진행 상태: 대기 중 꼬리 질문 또는 다음 질문 */
   getOnboarding(): Promise<OnboardingState>;

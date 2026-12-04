@@ -1,6 +1,6 @@
 import type { Answer, Message, NewMessage, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
 import type { CardSection, Refinement } from '../domain/refine.js';
-import type { AnimalId, PersonaCard } from '../domain/types.js';
+import type { AnimalId, Gender, PersonaCard } from '../domain/types.js';
 
 /**
  * 저장소 인터페이스.
@@ -21,7 +21,7 @@ export interface OnboardingDraft {
 
 export interface Store {
   /** 비밀번호 해시를 받아 사용자를 만든다. 닉네임은 고유해야 한다 */
-  createUser(nickname: string, animal: AnimalId, passwordHash: string): Promise<User>;
+  createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender): Promise<User>;
   /** 닉네임(ID)으로 자격 증명 조회. 없으면 null */
   getUserByNickname(nickname: string): Promise<{ user: User; passwordHash: string } | null>;
   getUser(id: string): Promise<User | null>;

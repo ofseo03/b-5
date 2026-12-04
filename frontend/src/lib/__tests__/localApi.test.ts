@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/types';
 import { LocalApi } from '../../api/local';
+import { MOCK_PROFILES } from '../../data/mockProfiles';
 import type { AppState } from '../storage';
 import { DEMO_REFINE_QUESTIONS } from '../refine';
 
@@ -30,16 +31,32 @@ const cardOf = (api: LocalApi) => (api as unknown as { state: AppState }).state.
 async function ready() {
   const api = new LocalApi({ persona: 0, partner: 0 });
   await api.deleteAll();
-  await api.signUp('산책하는 수달', 'otter', '123456');
+  await api.signUp('산책하는 수달', 'otter', '123456', 'male');
   await answerAll(api);
   return api;
 }
 
 describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
+  it('남성에게는 여성, 여성에게는 남성 가상 프로필만 추천한다', async () => {
+    const genderOf = (id: string) => MOCK_PROFILES.find((p) => p.id === id)?.gender;
+    const forMale = (await (await ready()).recommendations()).items;
+    expect(forMale.length).toBeGreaterThan(0);
+    expect(forMale.map((r) => r.profile.nickname)).toContain('이영희');
+    expect(new Set(forMale.map((r) => genderOf(r.profile.id)))).toEqual(new Set(['female']));
+
+    const api = new LocalApi({ persona: 0, partner: 0 });
+    await api.deleteAll();
+    await api.signUp('여성수달', 'otter', '123456', 'female');
+    await answerAll(api);
+    const forFemale = (await api.recommendations()).items;
+    expect(forFemale.length).toBeGreaterThan(0);
+    expect(new Set(forFemale.map((r) => genderOf(r.profile.id)))).toEqual(new Set(['male']));
+  });
+
   it('온보딩은 질문 순서대로 하나씩만 받고, 완료 전에는 세션이 저장되지 않는다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter', '123456');
+    await api.signUp('산책하는 수달', 'otter', '123456', 'female');
     expect(await api.restore()).toBeNull();
 
     // 빈 답변·순서 위반·중복 답변은 백엔드와 같은 오류 코드로 거부
@@ -55,7 +72,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   it('온보딩 완료 시 5섹션 페르소나 카드가 확정된다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter', '123456');
+    await api.signUp('산책하는 수달', 'otter', '123456', 'female');
     const state = await api.getOnboarding();
     expect(state.draft?.answered).toEqual([]);
     expect(state.nextQuestion?.id).toBe('weekend');

@@ -47,19 +47,24 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
   });
 
   describe('익명 온보딩', () => {
-    it('닉네임과 동물 캐릭터만으로 시작한다', async () => {
+    it('닉네임·동물 캐릭터·성별로 시작한다', async () => {
       const { user } = await signUp(app);
-      expect(Object.keys(user).sort()).toEqual(['animal', 'id', 'nickname']);
+      expect(Object.keys(user).sort()).toEqual(['animal', 'gender', 'id', 'nickname']);
+      expect((user as { gender?: string }).gender).toBe('female');
     });
 
     it('잘못된 입력을 거절한다', async () => {
       await request(app).post('/api/users').send({ nickname: '수', animal: 'cat', password: '123456' }).expect(422);
       await request(app).post('/api/users').send({ nickname: '산책하는 수달', animal: 'dragon', password: '123456' }).expect(422);
-      // 비밀번호: 짧음 / 숫자 외 문자 포함
-      const short = await request(app).post('/api/users').send({ nickname: '짧은비번', animal: 'cat', password: '123' }).expect(422);
+      // 비밀번호: 짧음 / 숫자 외 문자 포함 (성별은 서비스가 먼저 검사하므로 올바른 값을 넣어 비밀번호 검사까지 가게 한다)
+      const short = await request(app).post('/api/users').send({ nickname: '짧은비번', animal: 'cat', password: '123', gender: 'male' }).expect(422);
       expect(short.body.error.code).toBe('invalid_password');
-      const letters = await request(app).post('/api/users').send({ nickname: '문자비번', animal: 'cat', password: 'abc123' }).expect(422);
+      const letters = await request(app).post('/api/users').send({ nickname: '문자비번', animal: 'cat', password: 'abc123', gender: 'male' }).expect(422);
       expect(letters.body.error.code).toBe('invalid_password');
+      // 성별: 빠짐 / 허용하지 않는 값
+      const noGender = await request(app).post('/api/users').send({ nickname: '성별없음', animal: 'cat', password: '123456' }).expect(422);
+      expect(noGender.body.error.code).toBe('invalid_gender');
+      await request(app).post('/api/users').send({ nickname: '성별오류', animal: 'cat', password: '123456', gender: 'x' }).expect(422);
     });
 
     it('개인정보로 보이는 닉네임을 거절한다', async () => {
@@ -74,7 +79,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
 
     it('닉네임 중복 가입을 거절한다', async () => {
       await signUp(app, '고유닉네임');
-      const res = await request(app).post('/api/users').send({ nickname: '고유닉네임', animal: 'cat', password: '123456' }).expect(409);
+      const res = await request(app).post('/api/users').send({ nickname: '고유닉네임', animal: 'cat', password: '123456', gender: 'male' }).expect(409);
       expect(res.body.error.code).toBe('nickname_taken');
     });
   });
@@ -289,7 +294,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
 
     it('한 줄 소개는 취미로 만들어 다른 사람에게 보인다', async () => {
       const a = await onboard(app, '소개하는 수달');
-      const b = await onboard(app, '구경하는 여우');
+      const b = await onboard(app, '구경하는 여우', 'female');
       const list = await request(app).get('/api/recommendations').set(b.auth).expect(200);
       const seen = list.body.items.find((r: { profile: { id: string } }) => r.profile.id === a.user.id);
       expect(seen.profile.intro).toBe('카페 탐방이랑 독서를 좋아해요.');
@@ -303,8 +308,22 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(body.items[0].profile.id).toBe(YOUNGHEE);
       expect(body.items[0].scoreNote).toMatch('참고용');
       for (let i = 1; i < body.items.length; i++) expect(body.items[i - 1].score).toBeGreaterThanOrEqual(body.items[i].score);
-      const hong = body.items.find((x: { profile: { id: string } }) => x.profile.id === HONG);
-      expect(hong.different).toEqual(expect.arrayContaining(['운동', '여행']));
+      for (const item of body.items) expect(Array.isArray(item.different)).toBe(true);
+    });
+
+    it('남성에게는 여성, 여성에게는 남성만 추천한다', async () => {
+      const male = await onboard(app, '남성수달', 'male');
+      const forMale = (await request(app).get('/api/recommendations').set(male.auth)).body.items;
+      expect(forMale.length).toBeGreaterThan(0);
+      expect(forMale.map((x: { profile: { id: string } }) => x.profile.id)).toContain(YOUNGHEE);
+      expect(forMale.map((x: { profile: { id: string } }) => x.profile.id)).not.toContain(HONG);
+
+      const female = await onboard(app, '여성수달', 'female');
+      const forFemale = (await request(app).get('/api/recommendations').set(female.auth)).body.items;
+      expect(forFemale.map((x: { profile: { id: string } }) => x.profile.id)).toContain(HONG);
+      expect(forFemale.map((x: { profile: { id: string } }) => x.profile.id)).not.toContain(YOUNGHEE);
+      // 실제 가입자끼리도 같은 규칙: 여성에게는 남성 가입자가 추천된다
+      expect(forFemale.map((x: { profile: { id: string } }) => x.profile.id)).toContain(male.user.id);
     });
 
     it('No는 목록에서 빠지고, 다시 보기로 되돌린다. Yes는 페르소나 대화방을 연다', async () => {

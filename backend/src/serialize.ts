@@ -2,7 +2,7 @@ import type { Message, Recommendation, Room, User } from './domain/model.js';
 import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
 
 export function userDto(u: User) {
-  return { id: u.id, nickname: u.nickname, animal: u.animal };
+  return { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null };
 }
 
 export function recommendationDto(r: Recommendation) {

@@ -8,6 +8,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-hong',
     nickname: '홍길동',
+    gender: 'male',
     animal: 'fox',
     intro: '주말엔 산책하고 전시 보는 걸 좋아해요.',
     persona: {
@@ -21,6 +22,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-chulsoo',
     nickname: '김철수',
+    gender: 'male',
     animal: 'bear',
     intro: '요리하고 영화 보는 조용한 주말이 좋아요.',
     persona: {
@@ -34,6 +36,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-younghee',
     nickname: '이영희',
+    gender: 'female',
     animal: 'rabbit',
     intro: '카페 탐방이랑 책 읽는 게 취미예요.',
     persona: {
@@ -47,6 +50,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-chunhyang',
     nickname: '성춘향',
+    gender: 'female',
     animal: 'cat',
     intro: '음악 듣고 여행 계획 세우는 걸 좋아해요.',
     persona: {
@@ -60,6 +64,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-mongryong',
     nickname: '이몽룡',
+    gender: 'male',
     animal: 'dog',
     intro: '게임도 운동도 좋아하는 활동파예요.',
     persona: {
@@ -73,6 +78,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-simcheong',
     nickname: '심청',
+    gender: 'female',
     animal: 'penguin',
     intro: '베이킹하고 전시 보러 다니는 걸 좋아해요.',
     persona: {
@@ -86,6 +92,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-gildong2',
     nickname: '고길동',
+    gender: 'male',
     animal: 'otter',
     intro: '물가 산책, 사진, 여행을 좋아하는 편이에요.',
     persona: {
@@ -99,6 +106,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-dooly',
     nickname: '박둘리',
+    gender: 'female',
     animal: 'hamster',
     intro: '게임이랑 음악, 맛있는 거 만들기를 좋아해요.',
     persona: {
@@ -112,6 +120,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-heungbu',
     nickname: '흥부',
+    gender: 'male',
     animal: 'dog',
     intro: '텃밭 가꾸고 이웃이랑 밥 나눠 먹는 걸 좋아해요.',
     persona: {
@@ -125,6 +134,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-kongjwi',
     nickname: '콩쥐',
+    gender: 'female',
     animal: 'rabbit',
     intro: '꽃 보러 다니고 일기 쓰는 걸 좋아해요.',
     persona: {
@@ -138,6 +148,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-gyeonu',
     nickname: '견우',
+    gender: 'male',
     animal: 'bear',
     intro: '꾸준히 운동하고 별 보러 다니는 걸 좋아해요.',
     persona: {
@@ -151,6 +162,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-jiknyeo',
     nickname: '직녀',
+    gender: 'female',
     animal: 'cat',
     intro: '뜨개질이랑 전시 보기를 좋아해요.',
     persona: {
@@ -164,6 +176,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-woochi',
     nickname: '전우치',
+    gender: 'male',
     animal: 'fox',
     intro: '마술 공연 보고 새로운 게임 해 보는 걸 좋아해요.',
     persona: {
@@ -177,6 +190,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-janghwa',
     nickname: '장화',
+    gender: 'female',
     animal: 'penguin',
     intro: '조용히 영화 보고 산책하는 게 좋아요.',
     persona: {
@@ -190,6 +204,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-hongryeon',
     nickname: '홍련',
+    gender: 'female',
     animal: 'hamster',
     intro: '베이킹하고 사진 찍는 걸 좋아해요.',
     persona: {
@@ -203,6 +218,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-bari',
     nickname: '바리',
+    gender: 'female',
     animal: 'otter',
     intro: '먼 곳으로 여행 가는 걸 좋아해요.',
     persona: {
@@ -216,6 +232,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-heosaeng',
     nickname: '허생',
+    gender: 'male',
     animal: 'bear',
     intro: '책 읽고 보드게임 하는 걸 좋아해요.',
     persona: {
@@ -229,6 +246,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-byeoljubu',
     nickname: '별주부',
+    gender: 'male',
     animal: 'penguin',
     intro: '바다 보러 가고 수영하는 걸 좋아해요.',
     persona: {
@@ -242,6 +260,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-tosaengwon',
     nickname: '토생원',
+    gender: 'male',
     animal: 'rabbit',
     intro: '달리기랑 수다 떨기를 좋아해요.',
     persona: {
@@ -255,6 +274,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-okdanchun',
     nickname: '옥단춘',
+    gender: 'female',
     animal: 'cat',
     intro: '노래 부르고 공연 보는 걸 좋아해요.',
     persona: {
@@ -268,6 +288,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-sukyoung',
     nickname: '숙영',
+    gender: 'female',
     animal: 'dog',
     intro: '꽃꽂이하고 차 마시는 걸 좋아해요.',
     persona: {
@@ -281,6 +302,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-seongun',
     nickname: '백선군',
+    gender: 'male',
     animal: 'fox',
     intro: '공부하다 쉬는 시간에 산책하는 걸 좋아해요.',
     persona: {
@@ -294,6 +316,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-chaebong',
     nickname: '채봉',
+    gender: 'female',
     animal: 'hamster',
     intro: '그림 그리고 전시 보러 다니는 걸 좋아해요.',
     persona: {
@@ -307,6 +330,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-unyeong',
     nickname: '운영',
+    gender: 'female',
     animal: 'otter',
     intro: '시 쓰고 음악 듣는 걸 좋아해요.',
     persona: {
@@ -320,6 +344,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-yangsoyu',
     nickname: '양소유',
+    gender: 'male',
     animal: 'dog',
     intro: '여행 다니고 맛집 찾는 걸 좋아해요.',
     persona: {
@@ -333,6 +358,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-gyeongpae',
     nickname: '정경패',
+    gender: 'female',
     animal: 'cat',
     intro: '악기 연주하고 공연 보는 걸 좋아해요.',
     persona: {
@@ -346,6 +372,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-chunpung',
     nickname: '이춘풍',
+    gender: 'male',
     animal: 'fox',
     intro: '게임하고 노래방 가는 걸 좋아해요.',
     persona: {
@@ -359,6 +386,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-baebijang',
     nickname: '배비장',
+    gender: 'male',
     animal: 'bear',
     intro: '등산하고 요리하는 걸 좋아해요.',
     persona: {
@@ -372,6 +400,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-hyangdan',
     nickname: '향단',
+    gender: 'female',
     animal: 'hamster',
     intro: '커피 내리고 베이킹하는 걸 좋아해요.',
     persona: {
@@ -385,6 +414,7 @@ export const MOCK_PROFILES: MockProfile[] = [
   {
     id: 'mock-bangja',
     nickname: '방자',
+    gender: 'male',
     animal: 'penguin',
     intro: '농구하고 영화 보는 걸 좋아해요.',
     persona: {

@@ -17,8 +17,8 @@ export const ANSWERS = [
 export const HONG = '00000000-0000-4000-8000-000000000001';
 export const YOUNGHEE = '00000000-0000-4000-8000-000000000003';
 
-export async function signUp(app: Express, nickname = '산책하는 수달', animal = 'otter', password = '123456') {
-  const res = await request(app).post('/api/users').send({ nickname, animal, password }).expect(201);
+export async function signUp(app: Express, nickname = '산책하는 수달', animal = 'otter', password = '123456', gender = 'female') {
+  const res = await request(app).post('/api/users').send({ nickname, animal, password, gender }).expect(201);
   const token = res.body.token as string;
   const auth = { Authorization: `Bearer ${token}` };
   return { token, auth, user: res.body.user as { id: string }, password };
@@ -96,8 +96,8 @@ export function answerOnboarding(app: Express, auth: Record<string, string>, ans
 }
 
 /** 온보딩 전체를 순서대로 진행하고 페르소나를 만든다 */
-export async function onboard(app: Express, nickname?: string) {
-  const s = await signUp(app, nickname);
+export async function onboard(app: Express, nickname?: string, gender = 'male') {
+  const s = await signUp(app, nickname, undefined, undefined, gender);
   for (const answer of ANSWERS) {
     await answerOnboarding(app, s.auth, answer).expect(200);
   }

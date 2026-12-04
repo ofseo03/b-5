@@ -1,4 +1,4 @@
-import type { Answer, AnimalId, ChatMessage } from '../types';
+import type { Answer, AnimalId, ChatMessage, Gender } from '../types';
 import {
   ApiError,
   type Api,
@@ -82,8 +82,8 @@ export class RemoteApi implements Api {
     }
   }
 
-  async signUp(nickname: string, animal: AnimalId, password: string): Promise<Me> {
-    const { user, token } = await this.req<{ user: Me; token: string }>('POST', '/api/users', { nickname, animal, password });
+  async signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me> {
+    const { user, token } = await this.req<{ user: Me; token: string }>('POST', '/api/users', { nickname, animal, password, gender });
     this.token = token;
     writeToken(token);
     this.connect();
