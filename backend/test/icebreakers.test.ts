@@ -36,6 +36,12 @@ describe('첫 마디 추천 규칙', () => {
     expect(lines[2]).toMatch('웃었던');
   });
 
+  it('묶인 라벨은 낱개로 비교하고, 실제로 겹치는 쪽을 말한다', () => {
+    const lines = icebreakers(card(['산책']), card(['운동·산책', '독서']));
+    expect(lines[0]).toMatch(/^저도 산책 좋아해요!/);
+    expect(icebreakers(card(['홈카페']), card(['카페 탐방']))[0]).not.toMatch(/^저도 /);
+  });
+
   it('직접 적은 취미에도 자연스러운 질문을 만든다', () => {
     expect(icebreakers(null, card(['보드게임']))[0]).toBe('보드게임 좋아하신다고 봤어요! 어떻게 시작하게 됐어요?');
   });

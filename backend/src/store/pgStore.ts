@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { RuleError, type Answer, type Message, type NewMessage, type NewReport, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
 import { QUESTIONS } from '../domain/questions.js';
-import { keywordMatch } from '../domain/matching.js';
+import { buildIdf, keywordMatch } from '../domain/matching.js';
 import type { AnimalId, PersonaCard } from '../domain/types.js';
 import type { OnboardingDraft, Store } from './store.js';
 
@@ -134,7 +134,7 @@ export class PgStore implements Store {
   }
 
   async recommend(userId: string, limit: number, includeMock = true): Promise<Recommendation[]> {
-    // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 명사 코사인 매칭으로 계산한다.
+    // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 글자 n-gram TF-IDF로 계산한다.
     const me = await this.getPersona(userId);
     if (!me) return [];
     const { rows } = await this.q(
@@ -154,6 +154,13 @@ export class PgStore implements Store {
          )`,
       [userId, includeMock],
     );
+    // IDF는 지금 있는 모든 카드(가상 프로필 + 가입한 사람)로 계산한다. 새 사람이 들어오면 함께 바뀐다
+    const all = await this.q(
+      `SELECT p.personality, p.tone, p.hobbies, p."values", p.ideal
+       FROM personas p JOIN users u ON u.id = p.user_id
+       WHERE u.deleted_at IS NULL`,
+    );
+    const idf = buildIdf(all.rows.map((r) => ({ personality: r.personality, tone: r.tone, hobbies: r.hobbies, values: r.values, ideal: r.ideal })));
     return rows
       .map((r) => {
         const card = {
@@ -163,7 +170,7 @@ export class PgStore implements Store {
           values: r.values,
           ideal: r.ideal,
         };
-        const m = keywordMatch(me, card);
+        const m = keywordMatch(me, card, idf);
         return {
           user: toUser(r),
           intro: r.intro,

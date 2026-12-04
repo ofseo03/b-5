@@ -1,4 +1,4 @@
-import { extractNouns } from './matching.js';
+import { splitLabel } from './matching.js';
 import type { PersonaCard } from './types.js';
 
 /**
@@ -32,16 +32,19 @@ const VALUE_LINES: Record<string, string> = {
 
 const GENERIC = ['주말엔 보통 어떻게 보내요?', '요즘 제일 즐거운 일이 뭐예요?', '오늘 하루는 어땠어요?'];
 
-function hobbyLine(hobby: string, shared: boolean): string {
+/** shared: 내 카드와 겹치는 라벨 (없으면 null) */
+function hobbyLine(hobby: string, shared: string | null): string {
   const line = HOBBY_LINES[hobby] ?? `${hobby} 좋아하신다고 봤어요! 어떻게 시작하게 됐어요?`;
-  return shared ? `저도 ${hobby.replace(/·.*/, '')} 좋아해요! ${line}` : line;
+  return shared ? `저도 ${shared} 좋아해요! ${line}` : line;
 }
 
-/** 상대 취미 중 내 카드와 겹치는 것 (라벨이 같거나 명사가 겹치면) */
-function isShared(hobby: string, mine: PersonaCard): boolean {
-  if (mine.hobbies.includes(hobby)) return true;
-  const myNouns = new Set(extractNouns(mine.hobbies.join(' ')));
-  return extractNouns(hobby).some((n) => myNouns.has(n));
+/**
+ * 상대 취미에서 내 카드와 겹치는 라벨 (없으면 null).
+ * "운동·산책"처럼 묶인 라벨은 낱개로 나눠 비교한다 (일치도의 공통 키워드와 같은 기준).
+ */
+function sharedLabel(hobby: string, mine: PersonaCard): string | null {
+  const myLabels = new Set(mine.hobbies.flatMap(splitLabel));
+  return splitLabel(hobby).find((l) => myLabels.has(l)) ?? null;
 }
 
 export function icebreakers(mine: PersonaCard | null, theirs: PersonaCard): string[] {
@@ -49,11 +52,8 @@ export function icebreakers(mine: PersonaCard | null, theirs: PersonaCard): stri
   const add = (line: string) => {
     if (out.length < MAX_ICEBREAKERS && !out.includes(line)) out.push(line);
   };
-  const shared = mine ? theirs.hobbies.filter((h) => isShared(h, mine)) : [];
-  const hobbyLines = [
-    ...shared.map((h) => hobbyLine(h, true)),
-    ...theirs.hobbies.filter((x) => !shared.includes(x)).map((h) => hobbyLine(h, false)),
-  ];
+  const hobbies = theirs.hobbies.map((hobby) => ({ hobby, shared: mine ? sharedLabel(hobby, mine) : null }));
+  const hobbyLines = [...hobbies.filter((h) => h.shared), ...hobbies.filter((h) => !h.shared)].map((h) => hobbyLine(h.hobby, h.shared));
   for (const line of hobbyLines.slice(0, MAX_HOBBY_LINES)) add(line);
   for (const v of theirs.values) if (VALUE_LINES[v]) add(VALUE_LINES[v]);
   for (const g of GENERIC) add(g);

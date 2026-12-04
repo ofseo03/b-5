@@ -3,7 +3,7 @@ import { MOCK_PROFILES } from '../../data/mockProfiles';
 import { QUESTIONS } from '../../data/questions';
 import type { Answer } from '../../types';
 import { addMessages, canTalkToPersona, createRoom, makeMessage, startRealChat, visibleMessages } from '../chatRoom';
-import { cardNouns, keywordMatch, rankProfiles } from '../matching';
+import { cardLabels, keywordMatch, rankProfiles } from '../matching';
 import { buildPersona } from '../persona';
 import { MAX_PERSONA_TURNS, replyAsPersona } from '../personaChat';
 import { SAFETY_TIPS, detectPersonalInfo, hasAssertiveLabel, isCounselingQuestion } from '../safety';
@@ -62,19 +62,19 @@ describe('페르소나 카드', () => {
   });
 });
 
-describe('명사 코사인 일치도', () => {
+describe('카드 일치도 (글자 n-gram TF-IDF + 라벨 비교)', () => {
   const me = buildPersona(sampleAnswers);
 
-  it('카드 텍스트에서 명사형을 추출한다', () => {
-    const nouns = cardNouns(me);
-    expect(nouns).toEqual(expect.arrayContaining(['카페', '독서', '전시']));
+  it('취미·가치관 라벨을 나눠서 꺼낸다 ("전시·공연" → "전시", "공연")', () => {
+    expect(cardLabels(me)).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시', '공연']));
   });
 
   it('0~100 범위이며 공통점/차이점을 돌려준다', () => {
     const m = keywordMatch(me, MOCK_PROFILES[2].persona); // 이영희: 카페·독서·전시
     expect(m.score).toBeGreaterThan(0);
     expect(m.score).toBeLessThanOrEqual(100);
-    expect(m.common).toEqual(expect.arrayContaining(['카페', '독서', '전시']));
+    // 공통점은 취미·가치관 라벨끼리 비교한다 ("전시·공연"은 "전시", "공연"으로 나눈다)
+    expect(m.common).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시']));
   });
 
   it('일치도 높은 순으로 정렬하고 넘긴 프로필은 제외한다', () => {
