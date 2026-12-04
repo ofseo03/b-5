@@ -77,7 +77,7 @@ src/
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
 | `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화가 시작된 방만 보임) |
 | `GET /api/rooms/:id` | `{ room, messages }` — 공개 규칙을 적용한 메시지 |
-| `GET /api/rooms/:id/icebreakers` | 첫 마디 추천 `{ items: string[] }` (최대 3개). 겹치는 취미 → 상대 취미 → 가치관 → 일반 질문 순 |
+| `GET /api/rooms/:id/icebreakers` | 첫 마디 추천 `{ items: string[] }` (최대 3개). 겹치는 취미 → 상대 취미 → 가치관 → 일반 질문 순. AI 페르소나와 대화하는 동안에만 주고, 실제 대화로 넘어간 방에서는 빈 목록 |
 | `POST /api/rooms/:id/messages` | `{ text, confirmPersonalInfo? }` → 201 `{ room, messages }` (새로 생긴 메시지들). 페르소나에게 개인정보 422 `personal_info`, 실제 대화에서 확인 없이 연락처 409 `personal_info_confirm`, 모의 대화 5회 초과 409 `persona_turn_limit` |
 | `POST /api/rooms/:id/switch` | '대화하기' = 실제 대화 **요청** (initiator만) → `{ room, messages, safetyTips }`. `room.realRequestedAt`이 채워지고, 상대 목록에 요청이 나타난다. 가상 프로필은 바로 수락해 `mode: 'real'` |
 | `POST /api/rooms/:id/accept` | 요청을 받은 사람(partner)이 수락 → 같은 방에서 실제 대화 시작 `{ room, messages, safetyTips }`. 요청이 없으면 409 `real_not_requested` |

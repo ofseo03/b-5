@@ -138,14 +138,14 @@ export interface Api {
   answerRefine(text: string): Promise<RefineState>;
   /** 추천 목록과 오늘 남은 프로필 수 (하루 제한이 있으면 남은 수만큼만) */
   recommendations(): Promise<RecommendationPage>;
-  /** 첫 마디 추천 (내 카드와 상대 카드를 보고 최대 3개) */
+  /** 첫 마디 추천 (내 카드와 상대 카드를 보고 최대 3개). 실제 대화로 넘어간 방에서는 빈 목록 */
   icebreakers(roomId: string): Promise<string[]>;
   swipe(targetId: string, liked: boolean): Promise<RoomView | null>;
   resetPassed(): Promise<void>;
   listRooms(): Promise<RoomView[]>;
   getRoom(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
   send(roomId: string, text: string, confirmPersonalInfo?: boolean): Promise<{ room: RoomView; messages: ChatMessage[] }>;
-  /** '대화하기': 실제 대화 요청 (가상 프로필은 바로 수락해 실제 대화가 시작된다) */
+  /** '대화하기': 실제 대화 요청 (가상 프로필 상대는 곧바로 실제 대화가 시작된다) */
   switchToReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
   /** 요청을 받은 사람(partner)이 수락한다 */
   acceptReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;

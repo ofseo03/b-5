@@ -429,9 +429,10 @@ export class BFiveService {
     return room;
   }
 
-  /** 첫 마디 추천: 내 카드와 상대 카드를 보고 고른다 */
+  /** 첫 마디 추천: 내 카드와 상대 카드를 보고 고른다. AI 페르소나와 대화하는 동안에만 추천한다 */
   async icebreakers(user: User, roomId: string): Promise<string[]> {
     const room = await this.requireRoom(user, roomId);
+    if (room.mode !== 'persona') return [];
     const otherId = room.initiatorId === user.id ? room.partnerId : room.initiatorId;
     const [mine, theirs] = await Promise.all([this.store.getPersona(user.id), this.store.getPersona(otherId)]);
     return theirs ? icebreakers(mine, theirs) : [];

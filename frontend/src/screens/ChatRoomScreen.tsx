@@ -108,19 +108,22 @@ export function ChatRoomScreen({
     }
   }, [all.length, pending, awaiting]);
 
-  // 첫 마디 추천: 방이 열릴 때와 실제 대화로 넘어갈 때 한 번씩 받아 둔다
-  const roomKey = room ? `${room.id}:${room.mode}` : null;
+  // 첫 마디 추천: AI 페르소나와 대화하는 동안에만 쓴다. 방이 열릴 때 한 번 받아 둔다
+  const personaRoomId = room?.mode === 'persona' ? room.id : null;
   useEffect(() => {
-    if (!roomKey) return;
+    if (!personaRoomId) {
+      setSuggestions([]);
+      return;
+    }
     let alive = true;
     api
-      .icebreakers(roomKey.split(':')[0])
+      .icebreakers(personaRoomId)
       .then((items) => alive && setSuggestions(items))
       .catch(() => alive && setSuggestions([]));
     return () => {
       alive = false;
     };
-  }, [api, roomKey]);
+  }, [api, personaRoomId]);
 
   if (loadError) {
     return (
@@ -149,15 +152,9 @@ export function ChatRoomScreen({
   /** 상대가 나에게 실제 대화를 요청했고 내 답을 기다리는 중 (partner는 요청받은 방만 볼 수 있다) */
   const requestReceived = isPersona && !isInitiator;
   const inputDisabled = (isPersona && !canPersona) || pending;
-  // 내가 아직 첫 마디를 하지 않았을 때만 추천한다. 이미 보낸 문장은 다시 추천하지 않는다
-  const freshSuggestions = suggestions.filter((s) => !all.some((m) => m.sender === 'me' && m.text === s));
+  // AI 페르소나에게 아직 첫 마디를 하지 않았을 때만 추천한다. 실제 대화에서는 추천하지 않는다
   const showSuggestions =
-    freshSuggestions.length > 0 &&
-    !requestReceived &&
-    !inputDisabled &&
-    (isPersona
-      ? isInitiator && !all.some((m) => m.sender === 'me')
-      : !all.some((m) => m.phase === 'real' && m.sender === 'me'));
+    suggestions.length > 0 && isPersona && isInitiator && !inputDisabled && !all.some((m) => m.sender === 'me');
   const messages = all;
   const typing = pending || awaiting !== null;
 
@@ -385,7 +382,7 @@ export function ChatRoomScreen({
           <div className="suggest" aria-label="첫 마디 추천">
             <span className="suggest__label">💡 이렇게 말을 걸어 보세요</span>
             <div className="suggest__list">
-              {freshSuggestions.map((s) => (
+              {suggestions.map((s) => (
                 <button key={s} type="button" className="suggest__item" onClick={() => setText(s)}>
                   {s}
                 </button>
@@ -457,11 +454,7 @@ export function ChatRoomScreen({
         <ul className="plain-list">
           <li>지금까지는 AI 페르소나와의 대화였어요. 실제 상대는 페르소나와 다를 수 있어요.</li>
           <li>새 방이 아닌 이 채팅방에서 이어지며, 지금까지의 페르소나 대화가 상대에게도 보여요.</li>
-          <li>
-            {profile.isMock
-              ? '테스트용 가상 프로필은 요청을 바로 수락해요.'
-              : `${profile.nickname} 님이 수락하면 실제 대화가 시작돼요.`}
-          </li>
+          {!profile.isMock && <li>{profile.nickname} 님이 수락하면 실제 대화가 시작돼요.</li>}
         </ul>
         <Notice tone="safe" title="🛡️ 만남 전 안전 수칙">
           <SafetyTipList />

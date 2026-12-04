@@ -223,6 +223,8 @@ export class LocalApi implements Api {
 
   async icebreakers(roomId: string): Promise<string[]> {
     const room = this.requireRoom(roomId);
+    // AI 페르소나와 대화하는 동안에만 추천한다
+    if (room.mode !== 'persona') return [];
     const profile = getMockProfile(room.partnerId);
     return profile ? icebreakers(this.state.user?.persona ?? null, profile.persona) : [];
   }

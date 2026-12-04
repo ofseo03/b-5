@@ -57,4 +57,15 @@ describe('첫 마디 추천 API', () => {
     expect(res.body.items).toHaveLength(MAX_ICEBREAKERS);
     await request(app).get(`/api/rooms/${body.room.id}/icebreakers`).set(stranger.auth).expect(404);
   });
+
+  it('실제 대화로 넘어간 방에서는 추천하지 않는다', async () => {
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('t'));
+    const me = await onboard(app, '산책하는 수달');
+    const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true }).expect(201);
+    // 가상 프로필 상대는 요청하면 곧바로 실제 대화가 시작된다
+    const switched = await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth).expect(200);
+    expect(switched.body.room.mode).toBe('real');
+    const res = await request(app).get(`/api/rooms/${body.room.id}/icebreakers`).set(me.auth).expect(200);
+    expect(res.body.items).toEqual([]);
+  });
 });

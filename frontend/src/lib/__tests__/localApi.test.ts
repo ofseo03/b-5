@@ -183,6 +183,9 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     const items = await api.icebreakers(room.id);
     expect(items).toHaveLength(3);
     expect(items[0]).toMatch(/^저도 /);
+    // 실제 대화로 넘어간 뒤에는 추천하지 않는다
+    await api.switchToReal(room.id);
+    expect(await api.icebreakers(room.id)).toEqual([]);
   });
 
   it('같은 방에서 실제 대화로 전환하고, 연락처는 확인을 거친다', async () => {
