@@ -345,16 +345,23 @@ export function Onboarding({
       >
         <label className="field">
           <span className="field__label">닉네임</span>
-          <input
-            className="input"
-            value={nickname}
-            maxLength={NICK_MAX}
-            placeholder="예: 산책하는 수달"
-            onChange={(e) => setNickname(e.target.value)}
-            autoComplete="off"
-          />
-          <span className="field__help">
-            별명으로 {NICK_MIN}~{NICK_MAX}자 ({trimmed.length}/{NICK_MAX})
+          {/* 길이 안내는 입력창 안 오른쪽 글자 수로 (회원가입 화면을 덜 빽빽하게) */}
+          <span className="input-wrap">
+            <input
+              className="input input--count"
+              value={nickname}
+              maxLength={NICK_MAX}
+              placeholder="예: 산책하는 수달"
+              onChange={(e) => setNickname(e.target.value)}
+              autoComplete="off"
+              aria-describedby="nick-rule"
+            />
+            <span className={`input-count${trimmed.length > 0 && !lengthOk ? ' is-bad' : ''}`} aria-hidden>
+              {trimmed.length}/{NICK_MAX}
+            </span>
+          </span>
+          <span id="nick-rule" className="sr-only">
+            별명으로 {NICK_MIN}~{NICK_MAX}자, 지금 {trimmed.length}자
           </span>
         </label>
 
@@ -421,14 +428,19 @@ export function Onboarding({
           <span className="field__label">비밀번호</span>
           <div className="password-wrap">
             <input
-              className="input"
+              className="input input--pw-count"
               type={showPassword ? 'text' : 'password'}
               inputMode="numeric"
               value={password}
-              placeholder="숫자만 입력"
+              placeholder={`숫자 ${PASSWORD_MIN}자 이상`}
               onChange={(e) => setPassword(onlyDigits(e.target.value))}
               autoComplete="new-password"
+              aria-describedby="pw-rule"
             />
+            {/* 글자 수는 보기 버튼 바로 왼쪽 */}
+            <span className={`input-count input-count--pw${password.length > 0 && !passwordOk ? ' is-bad' : ''}`} aria-hidden>
+              {password.length}자
+            </span>
             <button
               type="button"
               className="password-toggle"
@@ -439,7 +451,9 @@ export function Onboarding({
               <EyeIcon off={showPassword} />
             </button>
           </div>
-          <span className="field__help">숫자 {PASSWORD_MIN}자 이상 ({password.length}자)</span>
+          <span id="pw-rule" className="sr-only">
+            숫자 {PASSWORD_MIN}자 이상, 지금 {password.length}자
+          </span>
         </label>
 
         {serverError && <p className="field__help field__help--error">{serverError}</p>}

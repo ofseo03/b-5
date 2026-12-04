@@ -658,6 +658,48 @@ p {
   color: var(--muted);
   opacity: 0.85;
 }
+/* 입력창 안 글자 수 (회원가입 닉네임·비밀번호) */
+.input-wrap {
+  position: relative;
+  display: block;
+}
+.input--count {
+  padding-right: 64px;
+}
+.input-count {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transition: color var(--dur-fast) ease;
+}
+/* 비밀번호: 오른쪽 보기 버튼(40px) 왼쪽에 글자 수 */
+.password-wrap .input.input--pw-count {
+  padding-right: 96px;
+}
+.input-count--pw {
+  right: 56px;
+}
+.input-count.is-bad {
+  color: var(--danger);
+}
+/* 화면에는 숨기고 화면 낭독기에만 읽힌다 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 .textarea {
   resize: none;
   line-height: 1.5;
