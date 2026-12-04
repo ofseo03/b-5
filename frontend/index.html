@@ -7,6 +7,23 @@
     <meta name="description" content="AI 페르소나와 먼저 대화해 보는 익명 소개팅" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐾</text></svg>" />
     <title>B-Five</title>
+    <script>
+      // 첫 페인트 전에 테마를 정한다 (src/lib/theme.ts와 같은 규칙) — 새로고침 때 다른 테마가 번쩍이지 않게
+      (function () {
+        var pref = 'system';
+        try {
+          var v = localStorage.getItem('b-five:theme');
+          if (v === 'light' || v === 'dark') pref = v;
+        } catch (e) {}
+        var dark = true;
+        try {
+          dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        } catch (e) {}
+        var a = pref === 'system' ? (dark ? 'dark' : 'light') : pref;
+        document.documentElement.setAttribute('data-appearance', a);
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', a === 'light' ? '#fbf7f4' : '#101015');
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

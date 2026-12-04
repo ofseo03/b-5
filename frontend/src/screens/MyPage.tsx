@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { AnimalAvatar, ExplorePeek, Sheet, StarDust } from '../components/ui';
 import { getAnimal } from '../data/animals';
 import {
@@ -14,6 +14,7 @@ import {
   updateGestureVelocity,
   type GestureTrack,
 } from '../lib/motion';
+import { THEME_EVENT, THEME_PREFS, getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import type { PublicProfile } from '../api';
 import type { AnimalId } from '../types';
 
@@ -41,6 +42,12 @@ export function MyPage({
   onReset: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
+  const [themePref, setThemePrefState] = useState<ThemePref>(() => getThemePref());
+  useEffect(() => {
+    const sync = () => setThemePrefState(getThemePref());
+    window.addEventListener(THEME_EVENT, sync);
+    return () => window.removeEventListener(THEME_EVENT, sync);
+  }, []);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -206,6 +213,29 @@ export function MyPage({
             </button>
           )}
           {statusError && <p className="field__help field__help--error">{statusError}</p>}
+        </div>
+
+        <div className="theme-picker">
+          <span className="theme-picker__label" id="theme-picker-label">
+            화면 테마
+          </span>
+          <div className="seg" role="radiogroup" aria-labelledby="theme-picker-label">
+            {THEME_PREFS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={themePref === t.id}
+                className={`seg__opt${themePref === t.id ? ' is-on' : ''}`}
+                onClick={() => {
+                  haptic(6);
+                  setThemePref(t.id);
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="bottom-actions bottom-actions--stack">
