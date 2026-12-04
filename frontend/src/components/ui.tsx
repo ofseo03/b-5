@@ -12,6 +12,7 @@ import {
   updateGestureVelocity,
   type GestureTrack,
 } from '../lib/motion';
+import { THEME_EVENT, getAppearance, toggleAppearance, type Appearance } from '../lib/theme';
 import type { AnimalId } from '../types';
 
 const SHEET_DISMISS_THRESHOLD = 88;
@@ -294,5 +295,38 @@ export function ExplorePeek({ nickname, animal, intro }: { nickname: string; ani
       <strong className="nav-preview__name">{nickname}</strong>
       <span className="nav-preview__status">{intro}</span>
     </div>
+  );
+}
+
+/** 첫 화면 테마 전환: 테두리 없는 유리 원 + 현재 테마 아이콘(라이트=해, 다크=달) */
+export function ThemeToggle() {
+  const [appearance, setAppearance] = useState<Appearance>(() => getAppearance());
+  useEffect(() => {
+    const sync = () => setAppearance(getAppearance());
+    window.addEventListener(THEME_EVENT, sync);
+    return () => window.removeEventListener(THEME_EVENT, sync);
+  }, []);
+  const next = appearance === 'dark' ? '라이트' : '다크';
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      aria-label={`${next} 테마로 바꾸기`}
+      title={`${next} 테마로 바꾸기`}
+      // 첫 화면은 좌우 스와이프를 쓰므로 버튼 누름이 스와이프로 시작되지 않게 막는다
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => {
+        haptic(8);
+        setAppearance(toggleAppearance());
+      }}
+    >
+      <svg className="theme-toggle__icon theme-toggle__icon--sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4" />
+      </svg>
+      <svg className="theme-toggle__icon theme-toggle__icon--moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
+      </svg>
+    </button>
   );
 }

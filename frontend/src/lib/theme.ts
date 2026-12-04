@@ -49,6 +49,29 @@ export function applyAppearance(appearance: Appearance): void {
   const root = document.documentElement;
   root.dataset.appearance = appearance;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[appearance]);
+  try {
+    window.dispatchEvent(new Event(THEME_EVENT));
+  } catch {
+    // 이벤트를 못 보내는 환경
+  }
+}
+
+/** 지금 화면에 적용된 테마 */
+export function getAppearance(): Appearance {
+  try {
+    const a = document.documentElement.dataset.appearance;
+    if (a === 'light' || a === 'dark') return a;
+  } catch {
+    // document가 없는 환경
+  }
+  return resolveAppearance(getThemePref(), systemPrefersDark());
+}
+
+/** 라이트 ↔ 다크 전환 (첫 화면 토글). 선택은 마이 페이지 '화면 테마'와 같은 값으로 저장된다 */
+export function toggleAppearance(): Appearance {
+  const next: Appearance = getAppearance() === 'dark' ? 'light' : 'dark';
+  setThemePref(next);
+  return next;
 }
 
 export function setThemePref(pref: ThemePref): void {
@@ -59,11 +82,6 @@ export function setThemePref(pref: ThemePref): void {
     // 저장 실패해도 이번 세션에는 적용된다
   }
   applyAppearance(resolveAppearance(pref, systemPrefersDark()));
-  try {
-    window.dispatchEvent(new Event(THEME_EVENT));
-  } catch {
-    // 이벤트를 못 보내는 환경
-  }
 }
 
 /** 앱 시작 시 1회: 현재 선택을 적용하고, '기기 설정'일 때 OS 테마 변경을 따라간다 */
