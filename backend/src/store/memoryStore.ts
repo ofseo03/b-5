@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { keywordMatch } from '../domain/matching.js';
+import { buildIdf, keywordMatch } from '../domain/matching.js';
 import { MOCK_PROFILES } from '../domain/mockProfiles.js';
 import { RuleError, type Answer, type Message, type NewMessage, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
 import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
@@ -99,13 +99,15 @@ export class MemoryStore implements Store {
     const me = this.personas.get(userId);
     if (!me) return [];
     const swiped = this.swipes.get(userId) ?? new Map();
+    // IDF는 지금 있는 모든 카드(가상 프로필 + 가입한 사람)로 계산한다. 새 사람이 들어오면 함께 바뀐다
+    const idf = buildIdf([...this.personas.values()]);
     const result: Recommendation[] = [];
     for (const user of this.users.values()) {
       if (user.id === userId || swiped.has(user.id) || (await this.findOpenRoom(userId, user.id))) continue;
       if (!includeMock && user.isMock) continue;
       const persona = this.personas.get(user.id);
       if (!persona) continue;
-      const m = keywordMatch(me, persona);
+      const m = keywordMatch(me, persona, idf);
       result.push({ user, intro: persona.intro ?? null, ...m });
     }
     return result

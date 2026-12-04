@@ -62,7 +62,7 @@ describe('페르소나 카드', () => {
   });
 });
 
-describe('명사 코사인 일치도', () => {
+describe('카드 일치도 (글자 n-gram TF-IDF + 라벨 비교)', () => {
   const me = buildPersona(sampleAnswers);
 
   it('카드 텍스트에서 명사형을 추출한다', () => {
@@ -74,7 +74,8 @@ describe('명사 코사인 일치도', () => {
     const m = keywordMatch(me, MOCK_PROFILES[2].persona); // 이영희: 카페·독서·전시
     expect(m.score).toBeGreaterThan(0);
     expect(m.score).toBeLessThanOrEqual(100);
-    expect(m.common).toEqual(expect.arrayContaining(['카페', '독서', '전시']));
+    // 공통점은 취미·가치관 라벨끼리 비교한다 ("전시·공연"은 "전시", "공연"으로 나눈다)
+    expect(m.common).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시']));
   });
 
   it('일치도 높은 순으로 정렬하고 넘긴 프로필은 제외한다', () => {
