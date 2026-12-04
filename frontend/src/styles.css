@@ -242,6 +242,35 @@ html[data-appearance='light'] .gender-toggle__btn,
 html[data-appearance='light'] .round-close {
   box-shadow: 0 1px 2px rgba(60, 30, 70, 0.05);
 }
+/* 페르소나 완성 화면: 라이트에서는 보라 대신 브랜드 붉은 계열로 — 밝은 배경에서 더 따뜻하게 */
+html[data-appearance='light'] .q-orbit {
+  --ai: var(--primary);
+  --ai-rgb: var(--primary-rgb);
+  --orbit-line: rgba(217, 54, 83, 0.22);
+}
+html[data-appearance='light'] .q-orbit__dot {
+  box-shadow: 0 0 0 3px #fff, 0 0 10px rgb(var(--primary-rgb) / 0.45);
+}
+html[data-appearance='light'] .q-orbit--done .q-orbit__dot {
+  box-shadow: 0 0 0 3px #fff, 0 0 16px 3px rgb(var(--primary-rgb) / 0.5);
+}
+html[data-appearance='light'] .q-orbit--done .q-orbit__ring {
+  border-color: rgb(var(--primary-rgb) / 0.4);
+  box-shadow: 0 0 32px rgb(var(--primary-rgb) / 0.16), inset 0 0 24px rgb(var(--primary-rgb) / 0.06);
+}
+html[data-appearance='light'] .q-done__avatar .avatar {
+  box-shadow: 0 0 0 5px #fff, 0 12px 30px rgba(60, 30, 70, 0.14);
+}
+html[data-appearance='light'] .q-orbit--done .q-done__avatar .avatar {
+  box-shadow:
+    0 0 0 5px #fff,
+    0 0 0 11px rgb(var(--primary-rgb) / 0.1),
+    0 14px 34px rgb(var(--primary-rgb) / 0.22);
+}
+html[data-appearance='light'] .screen:has(.q-orbit) {
+  --dust: #f4a3b2;
+  --dust-glow: 0 0 6px 1px rgba(240, 110, 135, 0.35);
+}
 html[data-appearance='light'] .test-label {
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.7);
