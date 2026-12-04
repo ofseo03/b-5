@@ -10,7 +10,7 @@ import { Explore } from './screens/Explore';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
 import { Questionnaire } from './screens/Questionnaire';
-import type { AnimalId, PersonaCard } from './types';
+import type { AnimalId, Gender, PersonaCard } from './types';
 
 type Tab = 'explore' | 'chats' | 'me';
 type View =
@@ -117,8 +117,8 @@ export default function App() {
     [api, view.name],
   );
 
-  const handleSignUp = async (nickname: string, animal: AnimalId, password: string) => {
-    const user = await api.signUp(nickname, animal, password);
+  const handleSignUp = async (nickname: string, animal: AnimalId, password: string, gender: Gender) => {
+    const user = await api.signUp(nickname, animal, password, gender);
     setHasPassed(false);
     setMyStatus('');
     setSession({ user, persona: null });

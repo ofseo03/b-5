@@ -261,12 +261,12 @@ export function Explore({
   const glowStrength = leaving ? 1 : stampProgress;
   const navScale = leaving ? 1 : 1 - 0.03 * Math.min(1, revealPx / REVEAL_MAX);
   const animalColor = getAnimal(profile.animal).color;
+  // 방향별 빛: 색은 테마 토큰(--real-rgb / --danger-rgb)을, 기본 그림자는 유리 카드 토큰을 그대로 쓴다
+  const glowRgb = glowSide === 'yes' ? 'var(--real-rgb)' : 'var(--danger-rgb)';
   const cardShadow =
-    glowSide === 'yes' && glowStrength > 0
-      ? `inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 34px rgba(0, 0, 0, 0.45), 0 0 ${(24 * glowStrength).toFixed(1)}px rgba(47, 192, 140, ${(0.38 * glowStrength).toFixed(3)}), inset 0 0 0 1.5px rgba(47, 192, 140, ${(0.55 * glowStrength).toFixed(3)})`
-      : glowSide === 'no' && glowStrength > 0
-        ? `inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 34px rgba(0, 0, 0, 0.45), 0 0 ${(24 * glowStrength).toFixed(1)}px rgba(255, 107, 107, ${(0.38 * glowStrength).toFixed(3)}), inset 0 0 0 1.5px rgba(255, 107, 107, ${(0.55 * glowStrength).toFixed(3)})`
-        : undefined;
+    (glowSide === 'yes' || glowSide === 'no') && glowStrength > 0
+      ? `var(--glass-highlight), var(--glass-shadow), 0 0 ${(24 * glowStrength).toFixed(1)}px rgb(${glowRgb} / ${(0.38 * glowStrength).toFixed(3)}), inset 0 0 0 1.5px rgb(${glowRgb} / ${(0.55 * glowStrength).toFixed(3)})`
+      : undefined;
 
   const sortedRooms = [...rooms].sort(
     (a, b) => (b.lastMessage?.createdAt ?? b.createdAt) - (a.lastMessage?.createdAt ?? a.createdAt),

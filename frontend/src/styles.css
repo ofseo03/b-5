@@ -26,10 +26,262 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.22, 1.24, 0.36, 1);
   --ease-accelerate: cubic-bezier(0.45, 0, 0.9, 0.4);
+
+  /* ---- 테마 토큰: 다크 기본값. 라이트는 아래 [data-appearance='light']에서 재정의 ---- */
+  --primary-rgb: 255 93 115;
+  --ai-rgb: 157 140 255;
+  --real-rgb: 47 192 140;
+  --danger-rgb: 255 107 107;
+  --ai-text: #b3a8ff;
+  --warn-text: #ffc078;
+  --safe-text: #7cc3ff;
+  --real-text: #58d9a8;
+  --choice-text: #ff8f7a;
+  --on-color: #fff;
+  --app-bg: var(--bg);
+  --chip: #23232c;
+  --inverse: #2a2a34;
+  --inverse-ink: #fff;
+  --inverse-link: #ffb3c0;
+  --hover: rgba(255, 255, 255, 0.06);
+  --private-chip: rgba(255, 255, 255, 0.1);
+  --hero-title: linear-gradient(135deg, #ff7a8c 0%, #ff5d73 48%, #d494ff 100%);
+  --hero-glow: radial-gradient(circle, rgba(255, 93, 115, 0.09) 0%, rgba(157, 140, 255, 0.05) 45%, transparent 72%);
+  --orbit-line: var(--line);
+  /* 유리 카드: 표면 + 위쪽 광택 + 테두리 + 위 하이라이트 */
+  --glass-base: var(--surface);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0) 40%);
+  --glass-border: rgba(255, 255, 255, 0.07);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --glass-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  --glass-blur: none;
+  --tint-strength: 10%;
+  --room-border: rgba(255, 255, 255, 0.06);
+  --room-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --avatar-ring: 0 0 0 4px rgba(255, 255, 255, 0.06), 0 10px 26px rgba(0, 0, 0, 0.38);
+  --avatar-ring-lg: 0 0 0 4px rgba(255, 255, 255, 0.05), 0 12px 28px rgba(0, 0, 0, 0.4);
+  --wheel-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --wheel-shadow-on: 0 6px 16px rgba(0, 0, 0, 0.45);
+  /* 별빛: 다크는 흰 별, 라이트는 파스텔 반짝임 */
+  --dust: #fff;
+  --dust-glow: 0 0 7px 1.5px rgba(255, 255, 255, 0.45);
+  --dust-lo: 0.22;
+  --dust-hi: 0.7;
+  --star-core: #fff;
+  --star-halo: rgba(255, 214, 107, 0);
+  --star-glow: 0 0 10px 2px rgba(255, 214, 107, 0.55);
+  /* 채팅 */
+  --bar-bg: var(--surface);
+  --bar-blur: none;
+  --bubble-them-border: rgba(255, 255, 255, 0.05);
+  --bubble-them-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --bubble-persona: rgba(157, 140, 255, 0.13);
+  --bubble-persona-border: rgba(157, 140, 255, 0.28);
+  --jump-bg: rgba(26, 26, 33, 0.9);
+  --jump-border: rgba(255, 255, 255, 0.1);
+  /* 시트·오버레이 */
+  --backdrop: rgba(8, 8, 12, 0.52);
+  --sheet-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0) 32%);
+  --sheet-border: rgba(255, 255, 255, 0.08);
+  --sheet-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 -12px 36px rgba(0, 0, 0, 0.5);
+  --input-sunken: rgba(16, 16, 21, 0.65);
+  --focus-ring: none;
+  --guide-bg: rgba(20, 20, 26, 0.34);
+  --guide-ink: rgba(240, 240, 245, 0.85);
+  --guide-line: rgba(255, 255, 255, 0.32);
+  --guide-blur: none;
+  /* 첫 화면 테마 토글: 테두리 없는 유리 원 */
+  --toggle-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.04) 100%);
+  --toggle-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 22px rgba(0, 0, 0, 0.38);
+  --toggle-icon: #c9c1ff;
   font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, -apple-system, sans-serif;
   color: var(--ink);
   background: var(--bg);
+  color-scheme: dark;
   -webkit-text-size-adjust: 100%;
+}
+
+/* ================= 라이트 테마 =================
+   색만 뒤집지 않고 밝은 화면에 맞게 다시 설계한다.
+   - 배경: 위에서 비치는 아침빛(핑크·라벤더) 워시 — 유리 카드가 비칠 거리를 만든다
+   - 유리: 반투명 흰 면 + 블러 + 흰 위 하이라이트 + 라벤더 헤어라인, 그림자는 보랏빛으로 옅고 넓게
+   - 아바타: 흰 테두리 스티커 링 / 별빛: 흰 점 대신 파스텔 반짝임
+   - 상단·하단 바: 반투명 흰 유리 / 시트 배경막: 어둡게 덮지 않고 살짝 가린다
+   - 강조색: 흰 바탕에서 글자 대비 4.5:1 이상이 되도록 한 톤 진하게 */
+html[data-appearance='light'] {
+  color-scheme: light;
+  --bg: #fbf7f4;
+  --surface: #ffffff;
+  --ink: #221e29;
+  --muted: #6b6478;
+  --line: #e7e0ea;
+  --primary: #d93653;
+  --primary-soft: rgba(217, 54, 83, 0.1);
+  --ai: #6a55e0;
+  --ai-soft: rgba(106, 85, 224, 0.1);
+  --real: #17845d;
+  --real-soft: rgba(23, 132, 93, 0.1);
+  --warn: #b86a00;
+  --warn-soft: #fff1df;
+  --danger: #c9343b;
+  --safe-soft: #e8f1ff;
+  --shadow: 0 1px 2px rgba(60, 30, 70, 0.06), 0 8px 24px rgba(60, 30, 70, 0.08);
+
+  --primary-rgb: 217 54 83;
+  --ai-rgb: 106 85 224;
+  --real-rgb: 23 132 93;
+  --danger-rgb: 201 52 59;
+  --ai-text: #5641c9;
+  --warn-text: #8f4c00;
+  --safe-text: #1f5faf;
+  --real-text: #11714f;
+  --choice-text: #b8283f;
+  --pill-ai-ink: #5641c9;
+  --pill-real-ink: #11714f;
+  --btn-glow: 0.24;
+  --btn-glow-real: 0.22;
+  --app-bg:
+    radial-gradient(120% 45% at 50% -8%, rgba(255, 186, 198, 0.34) 0%, rgba(255, 186, 198, 0) 62%),
+    radial-gradient(80% 38% at 100% 0%, rgba(188, 172, 255, 0.24) 0%, rgba(188, 172, 255, 0) 60%),
+    var(--bg);
+  --chip: #f2edf3;
+  --inverse: #2c2734;
+  --inverse-ink: #fff;
+  --inverse-link: #ffb3c0;
+  --hover: rgba(34, 30, 41, 0.05);
+  --private-chip: rgba(34, 30, 41, 0.08);
+  --hero-title: linear-gradient(135deg, #ef5f78 0%, #d93653 45%, #8b5ce6 100%);
+  --hero-glow: radial-gradient(circle, rgba(255, 140, 160, 0.22) 0%, rgba(170, 150, 255, 0.14) 45%, transparent 72%);
+  --orbit-line: #dcd2e3;
+
+  --glass-base: linear-gradient(165deg, rgba(255, 255, 255, 0.8) 0%, rgba(250, 246, 252, 0.64) 100%);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 45%);
+  --glass-border: rgba(255, 255, 255, 0.92);
+  --glass-highlight: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(110, 80, 140, 0.07);
+  --glass-shadow: 0 2px 6px rgba(60, 30, 70, 0.05), 0 18px 40px rgba(60, 30, 70, 0.1);
+  --glass-blur: blur(14px) saturate(1.3);
+  --tint-strength: 22%;
+  --room-border: rgba(255, 255, 255, 0.92);
+  --room-highlight: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(110, 80, 140, 0.07);
+  --room-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.75) 0%, rgba(255, 255, 255, 0) 60%);
+  --avatar-ring: 0 0 0 4px #fff, 0 10px 24px rgba(60, 30, 70, 0.14);
+  --avatar-ring-lg: 0 0 0 4px #fff, 0 12px 28px rgba(60, 30, 70, 0.16);
+  --wheel-shadow: 0 4px 12px rgba(60, 30, 70, 0.1);
+  --wheel-shadow-on: 0 6px 18px rgba(217, 54, 83, 0.2);
+
+  --dust: #c4b4f4;
+  --dust-glow: 0 0 8px 2px rgba(150, 120, 240, 0.5);
+  --dust-lo: 0.4;
+  --dust-hi: 1;
+  --star-core: #fff;
+  --star-halo: rgba(255, 170, 190, 0);
+  --star-glow: 0 0 10px 2px rgba(255, 120, 150, 0.4);
+
+  --bar-bg: rgba(255, 255, 255, 0.82);
+  --bar-blur: blur(16px) saturate(1.4);
+  --bubble-them-border: #ece5ef;
+  --bubble-them-shadow: 0 1px 2px rgba(60, 30, 70, 0.05), 0 4px 12px rgba(60, 30, 70, 0.05);
+  --bubble-persona: #f2efff;
+  --bubble-persona-border: rgba(106, 85, 224, 0.2);
+  --jump-bg: rgba(255, 255, 255, 0.92);
+  --jump-border: var(--line);
+
+  --backdrop: rgba(44, 36, 56, 0.28);
+  --sheet-sheen: linear-gradient(180deg, #fff 0%, rgba(255, 255, 255, 0) 40%);
+  --sheet-border: rgba(255, 255, 255, 0.92);
+  --sheet-shadow: inset 0 1px 0 #fff, 0 -10px 40px rgba(60, 30, 70, 0.14);
+  --input-sunken: #fff;
+  --focus-ring: 0 0 0 3px rgba(217, 54, 83, 0.14);
+  /* 코치마크: 다크처럼 칸 면은 카드와 거의 같고(밝기 2~3 차이), 중앙 쪽 점선만 얼핏 보이게 */
+  --guide-bg: rgba(34, 30, 41, 0.012);
+  --guide-ink: rgba(34, 30, 41, 0.62);
+  --guide-line: rgba(34, 30, 41, 0.2);
+  --guide-blur: none;
+  --toggle-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.55) 100%);
+  --toggle-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(110, 80, 140, 0.05), 0 8px 22px rgba(60, 30, 70, 0.12);
+  --toggle-icon: #c4741c;
+  --seg-on: #fff;
+  --seg-on-shadow: 0 1px 2px rgba(60, 30, 70, 0.08), 0 2px 8px rgba(60, 30, 70, 0.06);
+}
+/* 라이트에서만 필요한 질감 보정 */
+html[data-appearance='light'] ::selection {
+  background: rgba(217, 54, 83, 0.18);
+}
+html[data-appearance='light'] .btn--ghost,
+html[data-appearance='light'] .choice,
+html[data-appearance='light'] .animal-option {
+  box-shadow: 0 1px 2px rgba(60, 30, 70, 0.05);
+}
+html[data-appearance='light'] .stamp {
+  background: rgba(255, 255, 255, 0.72);
+}
+html[data-appearance='light'] .stamp.is-ready {
+  box-shadow: 0 0 14px rgb(var(--glow-rgb, 0 0 0) / 0.18);
+}
+html[data-appearance='light'] .stamp--yes {
+  --glow-rgb: var(--real-rgb);
+}
+html[data-appearance='light'] .stamp--no {
+  --glow-rgb: var(--danger-rgb);
+}
+html[data-appearance='light'] .hero__orbit-item {
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow: inset 0 0 0 1px rgba(110, 80, 140, 0.07), 0 6px 16px rgba(60, 30, 70, 0.1);
+}
+/* 위아래로 밀 때 드러나는 미리보기: 딱딱한 선 대신 유리 면 + 부드러운 그림자로 띄운다 */
+html[data-appearance='light'] .nav-preview--top,
+html[data-appearance='light'] .nav-preview--bottom {
+  background: var(--glass-sheen), var(--glass-base);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-color: rgba(255, 255, 255, 0.92);
+}
+html[data-appearance='light'] .nav-preview--top {
+  box-shadow: inset 0 -1px 0 rgba(110, 80, 140, 0.08), 0 10px 28px rgba(60, 30, 70, 0.1);
+}
+html[data-appearance='light'] .nav-preview--bottom {
+  box-shadow: inset 0 1px 0 #fff, 0 -10px 28px rgba(60, 30, 70, 0.1);
+}
+/* PR #18 요소: 인트로 글자 빛은 밝은 배경에서 번지지 않게 약하게, 새 버튼들은 밝은 버튼과 같은 질감 */
+html[data-appearance='light'] .intro-word {
+  --word-glow: 0.22;
+}
+html[data-appearance='light'] .gender-toggle__btn,
+html[data-appearance='light'] .round-close {
+  box-shadow: 0 1px 2px rgba(60, 30, 70, 0.05);
+}
+/* 페르소나 완성 화면: 라이트에서는 보라 대신 브랜드 붉은 계열로 — 밝은 배경에서 더 따뜻하게 */
+html[data-appearance='light'] .q-orbit {
+  --ai: var(--primary);
+  --ai-rgb: var(--primary-rgb);
+  --orbit-line: rgba(217, 54, 83, 0.22);
+}
+html[data-appearance='light'] .q-orbit__dot {
+  box-shadow: 0 0 0 3px #fff, 0 0 10px rgb(var(--primary-rgb) / 0.45);
+}
+html[data-appearance='light'] .q-orbit--done .q-orbit__dot {
+  box-shadow: 0 0 0 3px #fff, 0 0 16px 3px rgb(var(--primary-rgb) / 0.5);
+}
+html[data-appearance='light'] .q-orbit--done .q-orbit__ring {
+  border-color: rgb(var(--primary-rgb) / 0.4);
+  box-shadow: 0 0 32px rgb(var(--primary-rgb) / 0.16), inset 0 0 24px rgb(var(--primary-rgb) / 0.06);
+}
+html[data-appearance='light'] .q-done__avatar .avatar {
+  box-shadow: 0 0 0 5px #fff, 0 12px 30px rgba(60, 30, 70, 0.14);
+}
+html[data-appearance='light'] .q-orbit--done .q-done__avatar .avatar {
+  box-shadow:
+    0 0 0 5px #fff,
+    0 0 0 11px rgb(var(--primary-rgb) / 0.1),
+    0 14px 34px rgb(var(--primary-rgb) / 0.22);
+}
+html[data-appearance='light'] .screen:has(.q-orbit) {
+  --dust: #f4a3b2;
+  --dust-glow: 0 0 6px 1px rgba(240, 110, 135, 0.35);
+}
+html[data-appearance='light'] .test-label {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.7);
 }
 
 * {
@@ -68,7 +320,7 @@ p {
   height: 100%;
   min-height: 100dvh;
   margin: 0 auto;
-  background: var(--bg);
+  background: var(--app-bg);
   position: relative;
 }
 
@@ -170,7 +422,7 @@ p {
 .btn--primary {
   background: var(--primary);
   color: var(--primary-ink);
-  box-shadow: 0 6px 16px rgba(255, 93, 115, 0.35);
+  box-shadow: 0 6px 16px rgb(var(--primary-rgb) / var(--btn-glow, 0.35));
 }
 .btn--ghost {
   background: var(--surface);
@@ -179,18 +431,18 @@ p {
 }
 .btn--danger {
   background: var(--danger);
-  color: #fff;
+  color: var(--on-color);
 }
 .btn--danger-ghost {
   background: transparent;
   color: var(--danger);
-  border: 1.5px solid rgba(255, 107, 107, 0.55);
+  border: 1.5px solid rgb(var(--danger-rgb) / 0.55);
 }
 .btn--talk {
   background: var(--real);
-  color: #fff;
+  color: var(--on-color);
   font-size: 16px;
-  box-shadow: 0 6px 16px rgba(47, 192, 140, 0.3);
+  box-shadow: 0 6px 16px rgb(var(--real-rgb) / var(--btn-glow-real, 0.3));
 }
 .btn--talk .small {
   font-weight: 500;
@@ -234,12 +486,7 @@ p {
   position: absolute;
   inset: 22%;
   border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgba(255, 93, 115, 0.09) 0%,
-    rgba(157, 140, 255, 0.05) 45%,
-    transparent 72%
-  );
+  background: var(--hero-glow);
   pointer-events: none;
 }
 .hero__orbit.nav-content--snap {
@@ -247,13 +494,16 @@ p {
 }
 .hero__orbit-ring {
   position: absolute;
+  /* 점선은 동물 뒤로 — 마크업에서 동물보다 뒤에 있어도 위에 그려지지 않게 */
+  z-index: 0;
   inset: 10px;
-  border: 1px dashed var(--line);
+  border: 1px dashed var(--orbit-line);
   border-radius: 50%;
   animation: orbit-ring-spin 120s linear infinite;
 }
 .hero__orbit-pos {
   position: absolute;
+  z-index: 1;
   top: 50%;
   left: 50%;
   width: 0;
@@ -324,7 +574,7 @@ p {
   font-size: 36px;
   font-weight: 900;
   color: var(--primary);
-  background: linear-gradient(135deg, #ff7a8c 0%, #ff5d73 48%, #d494ff 100%);
+  background: var(--hero-title);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -402,6 +652,53 @@ p {
 }
 .input:focus {
   border-color: var(--primary);
+  box-shadow: var(--focus-ring);
+}
+.input::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
+}
+/* 입력창 안 글자 수 (회원가입 닉네임·비밀번호) */
+.input-wrap {
+  position: relative;
+  display: block;
+}
+.input--count {
+  padding-right: 64px;
+}
+.input-count {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transition: color var(--dur-fast) ease;
+}
+/* 비밀번호: 오른쪽 보기 버튼(40px) 왼쪽에 글자 수 */
+.password-wrap .input.input--pw-count {
+  padding-right: 96px;
+}
+.input-count--pw {
+  right: 56px;
+}
+.input-count.is-bad {
+  color: var(--danger);
+}
+/* 화면에는 숨기고 화면 낭독기에만 읽힌다 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 .textarea {
   resize: none;
@@ -447,7 +744,7 @@ p {
   width: calc(var(--wheel-r) * 2);
   height: calc(var(--wheel-r) * 2);
   transform: translate(-50%, -50%);
-  border: 1px dashed var(--line);
+  border: 1px dashed var(--orbit-line);
   border-radius: 50%;
   pointer-events: none;
 }
@@ -471,8 +768,7 @@ p {
 }
 .animal-wheel__center-pick .avatar {
   box-shadow:
-    0 0 0 4px rgba(255, 255, 255, 0.05),
-    0 12px 28px rgba(0, 0, 0, 0.4);
+    var(--avatar-ring-lg);
 }
 .animal-wheel__placeholder {
   display: flex;
@@ -510,7 +806,7 @@ p {
   background: var(--surface);
   display: grid;
   place-items: center;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--wheel-shadow);
   transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1));
   transition:
     transform var(--dur-base) var(--ease-spring),
@@ -533,7 +829,7 @@ p {
   border-color: var(--primary);
   box-shadow:
     0 0 0 3px var(--primary-soft),
-    0 6px 16px rgba(0, 0, 0, 0.45);
+    var(--wheel-shadow-on);
   transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1)) scale(1.12);
 }
 .animal-wheel__item:focus-visible {
@@ -562,15 +858,15 @@ p {
   font-size: 14px;
   line-height: 1.55;
   background: var(--ai-soft);
-  color: #b3a8ff;
+  color: var(--ai-text);
 }
 .notice--warn {
   background: var(--warn-soft);
-  color: #ffc078;
+  color: var(--warn-text);
 }
 .notice--safe {
   background: var(--safe-soft);
-  color: #7cc3ff;
+  color: var(--safe-text);
 }
 .notice__title {
   display: block;
@@ -635,7 +931,7 @@ p {
 .choice.is-selected {
   border-color: var(--primary);
   background: var(--primary-soft);
-  color: #ff8f7a;
+  color: var(--choice-text);
   font-weight: 700;
 }
 
@@ -653,17 +949,19 @@ p {
   background:
     radial-gradient(
       120% 70% at 50% 0%,
-      color-mix(in srgb, var(--card-tint, transparent) 10%, transparent) 0%,
+      color-mix(in srgb, var(--card-tint, transparent) var(--tint-strength), transparent) 0%,
       transparent 65%
     ),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0) 40%),
-    var(--surface);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+    var(--glass-sheen),
+    var(--glass-base);
+  border: 1px solid var(--glass-border);
   border-radius: 24px;
   padding: 20px 18px;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 14px 34px rgba(0, 0, 0, 0.45);
+    var(--glass-highlight),
+    var(--glass-shadow);
   touch-action: none;
   user-select: none;
   transition: transform var(--dur-base) var(--ease-spring);
@@ -715,7 +1013,7 @@ p {
 .deck-orbit__ring {
   position: absolute;
   inset: 6px;
-  border: 1px dashed var(--line);
+  border: 1px dashed var(--orbit-line);
   border-radius: 50%;
   animation: orbit-ring-spin 90s linear infinite;
 }
@@ -734,8 +1032,8 @@ p {
   top: 0;
   left: 0;
   border-radius: 50%;
-  background: radial-gradient(circle, #fff 0%, var(--primary) 45%, rgba(255, 214, 107, 0) 72%);
-  box-shadow: 0 0 10px 2px rgba(255, 214, 107, 0.55);
+  background: radial-gradient(circle, var(--star-core) 0%, var(--primary) 45%, var(--star-halo) 72%);
+  box-shadow: var(--star-glow);
   transform: translate(-50%, -50%) scale(1);
   animation: star-twinkle 2.6s ease-in-out infinite;
 }
@@ -761,18 +1059,18 @@ p {
 .star-dust__dot {
   position: absolute;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 7px 1.5px rgba(255, 255, 255, 0.45);
+  background: var(--dust);
+  box-shadow: var(--dust-glow);
   opacity: 0.1;
   animation: dust-twinkle 3.2s ease-in-out infinite;
 }
 @keyframes dust-twinkle {
   0%,
   100% {
-    opacity: 0.22;
+    opacity: var(--dust-lo);
   }
   50% {
-    opacity: 0.7;
+    opacity: var(--dust-hi);
   }
 }
 /* 별빛이 깔리는 카드들은 위치 기준점이 되고, 내용은 별빛 위로 */
@@ -795,9 +1093,7 @@ p {
 .swipe-card__top .avatar,
 .my-profile .avatar,
 .nav-preview__me .avatar {
-  box-shadow:
-    0 0 0 4px rgba(255, 255, 255, 0.06),
-    0 10px 26px rgba(0, 0, 0, 0.38);
+  box-shadow: var(--avatar-ring);
 }
 .swipe-card__name {
   font-size: 22px;
@@ -812,7 +1108,7 @@ p {
 .test-label {
   font-size: 11px;
   color: var(--muted);
-  background: #23232c;
+  background: var(--chip);
   border-radius: 6px;
   padding: 2px 6px;
 }
@@ -868,44 +1164,64 @@ p {
   max-width: 480px;
   transform: translateX(-50%);
 }
-/* 인트로 좌우 스와이프 미리보기 — 앱 컬럼 가장자리에 붙는 작은 패널.
-   드래그 중 clip-path로 서랍처럼 열리고, opacity는 드래그 거리에 비례해 페이드인/아웃된다 */
-.nav-preview--left,
-.nav-preview--right {
-  /* 궤도(동물 아바타·궤도선)보다 위 — 궤도가 패널을 가리지 않게 */
-  z-index: 1;
+/* 인트로 좌우 스와이프: 상자 없이 '회원가입'·'로그인' 글자만.
+   미는 거리에 맞춰 가장자리에서 밀려 들어오며 커지고 선명해진다 (위치·크기·투명도는 Onboarding.tsx에서 계산).
+   넘어갈 지점(SWIPE_THRESHOLD)을 지나면 분홍으로 바뀌며 한 번 톡 튄다 */
+.intro-word {
+  position: absolute;
   top: 50%;
-  bottom: auto;
-  width: 200px;
-  padding: 14px 18px;
-  transform: translateY(-50%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    var(--shadow);
-  transition: opacity var(--dur-fast) ease;
-  align-items: flex-start;
-}
-.nav-preview--left {
-  left: 0;
-  right: auto;
-  border-radius: 0 20px 20px 0;
-  border-right: 1px solid var(--line);
-}
-.nav-preview--right {
-  left: auto;
-  right: 0;
-  align-items: flex-end;
-  border-radius: 20px 0 0 20px;
-  border-left: 1px solid var(--line);
-}
-.nav-preview--left .nav-preview__title,
-.nav-preview--right .nav-preview__title {
-  font-size: 16px;
+  z-index: 1;
+  pointer-events: none;
+  font-size: 22px;
   font-weight: 800;
   color: var(--ink);
+  white-space: nowrap;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.intro-word--left {
+  left: 20px;
+  transform-origin: left center;
+}
+.intro-word--right {
+  right: 20px;
+  transform-origin: right center;
+}
+/* 놓친 드래그로 제자리 복귀할 때만 부드럽게 사라진다 (드래그 중에는 손가락을 바로 따라옴) */
+.intro-word--snap {
+  transition:
+    transform var(--dur-leave) var(--ease-spring),
+    opacity var(--dur-leave) ease;
+}
+.intro-word__text {
+  display: inline-block;
+  transition:
+    color var(--dur-fast) ease,
+    text-shadow var(--dur-fast) ease;
+}
+.intro-word.is-ready .intro-word__text {
+  color: var(--primary);
+  text-shadow: 0 0 14px rgb(var(--primary-rgb) / var(--word-glow, 0.45));
+  animation: intro-word-pop 320ms var(--ease-spring);
+}
+@keyframes intro-word-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro-word.is-ready .intro-word__text {
+    animation: none;
+  }
 }
 .nav-preview.is-ready {
-  border-color: rgba(255, 93, 115, 0.5);
+  border-color: rgb(var(--primary-rgb) / 0.5);
 }
 .nav-preview.is-ready .nav-preview__title {
   color: var(--primary);
@@ -965,7 +1281,7 @@ p {
   white-space: nowrap;
 }
 .score {
-  background: #23232c;
+  background: var(--chip);
   border-radius: 14px;
   padding: 12px;
 }
@@ -1049,15 +1365,18 @@ p {
   background:
     radial-gradient(
       60% 130% at 0% 50%,
-      color-mix(in srgb, var(--card-tint, transparent) 8%, transparent) 0%,
+      color-mix(in srgb, var(--card-tint, transparent) calc(var(--tint-strength) - 2%), transparent) 0%,
       transparent 70%
     ),
-    var(--surface);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+    var(--room-sheen, linear-gradient(transparent, transparent)),
+    var(--glass-base);
+  border: 1px solid var(--room-border);
   border-radius: 16px;
   padding: 12px;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    var(--room-highlight),
     var(--shadow);
   transition: transform var(--dur-fast) var(--ease-spring), background-color var(--dur-fast) ease;
 }
@@ -1085,10 +1404,10 @@ p {
 @keyframes unread-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(255, 93, 115, 0.55);
+    box-shadow: 0 0 0 0 rgb(var(--primary-rgb) / 0.55);
   }
   60% {
-    box-shadow: 0 0 0 6px rgba(255, 93, 115, 0);
+    box-shadow: 0 0 0 6px rgb(var(--primary-rgb) / 0);
   }
 }
 .room-item__last {
@@ -1108,11 +1427,11 @@ p {
 }
 .pill--ai {
   background: var(--ai-soft);
-  color: var(--ai);
+  color: var(--pill-ai-ink, var(--ai));
 }
 .pill--real {
   background: var(--real-soft);
-  color: var(--real);
+  color: var(--pill-real-ink, var(--real));
 }
 
 /* ---------- chat room ---------- */
@@ -1121,14 +1440,16 @@ p {
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--app-bg);
 }
 .chat__header {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  background: var(--surface);
+  background: var(--bar-bg);
+  -webkit-backdrop-filter: var(--bar-blur);
+  backdrop-filter: var(--bar-blur);
   border-bottom: 1px solid var(--line);
 }
 .chat__who {
@@ -1151,11 +1472,11 @@ p {
 }
 .chat__status--ai {
   background: var(--ai-soft);
-  color: #b3a8ff;
+  color: var(--ai-text);
 }
 .chat__status--real {
   background: var(--real-soft);
-  color: #58d9a8;
+  color: var(--real-text);
   animation: status-drop var(--dur-enter) var(--ease-out) both;
 }
 @keyframes status-drop {
@@ -1168,8 +1489,8 @@ p {
   font-weight: 800;
 }
 .partner-view-banner {
-  background: #2a2a34;
-  color: #fff;
+  background: var(--inverse);
+  color: var(--inverse-ink);
   font-size: 13px;
   padding: 8px 14px;
   display: flex;
@@ -1178,7 +1499,7 @@ p {
   gap: 8px;
 }
 .partner-view-banner .link-btn {
-  color: #ffb3c0;
+  color: var(--inverse-link);
 }
 .toast {
   position: absolute;
@@ -1186,8 +1507,8 @@ p {
   transform: translateX(-50%);
   top: 112px;
   z-index: 20;
-  background: #2a2a34;
-  color: #fff;
+  background: var(--inverse);
+  color: var(--inverse-ink);
   font-size: 13px;
   padding: 10px 14px;
   border-radius: 12px;
@@ -1223,7 +1544,9 @@ p {
   display: none;
 }
 .chat__footer {
-  background: var(--surface);
+  background: var(--bar-bg);
+  -webkit-backdrop-filter: var(--bar-blur);
+  backdrop-filter: var(--bar-blur);
   border-top: 1px solid var(--line);
   padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
   display: flex;
@@ -1254,8 +1577,8 @@ p {
   z-index: 15;
   padding: 7px 14px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(26, 26, 33, 0.9);
+  border: 1px solid var(--jump-border);
+  background: var(--jump-bg);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   color: var(--ink);
@@ -1315,18 +1638,18 @@ p {
 }
 .bubble-row--me .bubble {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-color);
   border-bottom-right-radius: 6px;
 }
 .bubble-row--them .bubble {
   background: var(--surface);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--bubble-them-border);
   border-bottom-left-radius: 6px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--bubble-them-shadow);
 }
 .bubble-row--them .bubble--persona {
-  background: rgba(157, 140, 255, 0.13);
-  border: 1px solid rgba(157, 140, 255, 0.28);
+  background: var(--bubble-persona);
+  border: 1px solid var(--bubble-persona-border);
 }
 .bubble-row--me .bubble--persona {
   background: var(--ai);
@@ -1344,21 +1667,21 @@ p {
 .q-orbit__ring {
   position: absolute;
   inset: 0;
-  border: 1px dashed var(--line);
+  border: 1px dashed var(--orbit-line);
   border-radius: 50%;
   animation: orbit-ring-spin 24s linear infinite;
   transition: border-color 0.5s ease, box-shadow 0.5s ease;
 }
 .q-orbit--done .q-orbit__ring {
-  border-color: rgba(157, 140, 255, 0.55);
-  box-shadow: 0 0 28px rgba(157, 140, 255, 0.22);
+  border-color: rgb(var(--ai-rgb) / 0.55);
+  box-shadow: 0 0 28px rgb(var(--ai-rgb) / 0.22);
 }
 .q-orbit--done::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 2px solid rgba(157, 140, 255, 0.55);
+  border: 2px solid rgb(var(--ai-rgb) / 0.55);
   pointer-events: none;
   animation: q-done-ripple 900ms var(--ease-out) forwards;
 }
@@ -1382,11 +1705,11 @@ p {
   height: 10px;
   border-radius: 50%;
   background: var(--ai);
-  box-shadow: 0 0 8px rgba(157, 140, 255, 0.6);
+  box-shadow: 0 0 8px rgb(var(--ai-rgb) / 0.6);
   transition: transform 0.4s var(--ease-spring), box-shadow 0.4s ease;
 }
 .q-orbit--done .q-orbit__dot {
-  box-shadow: 0 0 14px 3px rgba(157, 140, 255, 0.85);
+  box-shadow: 0 0 14px 3px rgb(var(--ai-rgb) / 0.85);
   transform: scale(1.2);
 }
 .q-done__avatar {
@@ -1399,8 +1722,8 @@ p {
 }
 .q-orbit--done .q-done__avatar .avatar {
   box-shadow:
-    0 0 0 6px rgba(157, 140, 255, 0.16),
-    0 12px 32px rgba(157, 140, 255, 0.28);
+    0 0 0 6px rgb(var(--ai-rgb) / 0.16),
+    0 12px 32px rgb(var(--ai-rgb) / 0.28);
   transition: box-shadow 0.5s ease;
 }
 .q-done__name {
@@ -1498,7 +1821,7 @@ p {
   font-size: 13px;
   line-height: 1.5;
   color: var(--muted);
-  background: #23232c;
+  background: var(--chip);
   border-radius: 12px;
   padding: 8px 12px;
   max-width: 92%;
@@ -1506,11 +1829,11 @@ p {
 }
 .sys--role {
   background: var(--warn-soft);
-  color: #ffc078;
+  color: var(--warn-text);
 }
 .sys--transition {
   background: var(--real);
-  color: #fff;
+  color: var(--on-color);
   font-weight: 700;
   padding: 12px 14px;
   animation: sys-transition-in 420ms var(--ease-spring) both;
@@ -1531,7 +1854,7 @@ p {
   display: inline-block;
   font-size: 11px;
   font-weight: 700;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--private-chip);
   border-radius: 6px;
   padding: 1px 6px;
   margin-right: 6px;
@@ -1547,18 +1870,20 @@ p {
   padding: 36px 20px 30px;
   margin-bottom: 16px;
   border-radius: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--glass-border);
   background:
     radial-gradient(
       120% 70% at 50% 0%,
-      color-mix(in srgb, var(--card-tint, transparent) 10%, transparent) 0%,
+      color-mix(in srgb, var(--card-tint, transparent) var(--tint-strength), transparent) 0%,
       transparent 68%
     ),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0) 40%),
-    var(--surface);
+    var(--glass-sheen),
+    var(--glass-base);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 14px 34px rgba(0, 0, 0, 0.45);
+    var(--glass-highlight),
+    var(--glass-shadow);
   overflow: hidden;
 }
 .my-profile__name {
@@ -1575,7 +1900,7 @@ p {
   max-width: 100%;
 }
 .my-profile__status:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--hover);
 }
 .my-profile__status.is-empty {
   color: var(--muted);
@@ -1588,7 +1913,95 @@ p {
   max-width: 320px;
 }
 .my-profile__edit .input {
-  background: rgba(16, 16, 21, 0.65);
+  background: var(--input-sunken);
+}
+/* 첫 화면 테마 토글 — 안내 문구 바로 아래, 궤도 안쪽 중앙. 테두리 없이 유리 면·하이라이트·그림자로만 띄운다.
+   문구 묶음(.hero)의 높이 계산에서 빠지도록 absolute — 로고·문구는 원래대로 궤도 정중앙에 남는다 */
+.theme-toggle {
+  position: absolute;
+  top: calc(100% + 38px);
+  left: 50%;
+  margin-left: -24px;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--toggle-icon);
+  background: var(--toggle-glass);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: var(--toggle-shadow);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--dur-fast) var(--ease-spring);
+}
+.theme-toggle:active {
+  transform: scale(0.92);
+}
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+/* 해·달 아이콘이 같은 자리에서 돌며 교차한다 */
+.theme-toggle__icon {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.55);
+  transition:
+    opacity var(--dur-base) ease,
+    transform var(--dur-enter) var(--ease-spring);
+}
+html[data-appearance='light'] .theme-toggle__icon--sun,
+html:not([data-appearance='light']) .theme-toggle__icon--moon {
+  opacity: 1;
+  transform: none;
+}
+
+/* 화면 테마 선택 (기기 설정 / 라이트 / 다크) */
+.theme-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.theme-picker__label {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+  flex: none;
+}
+.seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--chip);
+  flex: 1;
+  max-width: 280px;
+}
+.seg__opt {
+  min-height: 40px;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.seg__opt.is-on {
+  background: var(--seg-on, var(--line));
+  color: var(--ink);
+  font-weight: 800;
+  box-shadow: var(--seg-on-shadow, none);
+}
+.seg__opt:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 .my-profile__edit-actions {
   display: flex;
@@ -1600,7 +2013,7 @@ p {
 .sheet-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(8, 8, 12, 0.52);
+  background: var(--backdrop);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   z-index: 50;
@@ -1620,15 +2033,13 @@ p {
   overflow-y: auto;
   touch-action: pan-y;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0) 32%),
+    var(--sheet-sheen),
     var(--surface);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--sheet-border);
   border-bottom: none;
   border-radius: 22px 22px 0 0;
   padding: 10px 16px calc(20px + env(safe-area-inset-bottom));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 -12px 36px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--sheet-shadow);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1949,8 +2360,10 @@ p {
   justify-content: center;
   gap: 8px;
   border-radius: 10px;
-  background: rgba(20, 20, 26, 0.34);
-  color: rgba(240, 240, 245, 0.85);
+  background: var(--guide-bg);
+  color: var(--guide-ink);
+  -webkit-backdrop-filter: var(--guide-blur);
+  backdrop-filter: var(--guide-blur);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1958,21 +2371,21 @@ p {
   animation: guide-fade 320ms ease-out both;
 }
 .guide-zone--top {
-  border-bottom: 1px dashed rgba(255, 255, 255, 0.32);
+  border-bottom: 1px dashed var(--guide-line);
   top: 8px;
   left: 25%;
   right: 25%;
   height: 28px;
 }
 .guide-zone--bottom {
-  border-top: 1px dashed rgba(255, 255, 255, 0.32);
+  border-top: 1px dashed var(--guide-line);
   bottom: 8px;
   left: 25%;
   right: 25%;
   height: 28px;
 }
 .guide-zone--left {
-  border-right: 1px dashed rgba(255, 255, 255, 0.32);
+  border-right: 1px dashed var(--guide-line);
   left: 8px;
   top: 50%;
   transform: translateY(-50%);
@@ -1980,7 +2393,7 @@ p {
   height: 34%;
 }
 .guide-zone--right {
-  border-left: 1px dashed rgba(255, 255, 255, 0.32);
+  border-left: 1px dashed var(--guide-line);
   right: 8px;
   top: 50%;
   transform: translateY(-50%);
@@ -2000,4 +2413,82 @@ p {
   .swipe-card--enter {
     animation: none !important;
   }
+}
+
+/* 비밀번호 보기/숨기기 버튼 */
+.password-wrap {
+  position: relative;
+}
+.password-wrap .input {
+  width: 100%;
+  padding-right: 52px;
+}
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.password-toggle[aria-pressed='true'] {
+  color: var(--primary);
+}
+
+/* 회원가입 성별 선택 (남성 / 여성) */
+.gender-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.gender-toggle__btn {
+  height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    background var(--dur-fast) ease;
+}
+.gender-toggle__btn.is-selected {
+  border-color: var(--primary);
+  background: rgb(var(--primary-rgb) / 0.12);
+  color: var(--primary);
+}
+
+/* 내 카드 맨 아래: 원래 화면(프로필 둘러보기)으로 돌아가는 동그라미 X 버튼 */
+.round-close {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: 8px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease;
+}
+.round-close:hover,
+.round-close:focus-visible {
+  color: var(--ink);
+  border-color: var(--muted);
 }

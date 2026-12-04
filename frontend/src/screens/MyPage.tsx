@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { AnimalAvatar, ExplorePeek, Sheet, StarDust } from '../components/ui';
 import { getAnimal } from '../data/animals';
 import {
@@ -14,6 +14,7 @@ import {
   updateGestureVelocity,
   type GestureTrack,
 } from '../lib/motion';
+import { THEME_EVENT, THEME_PREFS, getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import type { PublicProfile } from '../api';
 import type { AnimalId } from '../types';
 
@@ -41,6 +42,12 @@ export function MyPage({
   onReset: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
+  const [themePref, setThemePrefState] = useState<ThemePref>(() => getThemePref());
+  useEffect(() => {
+    const sync = () => setThemePrefState(getThemePref());
+    window.addEventListener(THEME_EVENT, sync);
+    return () => window.removeEventListener(THEME_EVENT, sync);
+  }, []);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -208,12 +215,41 @@ export function MyPage({
           {statusError && <p className="field__help field__help--error">{statusError}</p>}
         </div>
 
+        <div className="theme-picker">
+          <span className="theme-picker__label" id="theme-picker-label">
+            화면 테마
+          </span>
+          <div className="seg" role="radiogroup" aria-labelledby="theme-picker-label">
+            {THEME_PREFS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={themePref === t.id}
+                className={`seg__opt${themePref === t.id ? ' is-on' : ''}`}
+                onClick={() => {
+                  haptic(6);
+                  setThemePref(t.id);
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="bottom-actions bottom-actions--stack">
           <button className="btn btn--ghost btn--block" onClick={onRetakeQuestions}>
             질문 다시 답하고 페르소나 새로 만들기
           </button>
           <button className="btn btn--danger-ghost btn--block" onClick={() => setConfirm(true)}>
             모든 데이터 지우고 처음부터
+          </button>
+          <button type="button" className="round-close" onClick={onBack} aria-label="닫고 프로필 둘러보기로 돌아가기">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+              <line x1="6" y1="6" x2="18" y2="18" />
+              <line x1="18" y1="6" x2="6" y2="18" />
+            </svg>
           </button>
         </div>
       </div>
