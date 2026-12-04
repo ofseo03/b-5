@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TokenSigner } from '../src/auth.js';
 import { createApp } from '../src/app.js';
-import { ClaudeCardWriter } from '../src/persona/cardWriter.js';
+import { ClaudeCardWriter, sectionSystemPrompt } from '../src/persona/cardWriter.js';
 import { MockPersonaEngine } from '../src/persona/engine.js';
 import { BFiveService, applySection } from '../src/service.js';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -45,5 +45,21 @@ describe('카드 초안 반영 (applySection)', () => {
     const { auth, user } = await signUp(app);
     for (const answer of ANSWERS) await answerOnboarding(app, auth, answer).expect(200);
     expect((await store.getPersona(user.id))!.personality).toEqual(['social 답변에서 신중한 경향이 보여요', 'conflict 답변에서 신중한 경향이 보여요']);
+  });
+});
+
+describe('카드 작성 프롬프트', () => {
+  it('성격 섹션에 틀 문장("답변에서 … 경향이 보여요")을 쓰라고 하지 않고, 붙이지 말라고 한다', () => {
+    const prompt = sectionSystemPrompt({
+      question: { id: 'social', title: '사람들과 어떻게 친해지나요?' },
+      answer: { questionId: 'social', text: '천천히 친해지는 편이에요' },
+      section: 'personality',
+      draft: {},
+      allowFollowUp: false,
+    });
+    expect(prompt).toContain('틀 문장은 붙이지 않는다');
+    expect(prompt).not.toMatch(/경향이 보여요'처럼 단정하지 않는 한국어 문장으로/);
+    // 유형으로 단정하지 않는다는 규칙은 그대로
+    expect(prompt).toContain('단정');
   });
 });

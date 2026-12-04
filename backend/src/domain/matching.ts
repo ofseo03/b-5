@@ -34,7 +34,7 @@ export function cosineSimilarity(a: Map<string, number>, b: Map<string, number>)
 
 /**
  * 카드 문장의 틀. 모든 카드에 같은 꼴로 들어가서 일치도를 부풀리므로 벡터화 전에 지운다.
- * (카드 작성기 프롬프트·가상 프로필이 쓰는 표현)
+ * (가상 프로필과 예전에 만든 카드가 쓰는 표현. 카드 작성기는 이제 이 틀을 쓰라고 하지 않지만, 남아 있는 카드를 위해 계속 지운다)
  */
 const TEMPLATE_PATTERNS: RegExp[] = [
   /답변을 보면/g,
