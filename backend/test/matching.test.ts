@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildIdf, cardLabels, cardNouns, cardText, extractNouns, keywordMatch, rankProfiles } from '../src/domain/matching.js';
+import { buildIdf, cardLabels, cardText, keywordMatch, rankProfiles } from '../src/domain/matching.js';
 import { MOCK_PROFILES } from '../src/domain/mockProfiles.js';
 import type { PersonaCard } from '../src/domain/types.js';
 
@@ -93,38 +93,5 @@ describe('추천 순서', () => {
     const ranked = rankProfiles(me, MOCK_PROFILES, [MOCK_PROFILES[0].id]);
     expect(ranked.find((r) => r.profileId === MOCK_PROFILES[0].id)).toBeUndefined();
     for (let i = 1; i < ranked.length; i++) expect(ranked[i - 1].score).toBeGreaterThanOrEqual(ranked[i].score);
-  });
-});
-
-describe('명사 추출 (extractNouns: 목업 카드 작성기용)', () => {
-  it.each([
-    // 두 글자 명사가 사라지지 않는다
-    ['사랑을', ['사랑']], ['연인과', ['연인']], ['와인이', ['와인']], ['요가를', ['요가']], ['게임을', ['게임']],
-    ['책임', ['책임']], ['책임감', ['책임감']], ['모임', ['모임']], ['예의', ['예의']], ['휴가', ['휴가']], ['가을', ['가을']],
-    ['나이', ['나이']], ['나라', ['나라']], ['차이', ['차이']],
-    // 한 글자 명사
-    ['책을', ['책']], ['술이', ['술']], ['책이랑', ['책']], ['말을', ['말']],
-    // 대명사·관형형·부사는 남지 않는다
-    ['나는', []], ['저를', []], ['것을', []], ['제가', []], ['내가', []], ['나랑', []], ['너도', []],
-    ['하는', []], ['같은', []], ['있는', []], ['많이', []], ['정도', []], ['좋은', []], ['먹는', []],
-    ['가는', []], ['받는', []], ['주는', []], ['함께', []], ['별로', []], ['정말', []], ['진짜', []], ['너무', []],
-    // "~하는" 꼴은 앞의 명사만 남긴다
-    ['산책하는', ['산책']], ['운동하는', ['운동']], ['다정한', ['다정']],
-    // 조사 개수와 상관없이 같게 잘린다 (3글자 이상이 잘리는 기존 동작은 유지)
-    ['카페에서는', ['카페']], ['고양이', ['고양']], ['고양이가', ['고양']], ['고양이한테까지도', ['고양']],
-    ['카메라', ['카메']], ['카메라로만은', ['카메']], ['사이다', ['사이다']], ['하와이', ['하와']],
-    // 카드 문장의 틀
-    ['답변에서', []], ['경향이', []], ['느끼는', []], ['여기는', []],
-    // 영어: 소문자, 2글자 이상, 불용어 제외
-    ['Netflix netflix', ['netflix', 'netflix']], ['I like the movie', ['movie']],
-  ] as [string, string[]][])('%s → %j', (input, expected) => {
-    expect(extractNouns(input)).toEqual(expected);
-  });
-
-  it('같은 명사는 조사가 달라도 같은 토큰이 된다', () => {
-    const a = new Set(cardNouns(card({ hobbies: ['사랑을 믿어요'] })));
-    expect(cardNouns(card({ hobbies: ['사랑이 중요해요'] })).filter((n) => a.has(n))).toContain('사랑');
-    const b = new Set(cardNouns(card({ hobbies: ['책을 읽어요'] })));
-    expect(cardNouns(card({ hobbies: ['책이 좋아요'] })).filter((n) => b.has(n))).toContain('책');
   });
 });

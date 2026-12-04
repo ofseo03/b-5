@@ -3,7 +3,7 @@ import { MOCK_PROFILES } from '../../data/mockProfiles';
 import { QUESTIONS } from '../../data/questions';
 import type { Answer } from '../../types';
 import { addMessages, canTalkToPersona, createRoom, makeMessage, startRealChat, visibleMessages } from '../chatRoom';
-import { cardNouns, extractNouns, keywordMatch, rankProfiles } from '../matching';
+import { cardLabels, keywordMatch, rankProfiles } from '../matching';
 import { buildPersona } from '../persona';
 import { MAX_PERSONA_TURNS, replyAsPersona } from '../personaChat';
 import { SAFETY_TIPS, detectPersonalInfo, hasAssertiveLabel, isCounselingQuestion } from '../safety';
@@ -62,22 +62,11 @@ describe('페르소나 카드', () => {
   });
 });
 
-describe('명사 추출 (백엔드 domain/matching.ts와 같은 규칙)', () => {
-  it.each([
-    ['사랑을', ['사랑']], ['게임을', ['게임']], ['책임', ['책임']], ['책이랑', ['책']], ['말을', ['말']],
-    ['나는', []], ['가는', []], ['함께', []], ['산책하는', ['산책']], ['고양이한테까지도', ['고양']],
-    ['I like the movie', ['movie']],
-  ] as [string, string[]][])('%s → %j', (input, expected) => {
-    expect(extractNouns(input)).toEqual(expected);
-  });
-});
-
 describe('카드 일치도 (글자 n-gram TF-IDF + 라벨 비교)', () => {
   const me = buildPersona(sampleAnswers);
 
-  it('카드 텍스트에서 명사형을 추출한다', () => {
-    const nouns = cardNouns(me);
-    expect(nouns).toEqual(expect.arrayContaining(['카페', '독서', '전시']));
+  it('취미·가치관 라벨을 나눠서 꺼낸다 ("전시·공연" → "전시", "공연")', () => {
+    expect(cardLabels(me)).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시', '공연']));
   });
 
   it('0~100 범위이며 공통점/차이점을 돌려준다', () => {
