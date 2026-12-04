@@ -34,7 +34,8 @@ export interface Store {
   savePersona(userId: string, answers: Answer[], persona: PersonaCard): Promise<void>;
   getPersona(userId: string): Promise<Persona | null>;
 
-  recommend(userId: string, limit: number): Promise<Recommendation[]>;
+  /** 추천 목록. includeMock이 false면 가상 프로필을 뺀다 */
+  recommend(userId: string, limit: number, includeMock?: boolean): Promise<Recommendation[]>;
   swipe(swiperId: string, targetId: string, liked: boolean): Promise<void>;
   /** 넘긴(No) 기록을 지워 다시 볼 수 있게 한다 */
   resetPassed(userId: string): Promise<void>;
