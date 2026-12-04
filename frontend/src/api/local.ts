@@ -8,7 +8,7 @@ import { buildPersona } from '../lib/persona';
 import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
 import { CRISIS_NOTICE, ROLE_NOTICE, detectPersonalInfo, isCounselingQuestion, isCrisisSignal } from '../lib/safety';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
-import type { AnimalId, Answer, ChatMessage, ChatRoom } from '../types';
+import { oppositeGender, type AnimalId, type Answer, type ChatMessage, type ChatRoom, type Gender } from '../types';
 import {
   ApiError,
   type Api,
@@ -93,11 +93,11 @@ export class LocalApi implements Api {
 
   async restore(): Promise<Session | null> {
     const u = this.state.user;
-    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona } : null;
+    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null }, persona: u.persona } : null;
   }
 
-  async signUp(nickname: string, animal: AnimalId, password: string): Promise<Me> {
-    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal };
+  async signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me> {
+    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal, gender };
     this.draftPassword = password;
     return this.draft;
   }
@@ -116,7 +116,7 @@ export class LocalApi implements Api {
     if (!u || u.nickname !== nickname || this.state.password !== password) {
       throw new ApiError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
     }
-    return { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona };
+    return { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null }, persona: u.persona };
   }
 
   async getOnboarding(): Promise<OnboardingState> {
@@ -146,7 +146,7 @@ export class LocalApi implements Api {
 
     // 모든 질문 완료: 데모용 빌더로 5섹션 카드 확정 (실제 서비스에서는 백엔드 LLM이 작성)
     const persona = buildPersona(this.onboardingAnswers);
-    const user = { id: base.id, nickname: base.nickname, animal: base.animal, persona, createdAt: Date.now() };
+    const user = { id: base.id, nickname: base.nickname, animal: base.animal, gender: base.gender ?? null, persona, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
     const isNew = this.draft && this.draft.id !== this.state.user?.id;
     this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user });
@@ -159,7 +159,10 @@ export class LocalApi implements Api {
   async recommendations(): Promise<Recommendation[]> {
     const user = this.requireUser();
     const exclude = [...this.state.swiped.map((s) => s.profileId), ...this.state.rooms.map((r) => r.partnerId)];
-    return rankProfiles(user.persona, MOCK_PROFILES, exclude).map((m) => {
+    // 남성에게는 여성, 여성에게는 남성만 추천한다 (성별 정보가 없는 이전 데모 데이터는 거르지 않음)
+    const wanted = oppositeGender(user.gender);
+    const candidates = wanted ? MOCK_PROFILES.filter((p) => p.gender === wanted) : MOCK_PROFILES;
+    return rankProfiles(user.persona, candidates, exclude).map((m) => {
       const p = getMockProfile(m.profileId)!;
       return {
         profile: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
