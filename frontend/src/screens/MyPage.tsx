@@ -17,25 +17,18 @@ import {
 import type { BlockedProfile, PublicProfile } from '../api';
 import type { AnimalId } from '../types';
 
-const STATUS_MAX = 60;
 
 export function MyPage({
   nickname,
   animal,
-  status,
   exploreProfile,
-  onSetStatus,
   onBack,
-  onRetakeQuestions,
   onReset,
   loadBlocks,
   onUnblock,
-  onEditCard,
   accounts,
   onChangePassword,
 }: {
-  /** 내 페르소나 카드 보기·고치기 */
-  onEditCard: () => void;
   /** 서버 모드처럼 비밀번호로 로그인하는 계정이면 true */
   accounts: boolean;
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -43,13 +36,10 @@ export function MyPage({
   onUnblock: (profileId: string) => Promise<void>;
   nickname: string;
   animal: AnimalId;
-  status: string;
   /** 둘러보기 미리보기용 현재 프로필 */
   exploreProfile: PublicProfile | null;
-  onSetStatus: (text: string) => Promise<void>;
   /** 아래로 스와이프하면 둘러보기로 돌아간다 */
   onBack: () => void;
-  onRetakeQuestions: () => void;
   onReset: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
@@ -121,30 +111,10 @@ export function MyPage({
       .then(() => setBlocks((list) => (list ? list.filter((b) => b.profile.id !== id) : list)))
       .catch((err: unknown) => setBlocksError(err instanceof Error ? err.message : '풀지 못했어요.'));
   };
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [statusError, setStatusError] = useState<string | null>(null);
   const [dy, setDy] = useState(0);
   const [snapping, setSnapping] = useState(false);
   const gestureRef = useRef<GestureTrack | null>(null);
   const suppressClickRef = useRef(false);
-
-  const startEdit = () => {
-    setDraft(status);
-    setEditing(true);
-    setStatusError(null);
-  };
-
-  const saveStatus = async () => {
-    const text = draft.trim();
-    try {
-      await onSetStatus(text);
-      setEditing(false);
-      setStatusError(null);
-    } catch (err) {
-      setStatusError(err instanceof Error ? err.message : '저장하지 못했어요.');
-    }
-  };
 
   /** 아래로 드래그: 화면이 아래로 밀리며 위쪽에서 둘러보기가 점점 드러난다 */
   const revealPx = dy > 24 ? rubberBand(dy, REVEAL_MAX) : 0;
@@ -156,7 +126,7 @@ export function MyPage({
     <section
       className="tab-body tab-body--center tab-body--vnav"
       onPointerDown={(e) => {
-        if (!e.isPrimary || editing || gestureRef.current !== null) return;
+        if (!e.isPrimary || gestureRef.current !== null) return;
         setSnapping(false);
         gestureRef.current = beginGesture(e);
         setDy(0);
@@ -178,7 +148,7 @@ export function MyPage({
             /* ignore */
           }
         }
-        const crossed = !editing && nextDy >= SWIPE_THRESHOLD;
+        const crossed = nextDy >= SWIPE_THRESHOLD;
         if (crossed && !g.crossedThreshold) {
           g.crossedThreshold = true;
           haptic(10);
@@ -201,7 +171,6 @@ export function MyPage({
             suppressClickRef.current = false;
           }, 0);
         }
-        if (editing) return;
         if (d > 0 && isSwipeTriggered(d, vy)) {
           const currentReveal = d > 24 ? rubberBand(d, REVEAL_MAX) : 0;
           setGestureContinuation(currentReveal);
@@ -251,50 +220,9 @@ export function MyPage({
           <StarDust />
           <AnimalAvatar animal={animal} size={96} />
           <h2 className="my-profile__name">{nickname}</h2>
-
-          {editing ? (
-            <div className="my-profile__edit">
-              <input
-                className="input"
-                value={draft}
-                maxLength={STATUS_MAX}
-                placeholder="상태 메시지"
-                autoFocus
-                aria-label="상태 메시지 입력"
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void saveStatus();
-                  if (e.key === 'Escape') setEditing(false);
-                }}
-              />
-              <div className="my-profile__edit-actions">
-                <button className="btn btn--primary btn--sm" onClick={() => void saveStatus()}>
-                  저장
-                </button>
-                <button className="btn btn--ghost btn--sm" onClick={() => setEditing(false)}>
-                  취소
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              className={`my-profile__status${status ? '' : ' is-empty'}`}
-              onClick={startEdit}
-              aria-label="상태 메시지 편집"
-            >
-              {status || '상태 메시지 추가'}
-            </button>
-          )}
-          {statusError && <p className="field__help field__help--error">{statusError}</p>}
         </div>
 
         <div className="bottom-actions bottom-actions--stack">
-          <button className="btn btn--primary btn--block" onClick={onEditCard}>
-            🪪 내 페르소나 카드 보기·고치기
-          </button>
-          <button className="btn btn--ghost btn--block" onClick={onRetakeQuestions}>
-            질문 다시 답하고 페르소나 새로 만들기
-          </button>
           <button className="btn btn--ghost btn--block" onClick={openBlocks}>
             🚫 차단한 사람
           </button>

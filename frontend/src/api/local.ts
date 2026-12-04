@@ -1,6 +1,5 @@
 import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
 import { REPORT_DETAIL_MAX, REPORT_REASONS } from '../data/reportReasons';
-import { normalizeCard, validateCard, type CardEdit } from '../lib/cardEdit';
 import { icebreakers } from '../lib/icebreakers';
 import { QUESTIONS } from '../data/questions';
 import { addMessages, createRoom, makeMessage, startRealChat, visibleMessages } from '../lib/chatRoom';
@@ -28,7 +27,6 @@ import {
   type Session,
 } from './types';
 
-const STATUS_MAX = 60;
 /** 데모 모드의 하루 프로필 제한 (서버 기본값과 같음) */
 export const DEMO_DAILY_LIMIT = 10;
 /** 한국 시간 기준 날짜 (서버 kstDay와 같음) */
@@ -114,15 +112,6 @@ export class LocalApi implements Api {
     this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal };
     this.draftPassword = password;
     return this.draft;
-  }
-
-  async getStatus(): Promise<string> {
-    return this.state.status;
-  }
-
-  async setStatus(text: string): Promise<void> {
-    const status = text.trim().slice(0, STATUS_MAX);
-    this.commit({ ...this.state, status });
   }
 
   async login(nickname: string, password: string): Promise<Session> {
@@ -370,19 +359,6 @@ export class LocalApi implements Api {
   async unblock(targetId: string) {
     this.requireUser();
     this.commit({ ...this.state, blocked: this.state.blocked.filter((id) => id !== targetId) });
-  }
-
-  async updatePersona(input: CardEdit): Promise<CardEdit> {
-    const u = this.requireUser();
-    const card = normalizeCard(input);
-    const problem = validateCard(card);
-    if (problem) {
-      const code = problem.code === 'personal_info' ? 'personal_info' : 'invalid_card';
-      throw new ApiError(422, code, problem.message, { field: problem.field, reason: problem.code });
-    }
-    const { intro, ...persona } = card;
-    this.commit({ ...this.state, user: { ...u, persona }, status: intro });
-    return card;
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {

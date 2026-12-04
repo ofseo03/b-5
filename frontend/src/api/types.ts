@@ -1,5 +1,4 @@
 import type { ReportReason } from '../data/reportReasons';
-import type { CardEdit } from '../lib/cardEdit';
 import type { AnimalId, Answer, ChatMessage, PersonaCard } from '../types';
 
 /** 백엔드 API(backend/README.md)와 같은 모양의 데이터 */
@@ -115,9 +114,6 @@ export interface Api {
   restore(): Promise<Session | null>;
   signUp(nickname: string, animal: AnimalId, password: string): Promise<Me>;
   login(nickname: string, password: string): Promise<Session>;
-  /** 내 상태 메시지 (한 줄 소개). 서버 모드에서는 페르소나 카드의 intro */
-  getStatus(): Promise<string>;
-  setStatus(text: string): Promise<void>;
   /** 온보딩 진행 상태: 대기 중 꼬리 질문 또는 다음 질문 */
   getOnboarding(): Promise<OnboardingState>;
   /** 온보딩 답변 하나를 제출 — 꼬리 질문/다음 질문/완료를 응답으로 받는다 */
@@ -138,8 +134,6 @@ export interface Api {
   /** 요청을 받은 사람(partner)이 거절한다. 방이 닫힌다 */
   declineReal(roomId: string): Promise<void>;
   leave(roomId: string): Promise<void>;
-  /** 카드를 직접 고친다 (5칸 + 한 줄 소개). 개인정보·단정 표현은 거절 */
-  updatePersona(card: CardEdit): Promise<CardEdit>;
   /** 비밀번호 바꾸기. 서버 모드에서는 다른 기기가 로그아웃된다 */
   changePassword(currentPassword: string, newPassword: string): Promise<void>;
   /** 차단: 열린 방이 닫히고, 서로 추천에 나오지 않는다. 상대에게 알리지 않는다 */

@@ -50,7 +50,7 @@ export function Explore({
   queue: Recommendation[];
   rooms: RoomView[];
   /** 내 프로필 (상하 스와이프 미리보기용) */
-  me: { nickname: string; animal: AnimalId; status: string } | null;
+  me: { nickname: string; animal: AnimalId } | null;
   onSwipe: (profileId: string, liked: boolean) => Promise<boolean> | boolean | void;
   onResetPassed: () => void;
   hasPassed: boolean;
@@ -342,7 +342,6 @@ export function Explore({
               <div className="nav-preview__me">
                 <AnimalAvatar animal={me.animal} size={56} />
                 <strong className="nav-preview__name">{me.nickname}</strong>
-                {me.status && <span className="nav-preview__status">{me.status}</span>}
               </div>
             )}
           </div>

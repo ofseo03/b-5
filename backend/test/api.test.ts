@@ -403,48 +403,6 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
   });
 
-  describe('카드 직접 수정', () => {
-    const card = {
-      hobbies: ['카페 탐방', ' 독서 ', '독서'],
-      personality: ['답변에서 천천히 친해지는 경향이 보여요.'],
-      tone: '다정하고 부드러운 말투',
-      values: ['배려'],
-      ideal: '전시 보고 카페에서 이야기 나누기',
-      intro: '주말엔 카페에서 책 읽어요',
-    };
-    const put = (auth: object, body: object) => request(app).put('/api/me/persona').set(auth).send(body);
-
-    it('고친 카드와 한 줄 소개를 저장하고, 다른 사람 추천에도 소개가 보인다', async () => {
-      const me = await onboard(app, '산책하는 수달');
-      const res = await put(me.auth, card).expect(200);
-      expect(res.body.persona).toEqual({ ...card, hobbies: ['카페 탐방', '독서'] });
-      expect((await request(app).get('/api/me').set(me.auth)).body.persona.intro).toBe('주말엔 카페에서 책 읽어요');
-      const other = await onboard(app, '책 읽는 곰');
-      const recs = (await request(app).get('/api/recommendations').set(other.auth)).body.items;
-      expect(recs.find((x: { profile: { id: string } }) => x.profile.id === me.user.id).profile.intro).toBe('주말엔 카페에서 책 읽어요');
-    });
-
-    it('개인정보·단정 표현·항목 수를 검사한다', async () => {
-      const me = await onboard(app);
-      const pii = await put(me.auth, { ...card, intro: '인스타 @bfive_otter 놀러 와요' }).expect(422);
-      expect(pii.body.error).toMatchObject({ code: 'personal_info', details: { field: 'intro' } });
-      const label = await put(me.auth, { ...card, personality: ['당신은 외향형입니다'] }).expect(422);
-      expect(label.body.error).toMatchObject({ code: 'invalid_card', details: { field: 'personality', reason: 'assertive_label' } });
-      const none = await put(me.auth, { ...card, personality: ['  '] }).expect(422);
-      expect(none.body.error.details).toMatchObject({ field: 'personality', reason: 'too_few' });
-      const many = await put(me.auth, { ...card, hobbies: ['a', 'b', 'c', 'd', 'e', 'f'] }).expect(422);
-      expect(many.body.error.details).toMatchObject({ field: 'hobbies', reason: 'too_many' });
-      await put(me.auth, { ...card, tone: '' }).expect(422);
-      // 실패한 수정은 카드를 바꾸지 않는다
-      expect((await request(app).get('/api/me').set(me.auth)).body.persona.intro).toBe('');
-    });
-
-    it('페르소나를 만들기 전에는 고칠 수 없다', async () => {
-      const { auth } = await signUp(app);
-      expect((await put(auth, card).expect(409)).body.error.code).toBe('persona_required');
-    });
-  });
-
   describe('신고 · 차단', () => {
     const recIds = async (auth: object) =>
       (await request(app).get('/api/recommendations').set(auth)).body.items.map((x: { profile: { id: string } }) => x.profile.id);

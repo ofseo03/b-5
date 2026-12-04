@@ -1537,7 +1537,7 @@ p {
   margin-right: 6px;
 }
 
-/* 내 카드 탭: 프로필 이미지 + 닉네임 + 상태 메시지 */
+/* 내 카드 탭: 프로필 이미지 + 닉네임 */
 .my-profile {
   display: flex;
   flex-direction: column;
@@ -1565,37 +1565,6 @@ p {
   font-size: 22px;
   font-weight: 800;
 }
-.my-profile__status {
-  border: none;
-  background: none;
-  color: var(--ink);
-  font-size: 14px;
-  padding: 4px 10px;
-  border-radius: 10px;
-  max-width: 100%;
-}
-.my-profile__status:hover {
-  background: rgba(255, 255, 255, 0.06);
-}
-.my-profile__status.is-empty {
-  color: var(--muted);
-}
-.my-profile__edit {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  max-width: 320px;
-}
-.my-profile__edit .input {
-  background: rgba(16, 16, 21, 0.65);
-}
-.my-profile__edit-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: center;
-}
-
 /* ---------- sheet ---------- */
 .sheet-backdrop {
   position: fixed;
@@ -2033,34 +2002,6 @@ p {
 }
 .blocked-item__body p {
   margin: 2px 0 0;
-}
-
-/* 페르소나 카드 고치기 */
-.edit-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: 6px;
-}
-.edit-row > .input {
-  flex: 1;
-}
-.tags {
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 13px;
-  background: var(--ai-soft);
 }
 
 /* 첫 마디 추천 */

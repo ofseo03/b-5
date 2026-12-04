@@ -121,11 +121,6 @@ export class MemoryStore implements Store {
     this.personas.set(userId, { ...persona, intro: prev?.intro ?? null });
   }
 
-  async updatePersonaCard(userId: string, card: PersonaCard, intro: string | null) {
-    if (!this.personas.has(userId)) throw new RuleError('invalid', 'persona not found');
-    this.personas.set(userId, { ...card, intro });
-  }
-
   async getPersona(userId: string) {
     return this.personas.get(userId) ?? null;
   }

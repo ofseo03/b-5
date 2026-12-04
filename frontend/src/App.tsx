@@ -9,7 +9,6 @@ import { clearReadRooms } from './lib/unread';
 import { Explore } from './screens/Explore';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
-import { PersonaEditor } from './screens/PersonaEditor';
 import { Questionnaire } from './screens/Questionnaire';
 import type { AnimalId, PersonaCard } from './types';
 
@@ -19,7 +18,6 @@ type View =
   | { name: 'onboarding' }
   | { name: 'questions' }
   | { name: 'main'; tab: Tab }
-  | { name: 'editCard' }
   | { name: 'chat'; roomId: string };
 
 /** 뷰 전환 방향: 온보딩 → 질문 → 메인 → 채팅방 순서의 push/pop */
@@ -27,7 +25,6 @@ const VIEW_ORDER: Record<string, number> = {
   onboarding: 0,
   questions: 1,
   main: 2,
-  editCard: 3,
   chat: 3,
 };
 
@@ -36,7 +33,6 @@ function viewDirOf(from: string, to: string): TrDir {
   const a = VIEW_ORDER[from];
   const b = VIEW_ORDER[to];
   if (a === undefined || b === undefined) return 'fade';
-  if (from === 'main' && to === 'questions') return 'forward'; // 페르소나 다시 답변
   return b > a ? 'forward' : 'back';
 }
 
@@ -60,20 +56,7 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   /** 오늘 남은 프로필 수 (서버 하루 제한) */
   const [daily, setDaily] = useState<DailyQuota | null>(null);
-  const [myStatus, setMyStatus] = useState('');
   const swipingIds = useRef(new Set<string>());
-
-  useEffect(() => {
-    void api
-      .getStatus()
-      .then(setMyStatus)
-      .catch(() => undefined);
-  }, [api]);
-
-  const handleSetStatus = async (text: string) => {
-    await api.setStatus(text);
-    setMyStatus(text);
-  };
 
   const fail = (err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -130,7 +113,6 @@ export default function App() {
   const handleSignUp = async (nickname: string, animal: AnimalId, password: string) => {
     const user = await api.signUp(nickname, animal, password);
     setHasPassed(false);
-    setMyStatus('');
     setSession({ user, persona: null });
     setView({ name: 'questions' });
   };
@@ -138,10 +120,6 @@ export default function App() {
   const handleLogin = async (nickname: string, password: string) => {
     const s = await api.login(nickname, password);
     setHasPassed(false);
-    void api
-      .getStatus()
-      .then(setMyStatus)
-      .catch(() => setMyStatus(''));
     setSession(s);
     setView(s.persona ? { name: 'main', tab: 'explore' } : { name: 'questions' });
   };
@@ -184,7 +162,6 @@ export default function App() {
     setSession(null);
     setQueue([]);
     setRooms([]);
-    setMyStatus('');
     setHasPassed(false);
     setView({ name: 'onboarding' });
   };
@@ -210,23 +187,6 @@ export default function App() {
           onDone={handleAnswers}
           onBack={() => setView(session?.persona ? { name: 'main', tab: 'me' } : { name: 'onboarding' })}
           onContinue={() => setView({ name: 'main', tab: 'explore' })}
-        />
-      ) : null;
-      break;
-    case 'editCard':
-      content = session?.persona ? (
-        <PersonaEditor
-          user={session.user}
-          persona={{ ...session.persona, intro: myStatus }}
-          onSave={(card) => api.updatePersona(card)}
-          onDone={(card) => {
-            const { intro, ...persona } = card;
-            setSession((s) => (s ? { ...s, persona } : s));
-            setMyStatus(intro);
-            setNotice('카드를 고쳤어요.');
-            setView({ name: 'main', tab: 'me' });
-          }}
-          onCancel={() => setView({ name: 'main', tab: 'me' })}
         />
       ) : null;
       break;
@@ -271,7 +231,7 @@ export default function App() {
               }}
               queue={queue}
               rooms={rooms}
-              me={session ? { nickname: session.user.nickname, animal: session.user.animal, status: myStatus } : null}
+              me={session ? { nickname: session.user.nickname, animal: session.user.animal } : null}
               onSwipe={handleSwipe}
               hasPassed={hasPassed}
               onResetPassed={async () => {
@@ -295,13 +255,9 @@ export default function App() {
             <MyPage
               nickname={session.user.nickname}
               animal={session.user.animal}
-              status={myStatus}
               exploreProfile={queue[0]?.profile ?? null}
-              onSetStatus={handleSetStatus}
               onBack={() => setView({ name: 'main', tab: 'explore' })}
-              onRetakeQuestions={() => setView({ name: 'questions' })}
               onReset={handleReset}
-              onEditCard={() => setView({ name: 'editCard' })}
               accounts={api.mode === 'remote'}
               onChangePassword={(current, next) => api.changePassword(current, next)}
               loadBlocks={() => api.listBlocks()}

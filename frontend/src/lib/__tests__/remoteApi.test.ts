@@ -65,18 +65,6 @@ describe('RemoteApi — 백엔드 API 모양', () => {
     ]);
   });
 
-  it('상태 메시지는 카드의 한 줄 소개로 저장한다 (GET /api/me → PUT /api/me/persona)', async () => {
-    const card = { hobbies: ['독서'], personality: ['천천히 친해져요'], tone: '다정한 말투', values: [], ideal: '' };
-    const calls = fakeServer({
-      'GET /api/me': () => ({ user: { id: 'u1', nickname: '홍길동', animal: 'cat' }, persona: { ...card, intro: '예전 소개' } }),
-      'PUT /api/me/persona': () => ({ persona: { ...card, intro: '새 소개' } }),
-    });
-    const api = new RemoteApi('http://api.test');
-    expect(await api.getStatus()).toBe('예전 소개');
-    await api.setStatus('새 소개');
-    expect(calls.at(-1)).toMatchObject({ method: 'PUT', path: '/api/me/persona', body: { ...card, intro: '새 소개' } });
-  });
-
   it('비밀번호를 바꾸면 새 토큰으로 이어간다', async () => {
     const seen: string[] = [];
     vi.stubGlobal(

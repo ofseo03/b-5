@@ -9,8 +9,6 @@ export interface AppState {
   user: UserProfile | null;
   /** 계정 비밀번호 (숫자) */
   password: string | null;
-  /** 상태 메시지 (한 줄 소개) */
-  status: string;
   /** 넘긴(Yes/No) 프로필 id */
   swiped: { profileId: string; liked: boolean }[];
   rooms: ChatRoom[];
@@ -27,7 +25,6 @@ const KEY = 'b-five:v1';
 export const EMPTY_STATE: AppState = {
   user: null,
   password: null,
-  status: '',
   swiped: [],
   rooms: [],
   blocked: [],
@@ -43,7 +40,6 @@ export function loadState(): AppState {
     return {
       user: parsed.user ?? null,
       password: typeof parsed.password === 'string' ? parsed.password : null,
-      status: typeof parsed.status === 'string' ? parsed.status : '',
       swiped: parsed.swiped ?? [],
       rooms: parsed.rooms ?? [],
       blocked: parsed.blocked ?? [],

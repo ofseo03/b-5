@@ -103,19 +103,6 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect((await api.listBlocks()).map((b) => b.profile.id)).toEqual(['mock-hong']);
   });
 
-  it('카드를 직접 고치면 저장되고, 한 줄 소개는 상태 메시지가 된다. 개인정보·단정 표현은 거절', async () => {
-    const api = await ready();
-    const before = (await api.restore())!.persona!;
-    const saved = await api.updatePersona({ ...before, intro: ' 주말엔 카페에서 책 읽어요 ', hobbies: ['보드게임', '보드게임'] });
-    expect(saved).toMatchObject({ intro: '주말엔 카페에서 책 읽어요', hobbies: ['보드게임'] });
-    expect(await api.getStatus()).toBe('주말엔 카페에서 책 읽어요');
-    expect((await api.restore())!.persona!.hobbies).toEqual(['보드게임']);
-    await expect(api.updatePersona({ ...saved, intro: '010-1234-5678로 연락 주세요' })).rejects.toMatchObject({ code: 'personal_info' });
-    await expect(api.updatePersona({ ...saved, personality: ['당신은 외향형입니다'] })).rejects.toMatchObject({
-      details: { reason: 'assertive_label' },
-    });
-  });
-
   it('비밀번호 바꾸기: 지금 비밀번호가 맞아야 하고, 새 비밀번호로 로그인된다', async () => {
     const api = await ready();
     await expect(api.changePassword('999999', '24681357')).rejects.toMatchObject({ code: 'wrong_password' });
