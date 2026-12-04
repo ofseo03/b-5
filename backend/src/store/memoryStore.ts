@@ -45,17 +45,25 @@ export class MemoryStore implements Store {
     if (!seed) return;
     MOCK_PROFILES.forEach((p, i) => {
       const id = MOCK_USER_IDS[p.id];
-      this.users.set(id, { id, nickname: p.nickname, animal: p.animal, isMock: true, createdAt: new Date(2026, 0, 1, 0, i) });
+      this.users.set(id, { id, nickname: p.nickname, animal: p.animal, isMock: true, sessionVersion: 0, createdAt: new Date(2026, 0, 1, 0, i) });
       this.personas.set(id, { ...p.persona, intro: p.intro });
     });
   }
 
   async createUser(nickname: string, animal: AnimalId, passwordHash: string): Promise<User> {
     if (await this.getUserByNickname(nickname)) throw new RuleError('invalid', 'nickname already taken');
-    const user: User = { id: randomUUID(), nickname, animal, isMock: false, createdAt: new Date() };
+    const user: User = { id: randomUUID(), nickname, animal, isMock: false, sessionVersion: 0, createdAt: new Date() };
     this.users.set(user.id, user);
     this.passwordHashes.set(user.id, passwordHash);
     return user;
+  }
+
+  async setPasswordHash(userId: string, passwordHash: string) {
+    const user = this.users.get(userId);
+    if (!user) throw new RuleError('invalid', 'user not found');
+    this.passwordHashes.set(userId, passwordHash);
+    user.sessionVersion += 1;
+    return user.sessionVersion;
   }
 
   async getUserByNickname(nickname: string) {
@@ -111,6 +119,11 @@ export class MemoryStore implements Store {
     this.answers.set(userId, answers);
     const prev = this.personas.get(userId);
     this.personas.set(userId, { ...persona, intro: prev?.intro ?? null });
+  }
+
+  async updatePersonaCard(userId: string, card: PersonaCard, intro: string | null) {
+    if (!this.personas.has(userId)) throw new RuleError('invalid', 'persona not found');
+    this.personas.set(userId, { ...card, intro });
   }
 
   async getPersona(userId: string) {

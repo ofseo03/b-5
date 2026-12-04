@@ -51,11 +51,15 @@ export function createApp(
 
   const authed = (req: Request, _res: Response, next: NextFunction) => {
     const header = req.headers.authorization;
-    const userId = signer.verify(header?.startsWith('Bearer ') ? header.slice(7) : null);
-    if (!userId) return next(new HttpError(401, 'unauthorized', '다시 시작해 주세요.'));
+    const token = signer.verify(header?.startsWith('Bearer ') ? header.slice(7) : null);
+    if (!token) return next(new HttpError(401, 'unauthorized', '다시 시작해 주세요.'));
     service
-      .requireUser(userId)
+      .requireUser(token.userId)
       .then((user) => {
+        // 비밀번호를 바꾼 뒤에는 예전 토큰(다른 기기)을 받지 않는다
+        if (user.sessionVersion !== token.version) {
+          throw new HttpError(401, 'session_expired', '비밀번호가 바뀌어 다시 로그인해 주세요.');
+        }
         (req as Authed).user = user;
         next();
       })
@@ -86,7 +90,7 @@ export function createApp(
         .object({ nickname: z.string(), animal: z.string(), password: z.string() })
         .parse(req.body);
       const user = await service.createUser(body.nickname, body.animal, body.password);
-      res.status(201).json({ user: userDto(user), token: signer.sign(user.id) });
+      res.status(201).json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
 
@@ -95,7 +99,7 @@ export function createApp(
     wrap(async (req, res) => {
       const body = z.object({ nickname: z.string(), password: z.string() }).parse(req.body);
       const user = await service.login(body.nickname, body.password);
-      res.json({ user: userDto(user), token: signer.sign(user.id) });
+      res.json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
 
@@ -109,12 +113,44 @@ export function createApp(
     }),
   );
 
+  app.put(
+    '/api/me/password',
+    authed,
+    wrap(async (req, res) => {
+      const body = z.object({ currentPassword: z.string(), newPassword: z.string() }).parse(req.body);
+      const version = await service.changePassword(req.user, body.currentPassword, body.newPassword);
+      // 지금 기기는 새 토큰으로 계속 로그인 상태를 유지한다
+      res.json({ token: signer.sign(req.user.id, version) });
+    }),
+  );
+
   app.delete(
     '/api/me',
     authed,
     wrap(async (req, res) => {
       await service.store.deleteUser(req.user.id);
       res.status(204).end();
+    }),
+  );
+
+  // 카드 직접 수정 (취미·성격·말투·가치관·하루 + 한 줄 소개)
+  app.put(
+    '/api/me/persona',
+    authed,
+    wrap(async (req, res) => {
+      const list = z.array(z.string()).max(10);
+      const body = z
+        .object({
+          hobbies: list,
+          personality: list,
+          values: list,
+          tone: z.string(),
+          ideal: z.string().default(''),
+          intro: z.string().default(''),
+        })
+        .parse(req.body);
+      const persona = await service.updatePersona(req.user, body);
+      res.json({ persona: personaDto(persona) });
     }),
   );
 

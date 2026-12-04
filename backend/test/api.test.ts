@@ -98,6 +98,50 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
   });
 
+  describe('로그인 시도 제한', () => {
+    it('같은 닉네임으로 5번 틀리면 맞는 비밀번호도 잠시 막히고, 성공하면 다시 센다', async () => {
+      await signUp(app, '잠금수달');
+      for (let i = 0; i < 4; i++) await login(app, '잠금수달', '000000').expect(401);
+      await login(app, '잠금수달', '123456').expect(200); // 성공하면 초기화
+      for (let i = 0; i < 5; i++) await login(app, '잠금수달', '000000').expect(401);
+      const locked = await login(app, '잠금수달', '123456').expect(429);
+      expect(locked.body.error).toMatchObject({ code: 'too_many_attempts', details: { retryAfterSeconds: expect.any(Number) } });
+      // 다른 닉네임에는 영향이 없다
+      await signUp(app, '다른수달');
+      await login(app, '다른수달', '123456').expect(200);
+    });
+  });
+
+  describe('비밀번호 바꾸기', () => {
+    const change = (auth: object, currentPassword: string, newPassword: string) =>
+      request(app).put('/api/me/password').set(auth).send({ currentPassword, newPassword });
+
+    it('지금 비밀번호가 맞으면 바뀌고, 새 비밀번호로만 로그인된다', async () => {
+      const { auth } = await signUp(app, '비번수달');
+      await change(auth, '123456', '24681357').expect(200);
+      await login(app, '비번수달', '123456').expect(401);
+      await login(app, '비번수달', '24681357').expect(200);
+    });
+
+    it('비밀번호를 바꾸면 다른 기기는 로그아웃되고, 지금 기기는 새 토큰으로 이어진다', async () => {
+      const { auth } = await signUp(app, '두기기수달');
+      const other = { Authorization: `Bearer ${(await login(app, '두기기수달', '123456').expect(200)).body.token}` };
+      const res = await change(auth, '123456', '24681357').expect(200);
+      const expired = await request(app).get('/api/me').set(other).expect(401);
+      expect(expired.body.error.code).toBe('session_expired');
+      await request(app).get('/api/me').set(auth).expect(401);
+      await request(app).get('/api/me').set({ Authorization: `Bearer ${res.body.token}` }).expect(200);
+    });
+
+    it('지금 비밀번호가 틀리거나, 정책에 안 맞거나, 같은 비밀번호면 거절한다', async () => {
+      const { auth } = await signUp(app, '비번곰');
+      expect((await change(auth, '999999', '24681357').expect(403)).body.error.code).toBe('wrong_password');
+      expect((await change(auth, '123456', '12ab').expect(422)).body.error.code).toBe('invalid_password');
+      expect((await change(auth, '123456', '123456').expect(422)).body.error.code).toBe('same_password');
+      await login(app, '비번곰', '123456').expect(200);
+    });
+  });
+
   describe('가입 질문 · 페르소나 (순차 온보딩)', () => {
     it('질문은 자유 서술 전용이고, 텍스트 없는 답변은 거절한다', async () => {
       // 질문 DTO에 선택지 관련 필드가 없다
@@ -359,6 +403,48 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
   });
 
+  describe('카드 직접 수정', () => {
+    const card = {
+      hobbies: ['카페 탐방', ' 독서 ', '독서'],
+      personality: ['답변에서 천천히 친해지는 경향이 보여요.'],
+      tone: '다정하고 부드러운 말투',
+      values: ['배려'],
+      ideal: '전시 보고 카페에서 이야기 나누기',
+      intro: '주말엔 카페에서 책 읽어요',
+    };
+    const put = (auth: object, body: object) => request(app).put('/api/me/persona').set(auth).send(body);
+
+    it('고친 카드와 한 줄 소개를 저장하고, 다른 사람 추천에도 소개가 보인다', async () => {
+      const me = await onboard(app, '산책하는 수달');
+      const res = await put(me.auth, card).expect(200);
+      expect(res.body.persona).toEqual({ ...card, hobbies: ['카페 탐방', '독서'] });
+      expect((await request(app).get('/api/me').set(me.auth)).body.persona.intro).toBe('주말엔 카페에서 책 읽어요');
+      const other = await onboard(app, '책 읽는 곰');
+      const recs = (await request(app).get('/api/recommendations').set(other.auth)).body.items;
+      expect(recs.find((x: { profile: { id: string } }) => x.profile.id === me.user.id).profile.intro).toBe('주말엔 카페에서 책 읽어요');
+    });
+
+    it('개인정보·단정 표현·항목 수를 검사한다', async () => {
+      const me = await onboard(app);
+      const pii = await put(me.auth, { ...card, intro: '인스타 @bfive_otter 놀러 와요' }).expect(422);
+      expect(pii.body.error).toMatchObject({ code: 'personal_info', details: { field: 'intro' } });
+      const label = await put(me.auth, { ...card, personality: ['당신은 외향형입니다'] }).expect(422);
+      expect(label.body.error).toMatchObject({ code: 'invalid_card', details: { field: 'personality', reason: 'assertive_label' } });
+      const none = await put(me.auth, { ...card, personality: ['  '] }).expect(422);
+      expect(none.body.error.details).toMatchObject({ field: 'personality', reason: 'too_few' });
+      const many = await put(me.auth, { ...card, hobbies: ['a', 'b', 'c', 'd', 'e', 'f'] }).expect(422);
+      expect(many.body.error.details).toMatchObject({ field: 'hobbies', reason: 'too_many' });
+      await put(me.auth, { ...card, tone: '' }).expect(422);
+      // 실패한 수정은 카드를 바꾸지 않는다
+      expect((await request(app).get('/api/me').set(me.auth)).body.persona.intro).toBe('');
+    });
+
+    it('페르소나를 만들기 전에는 고칠 수 없다', async () => {
+      const { auth } = await signUp(app);
+      expect((await put(auth, card).expect(409)).body.error.code).toBe('persona_required');
+    });
+  });
+
   describe('신고 · 차단', () => {
     const recIds = async (auth: object) =>
       (await request(app).get('/api/recommendations').set(auth)).body.items.map((x: { profile: { id: string } }) => x.profile.id);
@@ -471,6 +557,23 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true });
     return { me, roomId: body.room.id as string };
   }
+});
+
+describe('로그인 시도 제한 (시간)', () => {
+  it('15분이 지나면 다시 시도할 수 있다', async () => {
+    let now = new Date('2026-12-01T00:00:00Z');
+    const app = createApp(
+      new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { now: () => now }),
+      new TokenSigner('t'),
+    );
+    await signUp(app, '시간수달');
+    for (let i = 0; i < 5; i++) await login(app, '시간수달', '000000').expect(401);
+    await login(app, '시간수달', '123456').expect(429);
+    now = new Date('2026-12-01T00:14:00Z');
+    await login(app, '시간수달', '123456').expect(429);
+    now = new Date('2026-12-01T00:15:01Z');
+    await login(app, '시간수달', '123456').expect(200);
+  });
 });
 
 describe('하루 프로필 제한', () => {

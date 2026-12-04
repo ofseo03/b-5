@@ -71,6 +71,27 @@ describe('실시간 전달 (WebSocket)', () => {
     b.ws.close();
   });
 
+  it('비밀번호를 바꾸면 예전 토큰으로 연결된 기기는 끊긴다', async () => {
+    const signer = new TokenSigner('test');
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter());
+    const app = createApp(service, signer);
+    server = createServer(app);
+    rt = attachRealtime(server, service, signer);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+
+    const me = await onboard(app, '두기기수달');
+    const other = await connect(port, me.token);
+    const closed = new Promise((r) => other.ws.on('close', (c) => r(c)));
+    const res = await request(app).put('/api/me/password').set(me.auth).send({ currentPassword: '123456', newPassword: '24681357' });
+    expect(res.status).toBe(200);
+    expect(await closed).toBe(4401);
+    // 새 토큰으로는 다시 연결된다
+    const fresh = await connect(port, res.body.token);
+    expect(fresh.ws.readyState).toBe(fresh.ws.OPEN);
+    fresh.ws.close();
+  });
+
   it('토큰이 없으면 연결을 끊는다', async () => {
     const signer = new TokenSigner('test');
     const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter());

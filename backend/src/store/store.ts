@@ -24,6 +24,8 @@ export interface Store {
   /** 닉네임(ID)으로 자격 증명 조회. 없으면 null */
   getUserByNickname(nickname: string): Promise<{ user: User; passwordHash: string } | null>;
   getUser(id: string): Promise<User | null>;
+  /** 비밀번호 해시를 바꾸고 세션 버전을 올린다 (다른 기기 로그아웃). 새 세션 버전을 돌려준다 */
+  setPasswordHash(userId: string, passwordHash: string): Promise<number>;
   /** 사용자와 관련 데이터를 모두 지운다 */
   deleteUser(id: string): Promise<void>;
 
@@ -32,6 +34,8 @@ export interface Store {
   deleteOnboardingDraft(userId: string): Promise<void>;
 
   savePersona(userId: string, answers: Answer[], persona: PersonaCard): Promise<void>;
+  /** 사용자가 고친 카드와 한 줄 소개를 저장한다 (가입 답변은 그대로) */
+  updatePersonaCard(userId: string, card: PersonaCard, intro: string | null): Promise<void>;
   getPersona(userId: string): Promise<Persona | null>;
 
   /** 추천 목록. includeMock이 false면 가상 프로필을 뺀다 */

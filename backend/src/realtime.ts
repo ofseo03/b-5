@@ -12,14 +12,18 @@ import type { BFiveService, ServiceEvent } from './service.js';
 export function attachRealtime(server: Server, service: BFiveService, signer: TokenSigner) {
   const wss = new WebSocketServer({ server, path: '/ws' });
   const sockets = new Map<string, Set<WebSocket>>();
+  /** 연결마다 토큰의 세션 버전 */
+  const versions = new WeakMap<WebSocket, number>();
 
-  wss.on('connection', (ws, req) => {
-    const token = new URL(req.url ?? '', 'http://localhost').searchParams.get('token');
-    const userId = signer.verify(token);
-    if (!userId) {
+  wss.on('connection', async (ws, req) => {
+    const token = signer.verify(new URL(req.url ?? '', 'http://localhost').searchParams.get('token'));
+    const user = token ? await service.requireUser(token.userId).catch(() => null) : null;
+    if (!token || !user || user.sessionVersion !== token.version) {
       ws.close(4401, 'unauthorized');
       return;
     }
+    const userId = token.userId;
+    versions.set(ws, token.version);
     const set = sockets.get(userId) ?? new Set();
     set.add(ws);
     sockets.set(userId, set);
@@ -33,6 +37,11 @@ export function attachRealtime(server: Server, service: BFiveService, signer: To
   const onEvent = (e: ServiceEvent) => {
     const targets = sockets.get(e.userId);
     if (!targets) return;
+    if (e.type === 'session') {
+      // 비밀번호가 바뀌기 전 토큰으로 연결된 기기를 끊는다
+      for (const ws of targets) if ((versions.get(ws) ?? 0) < e.version) ws.close(4401, 'session_expired');
+      return;
+    }
     const payload =
       e.type === 'message'
         ? { type: 'message', roomId: e.roomId, message: messageDto(e.message, e.userId) }

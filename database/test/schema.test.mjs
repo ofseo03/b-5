@@ -242,7 +242,13 @@ describe('채팅방', () => {
   });
 });
 
-describe('온보딩 진행 상태', () => {
+describe('세션 버전 · 온보딩 진행 상태', () => {
+  it('세션 버전은 0에서 시작하고 음수가 될 수 없다', async () => {
+    const me = await newUser();
+    expect((await db.query('SELECT session_version FROM users WHERE id = $1', [me])).rows[0].session_version).toBe(0);
+    await expect(db.query('UPDATE users SET session_version = -1 WHERE id = $1', [me])).rejects.toThrow();
+  });
+
   it('온보딩 진행 상태를 JSON으로 저장하고, 사용자를 지우면 같이 지워진다', async () => {
     const me = await newUser();
     const draft = { answers: [{ questionId: 'weekend', text: '카페' }], card: { hobbies: ['카페'] }, pendingFollowUp: null, followUpsUsed: 0 };

@@ -3,6 +3,7 @@ import { RuleError, type Answer, type Message, type Persona, type Room, type Use
 import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { josa } from './domain/josa.js';
+import { normalizeCard, validateCard, type CardEdit } from './domain/cardEdit.js';
 import { icebreakers } from './domain/icebreakers.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import {
@@ -16,6 +17,7 @@ import type { AnimalId, MockProfile, Question } from './domain/types.js';
 import { canSee, canSeeRoom } from './domain/visibility.js';
 import { QUESTION_SECTION, type CardWriter, type Section, type SectionResult } from './persona/cardWriter.js';
 import type { PersonaEngine } from './persona/engine.js';
+import { LoginLimiter } from './loginLimiter.js';
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './password.js';
 import type { OnboardingDraft, Store } from './store/store.js';
 
@@ -67,7 +69,9 @@ export class HttpError extends Error {
 
 export type ServiceEvent =
   | { type: 'message'; userId: string; roomId: string; message: Message }
-  | { type: 'room'; userId: string; room: Room };
+  | { type: 'room'; userId: string; room: Room }
+  /** 비밀번호가 바뀌어 세션 버전이 올랐다: 그보다 낮은 버전의 실시간 연결은 끊는다 */
+  | { type: 'session'; userId: string; version: number };
 
 const ANIMALS: AnimalId[] = ['cat', 'dog', 'rabbit', 'fox', 'bear', 'penguin', 'hamster', 'otter'];
 const TEXT_MAX = 200;
@@ -82,6 +86,9 @@ export interface ServiceOptions {
   now?: () => Date;
   /** 가상 프로필(홍길동 등)을 추천·스와이프에 보여 줄지 (기본 true) */
   showMockProfiles?: boolean;
+  /** 로그인 시도 제한: window 안에 이만큼 틀리면 잠시 막는다 (기본 5번 / 15분) */
+  loginMaxAttempts?: number;
+  loginWindowMs?: number;
 }
 
 export interface DailyQuota {
@@ -97,13 +104,31 @@ export function kstDay(date: Date): string {
 
 export class BFiveService {
   readonly events = new EventEmitter();
+  private loginLimiter: LoginLimiter;
 
   constructor(
     readonly store: Store,
     private engine: PersonaEngine,
     private cardWriter: CardWriter,
     private options: ServiceOptions = {},
-  ) {}
+  ) {
+    this.loginLimiter = new LoginLimiter(
+      options.loginMaxAttempts ?? 5,
+      options.loginWindowMs ?? 15 * 60 * 1000,
+      () => options.now?.() ?? new Date(),
+    );
+  }
+
+  /** 너무 많이 틀렸으면 429 */
+  private checkAttempts(key: string) {
+    const wait = this.loginLimiter.retryAfterMs(key);
+    if (wait > 0) {
+      const minutes = Math.max(1, Math.ceil(wait / 60000));
+      throw new HttpError(429, 'too_many_attempts', `비밀번호를 여러 번 틀렸어요. ${minutes}분 뒤에 다시 시도해 주세요.`, {
+        retryAfterSeconds: Math.ceil(wait / 1000),
+      });
+    }
+  }
 
   // ---------------------------------------------------------------- users
   async createUser(nickname: string, animal: string, password: string): Promise<User> {
@@ -123,10 +148,42 @@ export class BFiveService {
 
   /** 닉네임(ID) + 비밀번호 로그인 */
   async login(nickname: string, password: string): Promise<User> {
-    const credential = await this.store.getUserByNickname((nickname ?? '').trim());
+    const name = (nickname ?? '').trim();
+    // 없는 닉네임도 같은 방식으로 센다 (어떤 닉네임이 있는지 알 수 없게)
+    const key = `login:${name}`;
+    this.checkAttempts(key);
+    const credential = await this.store.getUserByNickname(name);
     const ok = credential ? await verifyPassword(password ?? '', credential.passwordHash) : false;
-    if (!ok) throw new HttpError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
+    if (!ok) {
+      this.loginLimiter.fail(key);
+      throw new HttpError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
+    }
+    this.loginLimiter.succeed(key);
     return credential!.user;
+  }
+
+  /** 비밀번호 바꾸기: 지금 비밀번호를 확인하고, 새 비밀번호는 가입과 같은 정책을 따른다 */
+  /**
+   * 비밀번호 바꾸기. 세션 버전이 올라가 다른 기기는 로그아웃된다.
+   * 새 세션 버전을 돌려준다 (지금 기기에는 새 토큰을 준다).
+   */
+  async changePassword(user: User, currentPassword: string, newPassword: string): Promise<number> {
+    const key = `password:${user.id}`;
+    this.checkAttempts(key);
+    const credential = await this.store.getUserByNickname(user.nickname);
+    const ok = credential?.user.id === user.id && (await verifyPassword(currentPassword, credential.passwordHash));
+    if (!ok) {
+      this.loginLimiter.fail(key);
+      // 401은 로그아웃으로 처리되므로 403으로 알린다
+      throw new HttpError(403, 'wrong_password', '지금 비밀번호가 맞지 않아요.');
+    }
+    this.loginLimiter.succeed(key);
+    const policyError = validatePasswordPolicy(newPassword);
+    if (policyError) throw new HttpError(422, 'invalid_password', policyError);
+    if (newPassword === currentPassword) throw new HttpError(422, 'same_password', '지금과 다른 비밀번호로 정해 주세요.');
+    const version = await this.store.setPasswordHash(user.id, await hashPassword(newPassword));
+    this.emit({ type: 'session', userId: user.id, version });
+    return version;
   }
 
   async requireUser(id: string): Promise<User> {
@@ -215,6 +272,19 @@ export class BFiveService {
       return { step: 'done', persona: (await this.store.getPersona(user.id))! };
     }
     return { step: 'question', question: next };
+  }
+  /** 사용자가 카드를 직접 고친다: 형식은 유지하고, 개인정보·단정 표현·길이를 검사한다 */
+  async updatePersona(user: User, input: CardEdit): Promise<Persona> {
+    if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
+    const card = normalizeCard(input);
+    const problem = validateCard(card);
+    if (problem) {
+      const code = problem.code === 'personal_info' ? 'personal_info' : 'invalid_card';
+      throw new HttpError(422, code, problem.message, { field: problem.field, reason: problem.code });
+    }
+    const { intro, ...rest } = card;
+    await this.store.updatePersonaCard(user.id, rest, intro || null);
+    return (await this.store.getPersona(user.id))!;
   }
 
   // ---------------------------------------------------------------- explore

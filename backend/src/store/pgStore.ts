@@ -32,6 +32,17 @@ export class PgStore implements Store {
     return toUser(rows[0]);
   }
 
+  /** 닉네임(ID) + 비밀번호 해시 조회. users 테이블에 password_hash 컬럼이 필요하다 (스키마 마이그레이션 예정) */
+  async setPasswordHash(userId: string, passwordHash: string) {
+    const { rows } = await this.q<{ session_version: number }>(
+      `UPDATE users SET password_hash = $2, session_version = session_version + 1
+       WHERE id = $1 AND NOT is_mock RETURNING session_version`,
+      [userId, passwordHash],
+    );
+    if (!rows[0]) throw new RuleError('invalid', 'user not found');
+    return rows[0].session_version;
+  }
+
   async getUserByNickname(nickname: string) {
     const { rows } = await this.q(
       'SELECT * FROM users WHERE btrim(nickname) = $1 AND deleted_at IS NULL AND password_hash IS NOT NULL',
@@ -98,6 +109,16 @@ export class PgStore implements Store {
     }
   }
 
+  async updatePersonaCard(userId: string, card: PersonaCard, intro: string | null) {
+    const { rowCount } = await this.q(
+      `UPDATE personas SET personality = $2, tone = $3, hobbies = $4, "values" = $5, ideal = $6, intro = $7,
+         updated_at = now()
+       WHERE user_id = $1`,
+      [userId, card.personality, card.tone, card.hobbies, card.values, card.ideal, intro],
+    );
+    if (!rowCount) throw new RuleError('invalid', 'persona not found');
+  }
+
   async getPersona(userId: string): Promise<Persona | null> {
     const { rows } = await this.q('SELECT * FROM personas WHERE user_id = $1', [userId]);
     const r = rows[0];
@@ -117,7 +138,7 @@ export class PgStore implements Store {
     const me = await this.getPersona(userId);
     if (!me) return [];
     const { rows } = await this.q(
-      `SELECT u.id, u.nickname, u.animal, u.is_mock, u.created_at,
+      `SELECT u.id, u.nickname, u.animal, u.is_mock, u.session_version, u.created_at,
               p.personality, p.tone, p.hobbies, p."values", p.ideal, p.intro
        FROM users u
        JOIN personas p ON p.user_id = u.id
@@ -144,7 +165,7 @@ export class PgStore implements Store {
         };
         const m = keywordMatch(me, card);
         return {
-          user: { id: r.id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at },
+          user: toUser(r),
           intro: r.intro,
           ...m,
         };
@@ -291,7 +312,14 @@ export class PgStore implements Store {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function toUser(r: any): User {
-  return { id: r.id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at };
+  return {
+    id: r.id,
+    nickname: r.nickname,
+    animal: r.animal,
+    isMock: r.is_mock,
+    sessionVersion: r.session_version ?? 0,
+    createdAt: r.created_at,
+  };
 }
 
 function toRoom(r: any): Room {
