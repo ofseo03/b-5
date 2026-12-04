@@ -18,51 +18,95 @@ import type { Match, MockProfile, PersonaCard } from './types.js';
  * extractNouns/cardNouns(정규식 명사 추출)는 목업 카드 작성기용으로 남겨 둔다. 점수에는 쓰지 않는다.
  */
 
-/** 꼬리 조사·어미: 긴 것부터 반복해서 뗀다 */
+/** 꼬리 조사·어미: 긴 것부터, 더 뗄 게 없을 때까지 뗀다 */
 const SUFFIXES = [
-  '에서는', '에게서', '이라고', '이라는', '으로써', '이라면',
-  '에서', '에게', '한테', '부터', '까지', '처럼', '같이', '보다', '만큼', '이나', '이라', '이랑', '하고', '하고서',
+  '에서는', '에게서', '이라고', '이라는', '으로써', '이라면', '하고서',
+  '에서', '에게', '한테', '부터', '까지', '처럼', '같이', '보다', '만큼', '이나', '이라', '이랑', '하고', '하는', '하며', '하기',
   '은', '는', '이', '가', '을', '를', '의', '에', '엔', '와', '과', '도', '만', '로', '으로', '라', '랑', '께', '조차', '밖에', '마다',
-  '이다', '이에요', '예요', '이야', '임', '함', '인', '임', '해요', '해', '해서', '하네', '하고', '되는', '된', '됨', '되',
+  '이다', '이에요', '예요', '이야', '임', '함', '인', '한', '해요', '해', '해서', '하네', '되는', '된', '됨', '되',
 ].sort((a, b) => b.length - a.length);
+
+/** 한 글자 조사. 떼고 나서 한 글자만 남을 때는 이것만 뗄 수 있다 */
+const PARTICLES = new Set(['은', '는', '이', '가', '을', '를', '의', '에', '엔', '와', '과', '도', '만', '로', '라', '랑', '께']);
+
+/** 명사로 남기는 한 글자 단어 */
+const ONE_CHAR_NOUNS = new Set([
+  '책', '술', '춤', '꽃', '차', '산', '빵', '별', '물', '밥', '집', '꿈', '옷', '맛', '숲', '섬', '글', '곡',
+  '말', '일', '밤', '눈', '돈', '몸', '앞', '뒤', '날', '길', '맘', '팀', '펜', '폰',
+]);
+
+/**
+ * 조사를 떼고 버리는 한 글자: 대명사·의존명사, 그리고 자주 쓰는 동사·형용사 줄기("가는", "받는"의 앞 글자).
+ * '가', '사', '작', '놀', '하'는 넣지 않는다: '가을', '사랑', '작가', '놀이'가 사라지고 '하와이'가 '하'가 된다.
+ */
+const ONE_CHAR_DROP = new Set([
+  '나', '내', '너', '네', '저', '제', '그', '것', '거', '게', '수', '줄', '때',
+  '보', '오', '받', '주', '많', '좋', '먹', '되', '있', '없', '같', '크', '쓰', '듣',
+]);
+
+/** 꼬리처럼 보여도 자르지 않는 단어 (자르면 엉뚱한 한 글자가 되거나 사라진다) */
+const KEEP_WHOLE = new Set(['나이', '나라', '수도', '제도', '차이', '별로']);
 
 /** 불용어: 조사 제거 후에도 남는 비명사 토큰 */
 const STOPWORDS = new Set([
-  '저는', '제가', '제', '것', '거', '게', '수', '줄', '때', '때문', '저', '우리', '너', '누구', '무엇', '뭐',
   '요즘', '많이', '조금', '전부', '다시', '항상', '자주', '가끔', '계속', '먼저', '그리고', '그런', '그', '이런', '저런',
   '같은', '같이', '좋아요', '좋아', '싶어요', '싶어', '해요', '해야', '합니다', '하는', '했어요', '했어', '했',
-  '있어요', '있는', '없어요', '없는', '되요', '돼요', '보고', '보면', '하는', '하루', '시간', '정도',
+  '있어요', '있는', '없어요', '없는', '되요', '돼요', '보고', '보면', '하루', '시간', '정도',
+  // 대명사·관형형·부사
+  '나', '내', '네', '좋은', '먹는', '예쁜', '가는', '사는', '작은', '함께', '별로', '정말', '진짜', '너무',
   // 카드 문장의 틀에서 나오는 말 ("답변에서 … 경향이 보여요", "… 말투를 편하게 느끼는 것 같아요",
   // "관계에서 …를 소중히 여기는"). 모든 카드에 들어가서 일치도를 부풀리므로 뺀다.
   '답변', '경향', '모습', '보여요', '보여', '보이', '같아요', '말투', '편하게', '편해요', '느끼',
   '관계', '소중히', '여기', '상대', '들어', '보려', '이야기하', '읽어요',
 ]);
 
-/** 토큰 끝에서 조사·어미를 뗀다 */
+const EN_STOPWORDS = new Set([
+  'the', 'a', 'an', 'and', 'or', 'but', 'to', 'of', 'in', 'on', 'at', 'for', 'with', 'is', 'are', 'am', 'be',
+  'i', 'me', 'my', 'you', 'your', 'we', 'it', 'this', 'that', 'like', 'love', 'so', 'very', 'really',
+]);
+
+/**
+ * 토큰 끝에서 조사·어미를 뗀다. 더 뗄 게 없을 때까지 반복한다 (매번 짧아지므로 끝난다).
+ * - 두 글자 이상 남으면 뗀다
+ * - 한 글자만 남으면, 떼는 꼬리가 조사이고 남는 글자가 ONE_CHAR_NOUNS·ONE_CHAR_DROP에 있을 때만 뗀다
+ *   (어미성 꼬리 '임', '인', '한' 등은 이때 떼지 않는다: '책임', '게임', '연인'을 지킨다)
+ * - 조건이 안 맞으면 다음으로 긴 꼬리를 시도한다 ('책이랑': '이랑'은 안 되지만 '랑' → '책이' → '책')
+ */
 function stripSuffixes(token: string): string {
+  if (KEEP_WHOLE.has(token)) return token;
   let out = token;
-  for (let i = 0; i < 3; i++) {
+  for (;;) {
     let changed = false;
     for (const suffix of SUFFIXES) {
-      if (out.length > suffix.length && out.endsWith(suffix)) {
-        out = out.slice(0, -suffix.length);
-        changed = true;
-        break;
-      }
+      if (out.length <= suffix.length || !out.endsWith(suffix)) continue;
+      const rest = out.slice(0, -suffix.length);
+      const ok = rest.length >= 2 || (PARTICLES.has(suffix) && (ONE_CHAR_NOUNS.has(rest) || ONE_CHAR_DROP.has(rest)));
+      if (!ok) continue;
+      out = rest;
+      changed = true;
+      break;
     }
-    if (!changed) break;
+    if (!changed || KEEP_WHOLE.has(out)) return out;
   }
-  return out;
 }
 
-/** 텍스트에서 명사형 토큰만 남긴다 */
+/**
+ * 텍스트에서 명사형 토큰만 남긴다.
+ * TODO: 'K팝', '20대'처럼 한글과 영문·숫자가 섞인 토큰은 지금 나뉘어 처리된다.
+ */
 export function extractNouns(text: string): string[] {
   const tokens = text.match(/[가-힣]+|[A-Za-z][A-Za-z0-9]*/g) ?? [];
   const nouns: string[] = [];
   for (const token of tokens) {
+    if (/^[A-Za-z]/.test(token)) {
+      const word = token.toLowerCase();
+      if (word.length >= 2 && !EN_STOPWORDS.has(word)) nouns.push(word);
+      continue;
+    }
+    if (STOPWORDS.has(token)) continue;
     const stripped = stripSuffixes(token);
-    // 한글 2자 이상 또는 영문 단어만 명사로 채택
-    if (/^[가-힣]{2,}$|^[A-Za-z][A-Za-z0-9]*$/.test(stripped) && !STOPWORDS.has(stripped)) {
+    // 한글 2자 이상, 또는 명사로 남기는 한 글자
+    if ((/^[가-힣]{2,}$/.test(stripped) || ONE_CHAR_NOUNS.has(stripped)) && !STOPWORDS.has(stripped)) {
       nouns.push(stripped);
     }
   }
@@ -182,9 +226,8 @@ function tfidfVectors(card: PersonaCard, table: IdfTable): Map<string, number>[]
   });
 }
 
-/** 두 카드의 글자 n-gram TF-IDF 코사인 유사도 평균 (0~1) */
-function textSimilarity(me: PersonaCard, other: PersonaCard, table: IdfTable): number {
-  const a = tfidfVectors(me, table);
+/** 두 카드의 글자 n-gram TF-IDF 코사인 유사도 평균 (0~1). 내 벡터는 미리 계산해 넘길 수 있다 */
+function textSimilarity(a: Map<string, number>[], other: PersonaCard, table: IdfTable): number {
   const b = tfidfVectors(other, table);
   return a.reduce((sum, v, k) => sum + cosineSimilarity(v, b[k]), 0) / a.length;
 }
@@ -207,7 +250,11 @@ export function cardLabels(card: PersonaCard): string[] {
  */
 export function keywordMatch(me: PersonaCard, other: PersonaCard, idf?: IdfTable): Omit<Match, 'profileId'> {
   const table = idf ?? buildIdf([...MOCK_PROFILES.map((p) => p.persona), me, other]);
-  const score = Math.round(textSimilarity(me, other, table) * 100);
+  return matchWith(me, tfidfVectors(me, table), other, table);
+}
+
+function matchWith(me: PersonaCard, myVectors: Map<string, number>[], other: PersonaCard, table: IdfTable): Omit<Match, 'profileId'> {
+  const score = Math.round(textSimilarity(myVectors, other, table) * 100);
   const mine = new Set(cardLabels(me));
   const theirs = cardLabels(other);
   const common = theirs.filter((l) => mine.has(l));
@@ -222,9 +269,10 @@ export function rankProfiles(
   excludeIds: string[] = [],
 ): Match[] {
   const idf = buildIdf([me, ...profiles.map((p) => p.persona)]);
+  const myVectors = tfidfVectors(me, idf); // 내 벡터는 한 번만 계산한다
   const exclude = new Set(excludeIds);
   return profiles
     .filter((p) => !exclude.has(p.id))
-    .map((p) => ({ ...keywordMatch(me, p.persona, idf), profileId: p.id }))
+    .map((p) => ({ ...matchWith(me, myVectors, p.persona, idf), profileId: p.id }))
     .sort((x, y) => y.score - x.score || y.common.length - x.common.length);
 }

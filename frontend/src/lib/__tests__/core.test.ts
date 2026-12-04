@@ -3,7 +3,7 @@ import { MOCK_PROFILES } from '../../data/mockProfiles';
 import { QUESTIONS } from '../../data/questions';
 import type { Answer } from '../../types';
 import { addMessages, canTalkToPersona, createRoom, makeMessage, startRealChat, visibleMessages } from '../chatRoom';
-import { cardNouns, keywordMatch, rankProfiles } from '../matching';
+import { cardNouns, extractNouns, keywordMatch, rankProfiles } from '../matching';
 import { buildPersona } from '../persona';
 import { MAX_PERSONA_TURNS, replyAsPersona } from '../personaChat';
 import { SAFETY_TIPS, detectPersonalInfo, hasAssertiveLabel, isCounselingQuestion } from '../safety';
@@ -59,6 +59,16 @@ describe('페르소나 카드', () => {
   it('단정 문구 감지기가 동작한다', () => {
     expect(hasAssertiveLabel('당신은 외향형입니다')).toBe(true);
     expect(hasAssertiveLabel('답변에서 이런 경향이 보여요')).toBe(false);
+  });
+});
+
+describe('명사 추출 (백엔드 domain/matching.ts와 같은 규칙)', () => {
+  it.each([
+    ['사랑을', ['사랑']], ['게임을', ['게임']], ['책임', ['책임']], ['책이랑', ['책']], ['말을', ['말']],
+    ['나는', []], ['가는', []], ['함께', []], ['산책하는', ['산책']], ['고양이한테까지도', ['고양']],
+    ['I like the movie', ['movie']],
+  ] as [string, string[]][])('%s → %j', (input, expected) => {
+    expect(extractNouns(input)).toEqual(expected);
   });
 });
 
