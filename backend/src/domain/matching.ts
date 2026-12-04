@@ -14,8 +14,6 @@ import type { Match, MockProfile, PersonaCard } from './types.js';
  *     모든 카드에 나오는 글자 조각은 0이 되어 점수에 영향을 주지 않는다.
  *
  * 공통점·차이점: 취미·가치관 라벨끼리 비교한다 ("운동·산책"은 "운동", "산책"으로 나눈다).
- *
- * 명사 추출(사전 + 조사 규칙)은 domain/nouns.ts에 있다 (서버 전용). 점수에는 쓰지 않는다.
  */
 
 /** 코사인 유사도 (0~1) */
@@ -37,7 +35,7 @@ export function cosineSimilarity(a: Map<string, number>, b: Map<string, number>)
 
 /**
  * 카드 문장의 틀. 모든 카드에 같은 꼴로 들어가서 일치도를 부풀리므로 벡터화 전에 지운다.
- * (카드 작성기 프롬프트·목업 작성기·가상 프로필이 쓰는 표현)
+ * (카드 작성기 프롬프트·가상 프로필이 쓰는 표현)
  */
 const TEMPLATE_PATTERNS: RegExp[] = [
   /답변을 보면/g,

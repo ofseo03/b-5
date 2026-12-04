@@ -14,12 +14,6 @@ npm run dev
 
 기본 주소는 `http://localhost:8787`입니다.
 
-API 키 없이 로컬에서 가입 질문까지 해 보려면 목업 카드 작성기를 켜세요 (PowerShell).
-
-```powershell
-$env:CARD_WRITER = "mock"; npm run dev
-```
-
 | 환경 변수 | 설명 | 기본값 |
 | --- | --- | --- |
 | `PORT` | 포트 | `8787` |
@@ -28,8 +22,7 @@ $env:CARD_WRITER = "mock"; npm run dev
 | `SESSION_SECRET` | 익명 세션 토큰 서명 키. 운영에서는 필수, 32자 이상 | 실행마다 무작위 |
 | `ANTHROPIC_API_KEY` | 있으면 Claude API로 페르소나가 답함, 없으면 규칙 기반 목업 | 없음 |
 | `PERSONA_MODEL` | 페르소나 응답 모델 | `claude-opus-5-5` |
-| `CARD_WRITER` | `mock`이면 가입 질문 카드를 LLM 없이 규칙으로 작성 (개발용). 그 외에는 Claude가 작성하며, `ANTHROPIC_API_KEY`가 없으면 가입 질문 답변 시 503 | Claude |
-| `CARD_MODEL` | 카드 작성 모델 (Claude 작성기일 때) | `claude-opus-5-5` |
+| `CARD_MODEL` | 가입 질문 카드 작성 모델. `ANTHROPIC_API_KEY`가 없으면 가입 질문 답변 시 503 | `claude-opus-5-5` |
 | `DAILY_SWIPE_LIMIT` | 하루에 넘길 수 있는 프로필 수 (Yes·No 모두, 한국 시간 자정에 다시 채워짐). `0`이면 제한 없음 | `10` |
 | `MOCK_REPLY_DELAY_MS` | 가상 프로필 상대의 데모 응답 지연 | `1200` |
 | `CORS_ORIGIN` | 허용할 프론트엔드 주소. 쉼표로 여러 개. 운영에서는 필수이고 `*`는 안 됨 | `*` (개발) |
@@ -55,7 +48,7 @@ TEST_DATABASE_URL=postgres://bfive:bfive@localhost:5432/bfive_api npm test
 src/
   domain/      프론트엔드와 같은 규칙: 질문, 페르소나 생성, 키워드 일치도, 안전 규칙, 공개 규칙(visibility.ts)
   store/       Store 인터페이스, MemoryStore(개발·테스트), PgStore(PostgreSQL)
-  persona/     페르소나 응답 엔진(engine.ts)과 카드 작성기(cardWriter.ts): Claude API / 규칙 기반 목업
+  persona/     페르소나 응답 엔진(engine.ts: Claude API / 규칙 기반 목업)과 카드 작성기(cardWriter.ts: Claude API)
   service.ts   서비스 규칙 (모의 대화 5회, 역할 안내, 개인정보 차단, 같은 방 전환)
   app.ts       REST API
   realtime.ts  WebSocket 이벤트 전달
@@ -105,18 +98,12 @@ src/
 - **1:1 전용:** 초대·그룹·위치·공유 API는 없습니다.
 
 ### 페르소나 카드 작성
-가입 질문 답변 하나마다 카드 작성기가 해당 섹션을 채우거나 꼬리 질문을 정합니다. 기본은 Claude(`CARD_MODEL`, 기본 `claude-opus-5-5`)이며, 키가 없으면 답변 시 503을 돌려줍니다(대체 없음). `CARD_WRITER=mock`이면 규칙으로 작성합니다(개발용). 취미·성격·가치관은 목록으로 합치고, 말투·하루는 문장 하나로 둡니다.
+가입 질문 답변 하나마다 카드 작성기가 해당 섹션을 채우거나 꼬리 질문을 정합니다. 기본은 Claude(`CARD_MODEL`, 기본 `claude-opus-5-5`)이며, 키가 없으면 답변 시 503을 돌려줍니다(대체 없음). 취미·성격·가치관은 목록으로 합치고, 말투·하루는 문장 하나로 둡니다.
 
 ### 일치도 계산 (참고용)
 - **점수 (정렬용):** 카드 문장의 틀("답변에서 … 경향이 보여요" 등)을 지운 뒤, 글자 n-gram TF-IDF 코사인 유사도를 0~100으로 냅니다. 공백을 지운 텍스트의 글자 1~6gram과 단어 경계 안의 글자 2~6gram, 두 가지로 벡터화해 평균합니다. 조사·어미가 달라도("사랑을"·"사랑이") 겹치는 글자 조각으로 비슷함을 잡고, 형태소 분석기는 쓰지 않습니다.
 - **IDF:** 추천할 때마다 서비스에 있는 모든 카드(가상 프로필 + 가입한 사람)로 `ln(N / df)`를 계산합니다. 모든 카드에 나오는 글자 조각은 0이 됩니다. 새 사람이 가입하면 다음 추천부터 반영됩니다.
 - **공통점·차이점:** 취미·가치관 라벨끼리 비교합니다. "운동·산책"처럼 묶인 라벨은 나눠서 비교합니다.
-
-### 명사 추출 (목업 카드 작성기용)
-`CARD_WRITER=mock`일 때 답변에서 취미·가치관 라벨을 뽑는 데 씁니다(`src/domain/nouns.ts`, 서버 전용). 점수에는 쓰지 않습니다.
-- 명사 사전(`src/domain/nounDictionary.ts`, 약 3만 7천 개)에 있는 단어는 조사가 붙어도 통째로 남깁니다: 고양이가 → 고양이, 민주주의를 → 민주주의.
-- 사전에 없는 단어는 조사 규칙으로만 뗍니다. 받침 규칙('이·을·과'는 받침 뒤, '가·를·와'는 받침 없는 글자 뒤)과 조사 겹침 금지('이가'처럼 겹쳐 떼지 않음)를 씁니다.
-- 사전은 [open-korean-text](https://github.com/open-korean-text/open-korean-text) 2.1.0의 명사 목록(Apache License 2.0, Copyright 2014 Twitter, Inc.)으로 `python3 scripts/build-noun-dictionary.py`가 만듭니다. 직접 고치지 말고 스크립트를 다시 돌리세요.
 
 ### Claude API 페르소나
 `ANTHROPIC_API_KEY`가 있으면 `claude-opus-5-5`가 `low` effort로 짧게 답합니다. 시스템 프롬프트에 페르소나 카드와 역할 제한(상담·평가 금지, 카드에 없는 사실을 지어내지 않기, 개인정보·위치·외부 링크 금지, 단정 표현 금지)을 담습니다. 응답 거절에는 서버 측 fallback(`fallbacks: "default"`)을 켜 두었습니다. 그래도 거절되거나 호출이 실패하면 목업 응답으로 대신합니다.
