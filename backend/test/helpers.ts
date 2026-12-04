@@ -62,13 +62,14 @@ function refineResponseOf(req: { system?: string; messages?: Array<{ content: st
 }
 
 /** 가짜 Claude 클라이언트로 섹션별 고정 응답을 주는 카드 작성기 (테스트용) */
-export function makeCardWriter() {
-  const create = vi.fn().mockImplementation((req: { system?: string; messages?: Array<{ content: string }> }) =>
-    Promise.resolve({
+export function makeCardWriter(requests?: unknown[]) {
+  const create = vi.fn().mockImplementation((req: { system?: string; messages?: Array<{ content: string }> }) => {
+    requests?.push(req);
+    return Promise.resolve({
       stop_reason: 'end_turn',
       content: [{ type: 'text', text: JSON.stringify(refineResponseOf(req) ?? sectionResponseOf(sectionOfRequest(req))) }],
-    }),
-  );
+    });
+  });
   return new ClaudeCardWriter({ beta: { messages: { create } } } as unknown as Anthropic);
 }
 

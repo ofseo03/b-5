@@ -144,8 +144,8 @@ export function cardLabels(card: PersonaCard): string[] {
 
 /**
  * 카드 일치도 (0~100). 참고용 · 키워드가 겹치는 정도일 뿐, 관계의 결과를 예측하지 않는다.
- * idf: 서비스에 있는 모든 카드로 만든 IDF (buildIdf). 없으면 가상 프로필 + 두 카드로 만든다
- * (두 카드만으로는 겹치는 조각이 모두 "모든 카드에 나옴"이 되어 0점이 되므로).
+ * idf: 서비스에 있는 모든 카드로 만든 IDF (buildIdf). 추천에서는 항상 넘긴다.
+ * 넘기지 않으면 두 카드만으로 만드는데, 겹치는 조각이 모두 "모든 카드에 나옴"이 되어 점수가 0에 가까워진다.
  */
 export function keywordMatch(me: PersonaCard, other: PersonaCard, idf?: IdfTable): Omit<Match, 'profileId'> {
   const table = idf ?? buildIdf([me, other]);

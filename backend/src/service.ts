@@ -288,7 +288,8 @@ export class BFiveService {
   private async requireCard(user: User) {
     const persona = await this.store.getPersona(user.id);
     if (!persona) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
-    const { intro: _intro, ...card } = persona;
+    // 카드만 돌려준다. 한 줄 소개·첫마디·플래그는 카드 작성기(LLM)에 넘기지도, 카드와 함께 다시 저장하지도 않는다
+    const { intro: _intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
     return card;
   }
 

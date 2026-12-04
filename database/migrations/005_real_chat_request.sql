@@ -5,6 +5,7 @@
 --  * partner(페르소나의 주인)가 수락하면 같은 방에서 실제 대화가 시작된다: start_real_chat()
 --  * partner가 거절하면 방을 닫는다 (closed_by = partner). 별도 상태 없이 기존 방 닫기를 쓴다.
 --  수락 전까지 partner는 메시지를 볼 수 없다 (visible_messages는 그대로).
+--  → 013에서 바뀜: 요청을 받은 partner는 수락 전에도 페르소나 대화를 볼 수 있다.
 
 ALTER TABLE chat_rooms ADD COLUMN real_requested_at timestamptz;
 

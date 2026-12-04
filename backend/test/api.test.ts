@@ -701,7 +701,8 @@ describe('가드레일', () => {
         return text.includes('나쁜말') ? { flagged: true, categories: ['harassment'] } : { flagged: false, categories: [] };
       },
     };
-    const service = new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0, moderator });
+    const llmRequests: unknown[] = [];
+    const service = new BFiveService(store, new MockPersonaEngine(), makeCardWriter(llmRequests), { mockReplyDelayMs: 0, moderator });
     const app = createApp(service, new TokenSigner('t'));
     const me = await onboard(app);
     await request(app).put('/api/me/opener').set(me.auth).send({ text: '나쁜말 첫마디' }).expect(200);
@@ -725,6 +726,21 @@ describe('가드레일', () => {
     expect((await store.getPersona(me.user.id))?.flagCount).toBe(3);
     // 표시는 본인에게도 상대에게도 응답으로 나가지 않는다
     expect(JSON.stringify((await request(app).get('/api/me').set(me.auth)).body)).not.toMatch(/flag/i);
+    const other = await onboard(app, '책 읽는 곰', 'female');
+    await request(app).post('/api/swipes').set(other.auth).send({ targetId: me.user.id, liked: true }).expect(201);
+    for (const path of ['/api/rooms', '/api/recommendations']) {
+      for (const auth of [me.auth, other.auth]) {
+        expect(JSON.stringify((await request(app).get(path).set(auth).expect(200)).body)).not.toMatch(/flag|opener/i);
+      }
+    }
+
+    // 구체화 대화: 카드 작성기(LLM)에는 카드만 가고, 첫마디·플래그는 가지 않는다. 답한 뒤에도 그대로 남는다
+    llmRequests.length = 0;
+    await request(app).post('/api/me/refine/question').set(me.auth).expect(200);
+    await request(app).post('/api/me/refine/answer').set(me.auth).send({ text: '등산을 시작했어요' }).expect(200);
+    expect(llmRequests).toHaveLength(2);
+    expect(JSON.stringify(llmRequests)).not.toMatch(/flagCount|opener|나쁜말 첫마디/);
+    expect(await store.getPersona(me.user.id)).toMatchObject({ opener: '나쁜말 첫마디', flagCount: 3 });
   });
 
   it('메타 정보에 안전 수칙이 있다', async () => {

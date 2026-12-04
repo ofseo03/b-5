@@ -36,6 +36,8 @@ server.listen(port, () => {
 const shutdown = async () => {
   await realtime.close();
   server.close();
+  // 아직 끝나지 않은 위험·욕설 검사가 플래그를 남길 수 있게 기다린 뒤 저장소를 닫는다
+  await service.moderationIdle();
   await store.close();
   process.exit(0);
 };
