@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { buildIdf, keywordMatch } from '../domain/matching.js';
+import { MatchIndex } from '../domain/matchIndex.js';
 import { MOCK_PROFILES } from '../domain/mockProfiles.js';
 import { RuleError, type Answer, type Message, type NewMessage, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
 import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
@@ -23,6 +23,8 @@ export class MemoryStore implements Store {
   private swipes = new Map<string, Map<string, boolean>>();
   private rooms = new Map<string, Room>();
   private messages = new Map<string, Message[]>();
+  /** 추천 일치도 색인: 카드를 저장·삭제할 때 함께 고친다 */
+  private matchIndex = new MatchIndex();
   private seq = 0;
 
   constructor({ seed = true } = {}) {
@@ -31,6 +33,7 @@ export class MemoryStore implements Store {
       const id = MOCK_USER_IDS[p.id];
       this.users.set(id, { id, nickname: p.nickname, animal: p.animal, isMock: true, createdAt: new Date(2026, 0, 1, 0, i) });
       this.personas.set(id, { ...p.persona, intro: p.intro });
+      this.matchIndex.upsert(id, p.persona);
     });
   }
 
@@ -59,6 +62,7 @@ export class MemoryStore implements Store {
     this.passwordHashes.delete(id);
     this.onboardingDrafts.delete(id);
     this.personas.delete(id);
+    this.matchIndex.remove(id);
     this.answers.delete(id);
     this.swipes.delete(id);
     for (const s of this.swipes.values()) s.delete(id);
@@ -89,6 +93,7 @@ export class MemoryStore implements Store {
     this.answers.set(userId, answers);
     const prev = this.personas.get(userId);
     this.personas.set(userId, { ...persona, intro: prev?.intro ?? null });
+    this.matchIndex.upsert(userId, persona);
   }
 
   async getPersona(userId: string) {
@@ -99,20 +104,18 @@ export class MemoryStore implements Store {
     const me = this.personas.get(userId);
     if (!me) return [];
     const swiped = this.swipes.get(userId) ?? new Map();
-    // IDF는 지금 있는 모든 카드(가상 프로필 + 가입한 사람)로 계산한다. 새 사람이 들어오면 함께 바뀐다
-    const idf = buildIdf([...this.personas.values()]);
-    const result: Recommendation[] = [];
+    const candidates: { key: string; createdAt: Date; user: User; intro: string | null }[] = [];
     for (const user of this.users.values()) {
       if (user.id === userId || swiped.has(user.id) || (await this.findOpenRoom(userId, user.id))) continue;
       if (!includeMock && user.isMock) continue;
       const persona = this.personas.get(user.id);
       if (!persona) continue;
-      const m = keywordMatch(me, persona, idf);
-      result.push({ user, intro: persona.intro ?? null, ...m });
+      candidates.push({ key: user.id, createdAt: user.createdAt, user, intro: persona.intro ?? null });
     }
-    return result
-      .sort((a, b) => b.score - a.score || b.common.length - a.common.length || +a.user.createdAt - +b.user.createdAt)
-      .slice(0, limit);
+    // IDF는 지금 있는 모든 카드(가상 프로필 + 가입한 사람) 기준이다 (색인이 카드 저장·삭제 때마다 고친다)
+    return this.matchIndex
+      .rank(me, candidates, limit)
+      .map(({ user, intro, score, common, different }) => ({ user, intro, score, common, different }));
   }
 
   async swipe(swiperId: string, targetId: string, liked: boolean) {

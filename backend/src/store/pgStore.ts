@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { RuleError, type Answer, type Message, type NewMessage, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
 import { QUESTIONS } from '../domain/questions.js';
-import { buildIdf, keywordMatch } from '../domain/matching.js';
+import { MatchIndex } from '../domain/matchIndex.js';
 import type { AnimalId, PersonaCard } from '../domain/types.js';
 import type { OnboardingDraft, Store } from './store.js';
 
@@ -9,8 +9,34 @@ import type { OnboardingDraft, Store } from './store.js';
  * PostgreSQL 저장소. 스키마는 database/migrations (데이터베이스 브랜치)를 따른다.
  * 서비스 규칙은 DB 트리거·함수가 강제하고, 여기서는 위반을 RuleError로 바꿔 준다.
  */
+/** 전체 동기화 주기: 다른 서버에서 지운 사용자를 색인에서 뺀다 */
+const FULL_SYNC_MS = 5 * 60_000;
+/** 카드를 불러올 때 한 번에 색인할 수. 묶음 사이에 다른 요청이 처리될 수 있다 */
+const LOAD_CHUNK = 500;
+
+const CARD_COLUMNS = 'p.user_id, p.personality, p.tone, p.hobbies, p."values", p.ideal, p.updated_at';
+
+interface CardRow {
+  user_id: string;
+  personality: string[];
+  tone: string;
+  hobbies: string[];
+  values: string[];
+  ideal: string;
+  updated_at: Date;
+}
+
 export class PgStore implements Store {
   private pool: pg.Pool;
+  /**
+   * 추천 일치도 색인 (서버 메모리). 처음에 모든 카드를 불러오고, 그 뒤로는 personas.updated_at으로
+   * 바뀐 카드만 따라잡는다. 다른 서버에서 지운 사용자는 FULL_SYNC_MS마다 전체 동기화로 뺀다.
+   */
+  private matchIndex = new MatchIndex();
+  private indexSyncing: Promise<void> | null = null;
+  /** 색인에 반영한 personas.updated_at 최댓값 */
+  private indexWatermark: Date | null = null;
+  private indexFullSyncAt = 0;
 
   constructor(connectionString: string) {
     this.pool = new pg.Pool({ connectionString });
@@ -48,7 +74,8 @@ export class PgStore implements Store {
   }
 
   async deleteUser(id: string) {
-    await this.q('DELETE FROM users WHERE id = $1 AND NOT is_mock', [id]);
+    const { rowCount } = await this.q('DELETE FROM users WHERE id = $1 AND NOT is_mock', [id]);
+    if (rowCount) this.matchIndex.remove(id);
   }
 
   // 온보딩 진행 상태: onboarding_drafts (마이그레이션 003). 서버가 다시 시작돼도 이어서 답할 수 있다.
@@ -81,15 +108,17 @@ export class PgStore implements Store {
           [userId, a.questionId, parent, a.text],
         );
       }
-      await client.query(
+      const saved = await client.query<{ updated_at: Date }>(
         `INSERT INTO personas (user_id, personality, tone, hobbies, "values", ideal)
          VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (user_id) DO UPDATE SET personality = EXCLUDED.personality, tone = EXCLUDED.tone,
            hobbies = EXCLUDED.hobbies, "values" = EXCLUDED."values", ideal = EXCLUDED.ideal,
-           updated_at = now()`,
+           updated_at = now()
+         RETURNING updated_at`,
         [userId, persona.personality, persona.tone, persona.hobbies, persona.values, persona.ideal],
       );
       await client.query('COMMIT');
+      this.matchIndex.upsert(userId, persona, +saved.rows[0].updated_at);
     } catch (err) {
       await client.query('ROLLBACK');
       throw toRuleError(err);
@@ -113,12 +142,12 @@ export class PgStore implements Store {
   }
 
   async recommend(userId: string, limit: number, includeMock = true): Promise<Recommendation[]> {
-    // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 글자 n-gram TF-IDF로 계산한다.
+    // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 색인(글자 n-gram TF-IDF)으로 계산한다.
     const me = await this.getPersona(userId);
     if (!me) return [];
+    await this.syncMatchIndex();
     const { rows } = await this.q(
-      `SELECT u.id, u.nickname, u.animal, u.is_mock, u.created_at,
-              p.personality, p.tone, p.hobbies, p."values", p.ideal, p.intro
+      `SELECT u.id, u.nickname, u.animal, u.is_mock, u.created_at, p.intro, p.updated_at
        FROM users u
        JOIN personas p ON p.user_id = u.id
        WHERE u.id <> $1 AND u.deleted_at IS NULL
@@ -132,31 +161,79 @@ export class PgStore implements Store {
          )`,
       [userId, includeMock],
     );
-    // IDF는 지금 있는 모든 카드(가상 프로필 + 가입한 사람)로 계산한다. 새 사람이 들어오면 함께 바뀐다
-    const all = await this.q(
-      `SELECT p.personality, p.tone, p.hobbies, p."values", p.ideal
-       FROM personas p JOIN users u ON u.id = p.user_id
-       WHERE u.deleted_at IS NULL`,
+    // 동기화 뒤에 다른 서버에서 저장된 후보 카드는 여기서 채운다
+    const stale = rows.filter((r) => (this.matchIndex.versionOf(r.id) ?? -1) < +r.updated_at).map((r) => r.id as string);
+    await this.loadCards(stale);
+    const candidates = rows.map((r) => ({ key: r.id as string, createdAt: r.created_at as Date, row: r }));
+    return this.matchIndex.rank(me, candidates, limit).map(({ row: r, score, common, different }) => ({
+      user: { id: r.id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at },
+      intro: r.intro,
+      score,
+      common,
+      different,
+    }));
+  }
+
+  /** 서버 시작 때 일치도 색인을 미리 채운다 (첫 추천 요청이 기다리지 않게) */
+  warmUp(): Promise<void> {
+    return this.syncMatchIndex();
+  }
+
+  /** 색인을 DB에 맞춘다. 동시에 여러 요청이 와도 한 번만 돈다 */
+  private syncMatchIndex(): Promise<void> {
+    this.indexSyncing ??= this.doSyncMatchIndex().finally(() => {
+      this.indexSyncing = null;
+    });
+    return this.indexSyncing;
+  }
+
+  private async doSyncMatchIndex() {
+    const startedAt = Date.now();
+    if (!this.indexWatermark || startedAt - this.indexFullSyncAt > FULL_SYNC_MS) {
+      // 전체 동기화: id와 updated_at만 받아 바뀐 카드만 불러오고, 없어진 사용자는 뺀다
+      const { rows } = await this.q<{ user_id: string; updated_at: Date }>(
+        `SELECT p.user_id, p.updated_at FROM personas p JOIN users u ON u.id = p.user_id WHERE u.deleted_at IS NULL`,
+      );
+      const live = new Set(rows.map((r) => r.user_id));
+      for (const key of [...this.matchIndex.keys()]) if (!live.has(key)) this.matchIndex.remove(key);
+      await this.loadCards(rows.filter((r) => this.matchIndex.versionOf(r.user_id) !== +r.updated_at).map((r) => r.user_id));
+      this.advanceWatermark(rows);
+      this.indexFullSyncAt = startedAt;
+      return;
+    }
+    // 증분 동기화: 마지막으로 본 시각 이후 바뀐 카드. 커밋이 늦은 트랜잭션을 놓치지 않게 1분 겹쳐 읽는다
+    const { rows } = await this.q<CardRow>(
+      `SELECT ${CARD_COLUMNS} FROM personas p JOIN users u ON u.id = p.user_id
+       WHERE u.deleted_at IS NULL AND p.updated_at > $1::timestamptz - interval '1 minute'`,
+      [this.indexWatermark],
     );
-    const idf = buildIdf(all.rows.map((r) => ({ personality: r.personality, tone: r.tone, hobbies: r.hobbies, values: r.values, ideal: r.ideal })));
-    return rows
-      .map((r) => {
-        const card = {
-          personality: r.personality,
-          tone: r.tone,
-          hobbies: r.hobbies,
-          values: r.values,
-          ideal: r.ideal,
-        };
-        const m = keywordMatch(me, card, idf);
-        return {
-          user: { id: r.id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at },
-          intro: r.intro,
-          ...m,
-        };
-      })
-      .sort((a, b) => b.score - a.score || b.common.length - a.common.length || +a.user.createdAt - +b.user.createdAt)
-      .slice(0, limit);
+    for (const r of rows) this.upsertCardRow(r);
+    this.advanceWatermark(rows);
+  }
+
+  /** 카드를 묶음으로 불러와 색인한다 */
+  private async loadCards(ids: string[]) {
+    for (let i = 0; i < ids.length; i += LOAD_CHUNK) {
+      const { rows } = await this.q<CardRow>(`SELECT ${CARD_COLUMNS} FROM personas p WHERE p.user_id = ANY($1::uuid[])`, [
+        ids.slice(i, i + LOAD_CHUNK),
+      ]);
+      for (const r of rows) this.upsertCardRow(r);
+    }
+  }
+
+  /** 색인에 있는 것보다 새 카드일 때만 넣는다 (이미 본 행은 건너뛰고, 방금 저장한 카드를 옛 행으로 덮지 않는다) */
+  private upsertCardRow(r: CardRow) {
+    const version = +r.updated_at;
+    if ((this.matchIndex.versionOf(r.user_id) ?? -1) >= version) return;
+    this.matchIndex.upsert(
+      r.user_id,
+      { personality: r.personality, tone: r.tone, hobbies: r.hobbies, values: r.values, ideal: r.ideal },
+      version,
+    );
+  }
+
+  private advanceWatermark(rows: { updated_at: Date }[]) {
+    for (const r of rows) if (!this.indexWatermark || r.updated_at > this.indexWatermark) this.indexWatermark = r.updated_at;
   }
 
   async swipe(swiperId: string, targetId: string, liked: boolean) {

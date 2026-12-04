@@ -83,7 +83,8 @@ function charWbNgrams(text: string, min = 2, max = 6): string[] {
   return grams;
 }
 
-const ANALYZERS = [charNgrams, charWbNgrams];
+/** 벡터화 방법: ① 글자 1~6gram, ② 단어 경계 안 글자 2~6gram */
+export const ANALYZERS = [charNgrams, charWbNgrams];
 
 /** 카드 묶음에서 계산한 IDF. analyzer마다 글자 조각 → 등장한 카드 수 */
 export interface IdfTable {
@@ -103,18 +104,28 @@ export function buildIdf(cards: PersonaCard[]): IdfTable {
   return { size: cards.length, df };
 }
 
-/** 보정 없는 IDF: ln(N / df). 모든 카드에 나오면 0. 기준에 없던 조각은 df=1로 본다 */
+/** 보정 없는 IDF: ln(N / df). 모든 카드에 나오면 0. 기준에 없던 조각(df 0)은 df=1로 본다 */
+export function idfValue(size: number, df: number): number {
+  const d = Math.max(1, df);
+  return Math.log(Math.max(size, d) / d);
+}
+
 function idfOf(table: IdfTable, k: number, gram: string): number {
-  const df = Math.max(1, table.df[k].get(gram) ?? 0);
-  return Math.log(Math.max(table.size, df) / df);
+  return idfValue(table.size, table.df[k].get(gram) ?? 0);
+}
+
+/** analyzer마다 글자 조각 → 등장 횟수 (TF). IDF와 무관해서 카드마다 한 번만 계산해 둘 수 있다 */
+export function gramCounts(text: string): Map<string, number>[] {
+  return ANALYZERS.map((analyze) => {
+    const v = new Map<string, number>();
+    for (const g of analyze(text)) v.set(g, (v.get(g) ?? 0) + 1);
+    return v;
+  });
 }
 
 /** analyzer마다 TF-IDF 벡터 */
 function tfidfVectors(card: PersonaCard, table: IdfTable): Map<string, number>[] {
-  const text = cardText(card);
-  return ANALYZERS.map((analyze, k) => {
-    const v = new Map<string, number>();
-    for (const g of analyze(text)) v.set(g, (v.get(g) ?? 0) + 1);
+  return gramCounts(cardText(card)).map((v, k) => {
     for (const [g, tf] of v) {
       const w = tf * idfOf(table, k, g);
       if (w > 0) v.set(g, w);

@@ -38,6 +38,12 @@ server.listen(port, () => {
   console.log(
     `B-Five API on http://localhost:${port} (store: ${process.env.DATABASE_URL ? 'postgres' : 'memory'}, persona: ${engine.name}, card writer: ${cardWriter.name}, mock profiles: ${config.showMockProfiles ? 'on' : 'off'})`,
   );
+  // 추천 일치도 색인을 미리 채운다. 끝나기 전에 온 추천 요청은 이 작업이 끝날 때까지 기다린다
+  const started = Date.now();
+  store
+    .warmUp?.()
+    .then(() => console.log(`match index ready in ${Date.now() - started}ms`))
+    .catch((err) => console.error('match index warm-up failed (will retry on first recommend):', err));
 });
 
 const shutdown = async () => {

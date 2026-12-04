@@ -52,6 +52,9 @@ export interface Store {
   /** 페르소나 응답 생성용: 페르소나 단계 대화 기록 */
   personaHistory(roomId: string): Promise<Message[]>;
 
+  /** 서버 시작 때 미리 해 둘 일 (예: 추천 일치도 색인 채우기). 없으면 건너뛴다 */
+  warmUp?(): Promise<void>;
+
   close(): Promise<void>;
 }
 
