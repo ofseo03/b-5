@@ -54,7 +54,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.query("DELETE FROM reports; DELETE FROM blocks; DELETE FROM chat_rooms; DELETE FROM swipes; DELETE FROM users WHERE NOT is_mock;");
+  await db.query("DELETE FROM moderation_flags; DELETE FROM reports; DELETE FROM blocks; DELETE FROM chat_rooms; DELETE FROM swipes; DELETE FROM users WHERE NOT is_mock;");
 });
 
 describe('스키마 가드레일', () => {
@@ -129,7 +129,8 @@ describe('가입 질문', () => {
 describe('추천 · 키워드 일치도', () => {
   it('일치도 순으로 정렬하고, 공통점/차이점을 돌려준다', async () => {
     const me = await newUser();
-    await newPersona(me, ['카페 탐방', '독서', '전시·공연'], ['배려', '대화가 잘 통하는 것', '취향 공유']);
+    // 이영희(seeds/mock_profiles.json)와 같은 취미·가치관
+    await newPersona(me, ['카페 탐방', '독서', '전시·공연'], ['배려', '취향 공유', '대화']);
     const { rows } = await db.query('SELECT * FROM recommend_profiles($1)', [me]);
     expect(rows[0].user_id).toBe(YOUNGHEE);
     expect(rows[0].score).toBe(100);
@@ -171,37 +172,37 @@ describe('채팅방', () => {
     await expect(say(room.id, me, '여섯 번째')).rejects.toThrow(/5 turns/);
   });
 
-  it('실제 대화 전까지 상대는 아무것도 볼 수 없고, 전환 후 같은 방에서 모두 볼 수 있다', async () => {
+  it('요청 전까지 상대는 아무것도 볼 수 없고, 요청받은 뒤에는 대화를 보고 수락할 수 있다', async () => {
     const me = await newUser();
     const room = await newRoom(me, HONG);
-    await say(room.id, me, '이 사람과 잘될 확률은?');
+    await say(room.id, me, '주말엔 뭐 하세요?');
     await db.query(
       `INSERT INTO messages (room_id, sender_type, phase, kind, audience_id, body)
-       VALUES ($1, 'system', 'persona', 'role', $2, 'AI 페르소나는 상담사가 아니에요.')`,
+       VALUES ($1, 'system', 'persona', 'notice', $2, '지금은 상대의 AI 페르소나와 대화 중이에요.')`,
       [room.id, me],
     );
-    await personaSays(room.id, '그건 판단하기 어려워요.');
+    await personaSays(room.id, '산책을 자주 해요.');
 
     expect(await visible(room.id, me)).toHaveLength(3);
     expect(await visible(room.id, HONG)).toHaveLength(0);
     await expect(say(room.id, me, '실제 대화', 'real')).rejects.toThrow(/has not started/);
 
-    // 요청만으로는 아무것도 보이지 않고, partner가 수락해야 같은 방에서 전환된다
+    // 요청하면 partner가 지금까지의 대화를 볼 수 있다 (보고 수락·거절). 전환은 partner가 수락해야 된다
     const requested = (await db.query('SELECT * FROM request_real_chat($1, $2)', [room.id, me])).rows[0];
     expect(requested.mode).toBe('persona');
     expect(requested.real_requested_at).not.toBeNull();
-    expect(await visible(room.id, HONG)).toHaveLength(0);
+    expect((await visible(room.id, HONG)).map((m) => m.body)).toEqual(['주말엔 뭐 하세요?', '산책을 자주 해요.']);
     const switched = (await db.query('SELECT * FROM start_real_chat($1, $2)', [room.id, HONG])).rows[0];
     expect(switched.id).toBe(room.id);
     expect(switched.mode).toBe('real');
 
     const partnerSees = await visible(room.id, HONG);
     expect(partnerSees.map((m) => m.body)).toEqual([
-      '이 사람과 잘될 확률은?',
-      '그건 판단하기 어려워요.',
+      '주말엔 뭐 하세요?',
+      '산책을 자주 해요.',
       expect.stringContaining('실제 상대와의 대화'),
     ]);
-    // 본인에게만 띄운 역할 안내는 계속 비공개
+    // 본인에게만 띄운 안내는 계속 비공개
     expect(partnerSees.some((m) => m.audience_id)).toBe(false);
 
     await say(room.id, HONG, '안녕하세요!', 'real');
@@ -309,6 +310,67 @@ describe('페르소나 구체화 대화', () => {
     await ask(me, 1);
     await db.query('DELETE FROM users WHERE id = $1', [me]);
     expect((await db.query('SELECT count(*)::int AS n FROM persona_refinements')).rows[0].n).toBe(0);
+  });
+});
+
+describe('페르소나 첫마디', () => {
+  it('80자까지 저장하고, 빈 문자열은 저장할 수 없다. 가상 프로필은 모두 첫마디가 있다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await db.query('UPDATE personas SET opener = $2 WHERE user_id = $1', [me, '안녕하세요! 요즘 어떤 영화 보세요?']);
+    await expect(db.query('UPDATE personas SET opener = $2 WHERE user_id = $1', [me, '   '])).rejects.toThrow(/check/);
+    await expect(db.query('UPDATE personas SET opener = $2 WHERE user_id = $1', [me, '가'.repeat(81)])).rejects.toThrow();
+    const { rows } = await db.query(
+      'SELECT count(*)::int AS n FROM personas p JOIN users u ON u.id = p.user_id WHERE u.is_mock AND p.opener IS NOT NULL',
+    );
+    expect(rows[0].n).toBe(30);
+  });
+
+  it('첫마디는 모의 대화 횟수에 들어가지 않는다', async () => {
+    const me = await newUser();
+    const room = await newRoom(me, HONG);
+    await personaSays(room.id, '안녕하세요! 산책하기 좋은 코스 알고 있어요?');
+    const { rows } = await db.query('SELECT persona_turns FROM chat_rooms WHERE id = $1', [room.id]);
+    expect(rows[0].persona_turns).toBe(0);
+  });
+});
+
+describe('위험·욕설 표현 플래그', () => {
+  it('플래그를 기록하면 페르소나에 표시가 남는다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    const room = await newRoom(me, HONG);
+    const { rows: msg } = await db.query(
+      `INSERT INTO messages (room_id, sender_type, sender_user_id, phase, body) VALUES ($1, 'user', $2, 'persona', '가짜 욕설') RETURNING id`,
+      [room.id, me],
+    );
+    const flag = (categories, source = 'message') =>
+      db.query('INSERT INTO moderation_flags (user_id, room_id, message_id, source, categories) VALUES ($1, $2, $3, $4, $5)', [
+        me,
+        room.id,
+        msg[0].id,
+        source,
+        categories,
+      ]);
+    await flag(['harassment']);
+    await flag(['harassment', 'hate']);
+    const { rows } = await db.query('SELECT flag_count, flagged_at FROM personas WHERE user_id = $1', [me]);
+    expect(rows[0].flag_count).toBe(2);
+    expect(rows[0].flagged_at).not.toBeNull();
+    // 분류가 없거나 출처가 정해진 것이 아니면 저장할 수 없다
+    await expect(flag([])).rejects.toThrow(/check/);
+    await expect(flag(['hate'], 'profile')).rejects.toThrow(/check/);
+  });
+
+  it('방을 지워도 기록은 남고, 사용자를 지우면 같이 지워진다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    const room = await newRoom(me, HONG);
+    await db.query("INSERT INTO moderation_flags (user_id, room_id, source, categories) VALUES ($1, $2, 'message', ARRAY['violence'])", [me, room.id]);
+    await db.query('DELETE FROM chat_rooms WHERE id = $1', [room.id]);
+    expect((await db.query('SELECT room_id FROM moderation_flags WHERE user_id = $1', [me])).rows).toEqual([{ room_id: null }]);
+    await db.query('DELETE FROM users WHERE id = $1', [me]);
+    expect((await db.query('SELECT 1 FROM moderation_flags WHERE user_id = $1', [me])).rowCount).toBe(0);
   });
 });
 
