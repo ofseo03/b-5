@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/types';
-import { LocalApi } from '../../api/local';
+import { DEFAULT_OPENER, LocalApi, OPENER_MAX } from '../../api/local';
 import { MOCK_PROFILES } from '../../data/mockProfiles';
 import type { AppState } from '../storage';
 import { DEMO_REFINE_QUESTIONS } from '../refine';
@@ -81,7 +81,11 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(last.step).toBe('done');
 
     // 카드 내용은 화면(Api)으로 내려오지 않고, 만들었는지만 알린다
-    expect(await api.restore()).toEqual({ user: expect.objectContaining({ nickname: '산책하는 수달' }), hasPersona: true });
+    expect(await api.restore()).toEqual({
+      user: expect.objectContaining({ nickname: '산책하는 수달' }),
+      hasPersona: true,
+      hasOpener: false,
+    });
     const persona = cardOf(api);
     expect(persona?.hobbies).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시·공연']));
     expect(persona?.ideal).toBe(ANSWER_TEXTS.ideal);
@@ -97,7 +101,6 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(asked).toEqual({ turns: 0, maxTurns: 5, question: { text: DEMO_REFINE_QUESTIONS[0].text } });
     // 답하지 않은 질문이 있으면 같은 질문을 다시 준다
     expect(await api.nextRefineQuestion()).toEqual(asked);
-    await expect(api.answerRefine('010-1234-5678로 연락 주세요')).rejects.toMatchObject({ code: 'personal_info' });
 
     expect(await api.answerRefine('요즘 등산이랑 요리에 빠졌어요')).toEqual({ turns: 1, maxTurns: 5, question: null });
     const after = cardOf(api);
@@ -125,16 +128,88 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect((await api.recommendations()).items.some((r) => r.profile.id === recs[0].profile.id)).toBe(false);
   });
 
-  it('모의 대화 5회, 상담성 질문 역할 안내, 개인정보 차단', async () => {
+  it('방이 열리면 상대의 AI 페르소나가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)', async () => {
+    const api = await ready();
+    const hong = MOCK_PROFILES.find((p) => p.id === 'mock-hong')!;
+    const room = (await api.swipe('mock-hong', true))!;
+    expect(room.personaTurns).toBe(0);
+    const { messages } = await api.getRoom(room.id);
+    expect(messages.map((m) => [m.sender, m.kind ?? null])).toEqual([
+      ['system', 'notice'],
+      ['persona', null],
+    ]);
+    expect(messages[1].text).toBe(hong.opener);
+    // 가상 프로필은 모두 첫마디를 갖고 있다
+    for (const p of MOCK_PROFILES) {
+      expect(p.opener.trim().length).toBeGreaterThan(0);
+      expect(p.opener.length).toBeLessThanOrEqual(OPENER_MAX);
+    }
+  });
+
+  it('내 페르소나 첫마디: 1~80자, 저장 여부만 알려 준다', async () => {
+    const api = await ready();
+    await expect(api.setOpener('   ')).rejects.toMatchObject({ code: 'invalid_opener' });
+    await expect(api.setOpener('가'.repeat(OPENER_MAX + 1))).rejects.toMatchObject({ code: 'invalid_opener' });
+    await api.setOpener('  안녕하세요! 요즘 어떤 영화 보셨어요?  ');
+    expect(await api.restore()).toMatchObject({ hasPersona: true, hasOpener: true });
+    expect((api as unknown as { state: AppState }).state.user!.opener).toBe('안녕하세요! 요즘 어떤 영화 보셨어요?');
+    expect(DEFAULT_OPENER.length).toBeLessThanOrEqual(OPENER_MAX);
+  });
+
+  it('모의 대화 5회. 개인정보·상담성 질문을 막거나 안내를 끼워 넣지 않는다', async () => {
     const api = await ready();
     const room = (await api.swipe('mock-hong', true))!;
     const res = await api.send(room.id, '이 사람과 잘될 확률은 어느 정도야?');
-    expect(res.messages.some((m) => m.kind === 'role' && m.ownerOnly)).toBe(true);
-    await expect(api.send(room.id, '010-1234-5678')).rejects.toMatchObject({ code: 'personal_info' });
-    for (let i = 0; i < 4; i++) await api.send(room.id, `안녕 ${i}`);
+    // 내 말만 바로 돌려주고(페르소나 답은 조금 뒤에 온다), 역할 안내 같은 건 끼지 않는다
+    expect(res.messages.map((m) => m.sender)).toEqual(['me']);
+    expect((await api.getRoom(room.id)).messages.filter((m) => m.sender === 'system')).toHaveLength(1);
+    await expect(api.send(room.id, '010-1234-5678')).resolves.toMatchObject({ room: { personaTurns: 2 } });
+    for (let i = 0; i < 3; i++) await api.send(room.id, `안녕 ${i}`);
     const err = await api.send(room.id, '여섯 번째').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err.code).toBe('persona_turn_limit');
+  });
+
+  it('데모: 받은 요청은 대화를 먼저 보고, 수락하면 같은 방에서 실제 대화가 시작된다', async () => {
+    const api = await ready();
+    await api.setOpener('안녕하세요! 저는 산책을 좋아해요');
+    const rooms = await api.listRooms();
+    expect(rooms).toHaveLength(1);
+    const request = rooms[0];
+    expect(request).toMatchObject({ mode: 'persona', role: 'partner' });
+    expect(request.realRequestedAt).toBeTruthy();
+    // 남성 가입자에게는 여성 가상 프로필이 요청한다
+    expect(MOCK_PROFILES.find((p) => p.id === request.partner.id)?.gender).toBe('female');
+
+    // 수락하기 전에도 상대와 내 페르소나가 나눈 대화가 보인다. 첫 줄은 내가 쓴 첫마디
+    const before = (await api.getRoom(request.id)).messages;
+    expect(before[0]).toMatchObject({ sender: 'persona', text: '안녕하세요! 저는 산책을 좋아해요' });
+    expect(before.map((m) => m.sender)).toEqual(['persona', 'partner', 'persona', 'partner', 'persona']);
+    // 요청받은 사람은 페르소나 대화에 끼어들 수 없다
+    await expect(api.send(request.id, '안녕하세요')).rejects.toMatchObject({ code: 'not_initiator' });
+
+    const accepted = await api.acceptReal(request.id);
+    expect(accepted.room).toMatchObject({ id: request.id, mode: 'real' });
+    const after = (await api.getRoom(request.id)).messages;
+    expect(after.slice(0, before.length)).toEqual(before);
+    expect(after.some((m) => m.kind === 'transition')).toBe(true);
+    expect(after.at(-1)).toMatchObject({ sender: 'partner', phase: 'real' });
+    await expect(api.send(request.id, '반가워요!')).resolves.toBeTruthy();
+
+    // 첫마디를 다시 저장해도 요청은 한 번만 온다
+    await api.setOpener('다른 첫마디');
+    expect(await api.listRooms()).toHaveLength(1);
+  });
+
+  it('데모: 받은 요청을 거절하면 방이 닫힌다. 내가 연 방은 수락·거절할 수 없다', async () => {
+    const api = await ready();
+    await api.setOpener('안녕하세요!');
+    const [request] = await api.listRooms();
+    const mine = (await api.swipe('mock-hong', true))!;
+    await expect(api.acceptReal(mine.id)).rejects.toMatchObject({ code: 'not_partner' });
+    await expect(api.declineReal(mine.id)).rejects.toMatchObject({ code: 'not_partner' });
+    await api.declineReal(request.id);
+    expect((await api.listRooms()).map((r) => r.id)).toEqual([mine.id]);
   });
 
   it('차단하면 방이 사라지고 추천·스와이프에서 빠지며, 목록에서 풀 수 있다', async () => {
@@ -177,18 +252,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     await expect(api.swipe('mock-hong', true)).rejects.toMatchObject({ code: 'daily_limit' });
   });
 
-  it('첫 마디 추천은 3개, 겹치는 취미부터', async () => {
-    const api = await ready();
-    const room = (await api.swipe('mock-younghee', true))!;
-    const items = await api.icebreakers(room.id);
-    expect(items).toHaveLength(3);
-    expect(items[0]).toMatch(/^저도 /);
-    // 실제 대화로 넘어간 뒤에는 추천하지 않는다
-    await api.switchToReal(room.id);
-    expect(await api.icebreakers(room.id)).toEqual([]);
-  });
-
-  it('같은 방에서 실제 대화로 전환하고, 연락처는 확인을 거친다', async () => {
+  it('같은 방에서 실제 대화로 전환하고, 연락처를 적어도 막지 않는다', async () => {
     const api = await ready();
     const room = (await api.swipe('mock-hong', true))!;
     await api.send(room.id, '안녕하세요');
@@ -197,7 +261,6 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     const { messages } = await api.getRoom(room.id);
     expect(messages.some((m) => m.kind === 'transition')).toBe(true);
     expect(messages.at(-1)?.sender).toBe('partner');
-    await expect(api.send(room.id, '제 번호 010-2222-3333')).rejects.toMatchObject({ code: 'personal_info_confirm' });
-    await expect(api.send(room.id, '제 번호 010-2222-3333', true)).resolves.toBeTruthy();
+    await expect(api.send(room.id, '제 번호 010-2222-3333')).resolves.toBeTruthy();
   });
 });

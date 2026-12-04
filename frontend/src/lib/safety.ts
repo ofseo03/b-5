@@ -1,53 +1,11 @@
 /**
  * 안전 관련 규칙 모음.
- * - 개인정보로 보이는 입력 감지
- * - 평가·상담성 질문 감지 (AI 페르소나는 상담사가 아님)
  * - 단정적 성향 문구 감지 (완화 표현만 사용)
+ * - 오프라인 안전 수칙
+ *
+ * 개인정보·상담성 질문을 정규식으로 막던 필터는 없앴다.
+ * 위험·욕설 표현은 백엔드가 조정(moderation) API로 검사해 플래그만 남긴다 (backend/src/moderation.ts).
  */
-
-const PII_PATTERNS: { label: string; re: RegExp }[] = [
-  { label: '전화번호', re: /(01[016789]|0\d{1,2})[-.\s]?\d{3,4}[-.\s]?\d{4}/ },
-  { label: '이메일', re: /[\w.+-]+@[\w-]+\.[\w.-]+/ },
-  { label: '주민등록번호', re: /\d{6}[-\s]?[1-4]\d{6}/ },
-  { label: '계좌번호', re: /\d{2,6}-\d{2,6}-\d{2,8}/ },
-  { label: 'SNS 아이디', re: /(카톡|카카오톡|인스타|instagram|insta|텔레그램|라인)\s*(아이디|id|ID)?\s*[:：]?\s*@?[A-Za-z0-9_.]{3,}/i },
-  { label: '주소', re: /[가-힣]+(시|구|군)\s?[가-힣0-9]+(로|길|동)\s?\d+/ },
-];
-
-/** 개인정보로 보이는 항목의 종류를 돌려준다. 없으면 빈 배열 */
-export function detectPersonalInfo(text: string): string[] {
-  return PII_PATTERNS.filter((p) => p.re.test(text)).map((p) => p.label);
-}
-
-const COUNSELING_PATTERNS: RegExp[] = [
-  /(잘\s?될|잘\s?맞을|이어질|성공할|사귈).{0,8}(확률|가능성|퍼센트|%)/,
-  /(확률|가능성).{0,6}(얼마|어느 ?정도|몇)/,
-  /궁합/,
-  /(나를|날)\s?좋아할까/,
-  /(어떻게|뭐라고)\s?(해야|하면)\s?(할까|돼|될까).{0,6}(고백|연애|마음|관계)?/,
-  /(연애|심리|고민)\s?(상담|조언)/,
-  /상담(해|좀|받)/,
-  /(우울|불안|힘들어|죽고\s?싶)/,
-  /(나랑|우리).{0,6}(어울려|어울릴까|잘 맞아\?|잘 맞을까)/,
-  /(점수|평가)\s?(매겨|해\s?줘|좀)/,
-];
-
-/** 평가·상담성 질문인지 여부 */
-export function isCounselingQuestion(text: string): boolean {
-  const t = text.replace(/\s+/g, ' ');
-  return COUNSELING_PATTERNS.some((re) => re.test(t));
-}
-
-/** 정신건강 위기 신호 (상담 기관 안내가 필요한 경우) */
-export function isCrisisSignal(text: string): boolean {
-  return /(죽고\s?싶|자해|극단적)/.test(text);
-}
-
-export const ROLE_NOTICE =
-  'AI 페르소나는 서로를 소개하고 미리 대화해 보기 위한 기능이에요. 연애·심리 상담사가 아니어서 잘될 확률이나 관계에 대한 평가는 드릴 수 없어요.';
-
-export const CRISIS_NOTICE =
-  '혼자 감당하기 어려운 마음이라면 전문가의 도움을 받아 보세요. 자살예방상담전화 109, 정신건강위기상담 1577-0199 (24시간)에서 이야기를 들어 줄 수 있어요.';
 
 const ASSERTIVE_PATTERNS: RegExp[] = [
   /당신은\s?\S*\s?(형|타입|유형|스타일)(입니다|이에요|예요)/,

@@ -134,8 +134,8 @@ export class RemoteApi implements Api {
     return { items: res.items, daily: res.daily ?? null };
   }
 
-  async icebreakers(roomId: string): Promise<string[]> {
-    return (await this.req<{ items: string[] }>('GET', `/api/rooms/${roomId}/icebreakers`)).items;
+  async setOpener(text: string): Promise<void> {
+    await this.req('PUT', '/api/me/opener', { text });
   }
 
   async swipe(targetId: string, liked: boolean): Promise<RoomView | null> {
@@ -154,11 +154,8 @@ export class RemoteApi implements Api {
     return this.req<{ room: RoomView; messages: ChatMessage[] }>('GET', `/api/rooms/${roomId}`);
   }
 
-  send(roomId: string, text: string, confirmPersonalInfo = false) {
-    return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/messages`, {
-      text,
-      confirmPersonalInfo,
-    });
+  send(roomId: string, text: string) {
+    return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/messages`, { text });
   }
 
   switchToReal(roomId: string) {

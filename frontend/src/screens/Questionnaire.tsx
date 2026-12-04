@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimalAvatar, StarDust } from '../components/ui';
 import { QUESTIONS } from '../data/questions';
 import { haptic } from '../lib/motion';
-import { detectPersonalInfo } from '../lib/safety';
 import type { AnimalId } from '../types';
 import type { Api, FollowUpPrompt, OnboardingQuestion } from '../api/types';
 
@@ -56,7 +55,6 @@ export function Questionnaire({
   const [typing, setTyping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [piiWarn, setPiiWarn] = useState<string | null>(null);
   const [phase, setPhase] = useState<'chat' | 'writing' | 'done' | 'error'>('chat');
   const timer = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -159,14 +157,8 @@ export function Questionnaire({
   const sendText = () => {
     const body = text.trim();
     if (!body || typing || busy || !step) return;
-    const pii = detectPersonalInfo(body);
-    if (pii.length > 0) {
-      setPiiWarn(`${pii.join(', ')}(으)로 보이는 내용은 지워 주세요. 페르소나에는 필요하지 않아요.`);
-      return;
-    }
     setMessages((m) => [...m, { id: msgId(), role: 'me', text: body }]);
     setText('');
-    setPiiWarn(null);
     submit(step.kind === 'followUp' ? step.q.questionId : step.q.id, body);
   };
 
@@ -275,7 +267,6 @@ export function Questionnaire({
       </div>
 
       <footer className="chat__footer">
-        {piiWarn && <p className="field__help field__help--error">{piiWarn}</p>}
         {serverError && <p className="field__help field__help--error">{serverError}</p>}
 
         <form
@@ -293,7 +284,6 @@ export function Questionnaire({
             placeholder={placeholder}
             onChange={(e) => {
               setText(e.target.value);
-              if (piiWarn) setPiiWarn(null);
             }}
             aria-label="답변 입력"
           />

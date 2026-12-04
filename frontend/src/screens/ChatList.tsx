@@ -304,7 +304,7 @@ export function ChatList({
                     </div>
                     <p className="room-item__last">
                       {r.mode === 'persona' && r.role === 'partner'
-                        ? '💌 실제 대화를 요청했어요. 눌러서 수락하거나 거절할 수 있어요.'
+                        ? '💌 실제 대화를 요청했어요. 눌러서 대화를 보고 정해 보세요.'
                         : r.mode === 'persona' && r.realRequestedAt
                           ? `💌 요청 보냄 · ${last?.text ?? ''}`
                           : (last?.text ?? '대화를 시작해 보세요')}

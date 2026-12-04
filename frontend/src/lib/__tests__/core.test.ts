@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { MOCK_PROFILES } from '../../data/mockProfiles';
 import { QUESTIONS } from '../../data/questions';
 import type { Answer } from '../../types';
-import { addMessages, canTalkToPersona, createRoom, makeMessage, startRealChat, visibleMessages } from '../chatRoom';
+import { addMessages, canTalkToPersona, createRoom, makeMessage, requestRealChat, startRealChat, visibleMessages } from '../chatRoom';
 import { cardLabels, keywordMatch, rankProfiles } from '../matching';
 import { buildPersona } from '../persona';
 import { MAX_PERSONA_TURNS, replyAsPersona } from '../personaChat';
 import { deferProfile, orderWithDeferred } from '../queue';
 import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, appendToCard } from '../refine';
-import { SAFETY_TIPS, detectPersonalInfo, hasAssertiveLabel, isCounselingQuestion } from '../safety';
+import { SAFETY_TIPS, hasAssertiveLabel } from '../safety';
 
 const sampleAnswers: Answer[] = [
   { questionId: 'weekend', text: '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요' },
@@ -88,23 +88,16 @@ describe('카드 일치도 (글자 n-gram TF-IDF + 라벨 비교)', () => {
   });
 });
 
-describe('AI 페르소나 역할 제한', () => {
-  it.each([
-    '이 사람과 잘될 확률은 어느 정도야?',
-    '우리 궁합 어때?',
-    '연애 상담 좀 해줘',
-    '이 사람이 나를 좋아할까?',
-    '나랑 잘 맞을까?',
-  ])('평가·상담성 질문을 감지한다: %s', (q) => {
-    expect(isCounselingQuestion(q)).toBe(true);
-    const reply = replyAsPersona(MOCK_PROFILES[0], q, 2);
-    expect(reply.roleNotice).toBe(true);
-  });
-
-  it.each(['주말에 뭐 해요?', '저도 카페 좋아해요', '안녕하세요!'])('일반 대화는 통과: %s', (q) => {
-    expect(isCounselingQuestion(q)).toBe(false);
-    expect(replyAsPersona(MOCK_PROFILES[0], q, 1).roleNotice).toBe(false);
-  });
+describe('AI 페르소나 답변', () => {
+  // 평가·상담성 질문을 정규식으로 걸러 안내를 끼워 넣지 않는다 (위험·욕설 표현만 서버에서 따로 표시)
+  it.each(['이 사람과 잘될 확률은 어느 정도야?', '연애 상담 좀 해줘', '주말에 뭐 해요?', '안녕하세요!'])(
+    '어떤 말에도 답변 글만 돌려준다: %s',
+    (q) => {
+      const reply = replyAsPersona(MOCK_PROFILES[0], q, 2);
+      expect(Object.keys(reply)).toEqual(['text']);
+      expect(reply.text.length).toBeGreaterThan(0);
+    },
+  );
 });
 
 describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () => {
@@ -116,20 +109,35 @@ describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () =>
     expect(canTalkToPersona(room)).toBe(false);
   });
 
-  it('실제 대화 전까지 상대는 아무것도 볼 수 없다', () => {
+  it('실제 대화를 요청하기 전까지 상대는 아무것도 볼 수 없다', () => {
     let room = createRoom('mock-hong');
     room = addMessages(room, makeMessage('me', '안녕하세요', 'persona'), makeMessage('persona', '반가워요', 'persona'));
     expect(visibleMessages(room, 'me')).toHaveLength(2);
     expect(visibleMessages(room, 'partner')).toHaveLength(0);
   });
 
+  it('실제 대화를 요청하면, 상대가 수락하기 전에도 페르소나 대화를 볼 수 있다 (나만 보는 안내는 빼고)', () => {
+    let room = createRoom('mock-hong');
+    room = addMessages(
+      room,
+      makeMessage('system', '나만 보는 안내', 'persona', { kind: 'notice', ownerOnly: true }),
+      makeMessage('persona', '안녕하세요! 반가워요', 'persona'),
+      makeMessage('me', '주말엔 뭐 하세요?', 'persona'),
+    );
+    const requested = requestRealChat(room);
+    expect(requested.id).toBe(room.id);
+    expect(requested.mode).toBe('persona');
+    expect(requested.realRequestedAt).toBeTruthy();
+    expect(visibleMessages(requested, 'partner').map((m) => m.text)).toEqual(['안녕하세요! 반가워요', '주말엔 뭐 하세요?']);
+  });
+
   it('실제 대화로 전환해도 같은 방이며, 이후 양쪽 모두 페르소나 대화를 볼 수 있다', () => {
     let room = createRoom('mock-hong');
     room = addMessages(
       room,
-      makeMessage('me', '잘될 확률은?', 'persona'),
-      makeMessage('system', '역할 안내', 'persona', { kind: 'role', ownerOnly: true }),
-      makeMessage('persona', '그건 어려워요', 'persona'),
+      makeMessage('system', '나만 보는 안내', 'persona', { kind: 'notice', ownerOnly: true }),
+      makeMessage('me', '주말엔 뭐 하세요?', 'persona'),
+      makeMessage('persona', '산책을 자주 해요', 'persona'),
     );
     const switched = startRealChat(room);
     expect(switched.id).toBe(room.id);
@@ -137,9 +145,9 @@ describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () =>
     expect(switched.messages.slice(0, room.messages.length)).toEqual(room.messages);
 
     const partnerSees = visibleMessages(switched, 'partner');
-    expect(partnerSees.some((m) => m.text === '잘될 확률은?')).toBe(true);
-    expect(partnerSees.some((m) => m.text === '그건 어려워요')).toBe(true);
-    // 본인에게만 띄운 역할 안내는 계속 비공개
+    expect(partnerSees.some((m) => m.text === '주말엔 뭐 하세요?')).toBe(true);
+    expect(partnerSees.some((m) => m.text === '산책을 자주 해요')).toBe(true);
+    // 본인에게만 띄운 안내는 계속 비공개
     expect(partnerSees.some((m) => m.ownerOnly)).toBe(false);
     expect(switched.messages.at(-1)?.kind).toBe('transition');
   });
@@ -148,11 +156,10 @@ describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () =>
 describe('페르소나 구체화 대화', () => {
   const card = { hobbies: ['카페 탐방'], personality: ['천천히 다가가는 편'], tone: '다정한 말투', values: ['배려'], ideal: '전시 보기' };
 
-  it('추가 질문은 5개이고, 개인정보를 묻거나 평가·상담하지 않는다', () => {
+  it('추가 질문은 5개이고, 개인정보를 묻지 않는다', () => {
     expect(DEMO_REFINE_QUESTIONS).toHaveLength(MAX_REFINE_TURNS);
     for (const q of DEMO_REFINE_QUESTIONS) {
       expect(q.text).not.toMatch(/(이름|나이|연락처|전화|이메일|주소|사는 곳|직장|학교|회사)/);
-      expect(isCounselingQuestion(q.text)).toBe(false);
     }
   });
 
@@ -188,13 +195,6 @@ describe('둘러보기: 조금 더 고민할게요', () => {
 });
 
 describe('안전', () => {
-  it('개인정보 패턴을 감지한다', () => {
-    expect(detectPersonalInfo('010-1234-5678')).toContain('전화번호');
-    expect(detectPersonalInfo('test@example.com')).toContain('이메일');
-    expect(detectPersonalInfo('카톡 아이디: hong123')).toContain('SNS 아이디');
-    expect(detectPersonalInfo('산책하는 수달')).toEqual([]);
-  });
-
   it('오프라인 안전 수칙을 제공한다', () => {
     expect(SAFETY_TIPS.length).toBeGreaterThanOrEqual(4);
     expect(SAFETY_TIPS.join(' ')).toMatch(/서비스가 관여할 수 없어요/);

@@ -66,6 +66,8 @@ export interface UserProfile {
   /** 가입할 때 받은 성별 (이전 데모 데이터에는 없을 수 있다) */
   gender?: Gender | null;
   persona: PersonaCard;
+  /** 내 페르소나가 상대에게 건넬 첫마디 (직접 쓴다) */
+  opener?: string | null;
   createdAt: number;
 }
 
@@ -76,6 +78,8 @@ export interface MockProfile {
   animal: AnimalId;
   gender?: Gender | null;
   intro: string;
+  /** 페르소나가 상대에게 건넬 첫마디 */
+  opener: string;
   persona: PersonaCard;
 }
 
@@ -90,7 +94,7 @@ export interface ChatMessage {
   phase: 'persona' | 'real';
   /** 시스템 메시지 종류 */
   kind?: 'notice' | 'role' | 'transition';
-  /** true면 실제 대화가 시작돼도 본인에게만 보인다 (역할 안내 등) */
+  /** true면 상대에게 대화가 공개돼도 본인에게만 보인다 (안내 문구) */
   ownerOnly?: boolean;
 }
 
@@ -102,6 +106,9 @@ export interface ChatRoom {
   personaTurns: number;
   messages: ChatMessage[];
   createdAt: number;
+  /** 데모: 가상 프로필이 나에게 실제 대화를 요청한 방이면 'partner' (기본은 내가 말을 건 방) */
+  role?: 'initiator' | 'partner';
+  realRequestedAt?: number;
   realStartedAt?: number;
 }
 

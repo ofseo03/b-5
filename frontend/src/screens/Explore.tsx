@@ -550,8 +550,8 @@ export function Explore({
               먼저 상대의 <b>AI 페르소나</b>와 최대 5번 이야기할 수 있어요.
             </li>
             <li>AI 페르소나는 실제 상대와 다를 수 있어요.</li>
-            <li>실제 대화를 시작하기 전까지 이 대화는 나만 볼 수 있어요.</li>
-            <li>AI 페르소나는 연애·심리 상담사가 아니에요.</li>
+            <li>상대가 써 둔 첫마디로 AI 페르소나가 먼저 말을 걸어요.</li>
+            <li>&lsquo;대화하기&rsquo;로 실제 대화를 요청하기 전까지 이 대화는 나만 볼 수 있어요.</li>
           </ul>
         </Notice>
         <div className="bottom-actions bottom-actions--stack">

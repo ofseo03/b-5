@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimalAvatar, Notice } from '../components/ui';
-import { detectPersonalInfo } from '../lib/safety';
 import type { Api, RefineState } from '../api/types';
 import type { AnimalId } from '../types';
 
@@ -32,7 +31,6 @@ export function PersonaRefine({
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [piiWarn, setPiiWarn] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -73,14 +71,8 @@ export function PersonaRefine({
   const send = () => {
     const body = text.trim();
     if (!body || busy || !state?.question) return;
-    const pii = detectPersonalInfo(body);
-    if (pii.length > 0) {
-      setPiiWarn(`${pii.join(', ')}(으)로 보이는 내용은 지워 주세요. 페르소나에는 필요하지 않아요.`);
-      return;
-    }
     setMessages((m) => [...m, { id: msgId(), role: 'me', text: body }]);
     setText('');
-    setPiiWarn(null);
     setError(null);
     setBusy(true);
     let answered = false;
@@ -159,7 +151,6 @@ export function PersonaRefine({
       </div>
 
       <footer className="chat__footer">
-        {piiWarn && <p className="field__help field__help--error">{piiWarn}</p>}
         {error && <p className="field__help field__help--error">{error}</p>}
         {finished ? (
           <button className="btn btn--primary btn--block" onClick={onBack}>
@@ -185,8 +176,7 @@ export function PersonaRefine({
               placeholder="답변 입력"
               onChange={(e) => {
                 setText(e.target.value);
-                if (piiWarn) setPiiWarn(null);
-              }}
+                }}
               aria-label="답변 입력"
             />
             <button className="btn btn--primary composer__send" type="submit" disabled={busy || !text.trim()}>

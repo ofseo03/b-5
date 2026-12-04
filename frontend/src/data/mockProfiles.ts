@@ -11,6 +11,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     intro: '주말엔 산책하고 전시 보는 걸 좋아해요.',
+    opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
     persona: {
       personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
       tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
@@ -25,6 +26,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     intro: '요리하고 영화 보는 조용한 주말이 좋아요.',
+    opener: '반가워요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
     persona: {
       personality: ['답변에서 천천히 가까워지는 신중한 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
       tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
@@ -39,6 +41,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'rabbit',
     intro: '카페 탐방이랑 책 읽는 게 취미예요.',
+    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
     persona: {
       personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
       tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
@@ -53,6 +56,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     intro: '음악 듣고 여행 계획 세우는 걸 좋아해요.',
+    opener: '안녕하세요! 요즘 자주 듣는 노래 있어요? 🎧',
     persona: {
       personality: ['답변에서 상황에 따라 유연하게 맞추는 경향이 보여요.', '솔직하게 이야기하는 걸 중요하게 여기는 것 같아요.'],
       tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
@@ -67,6 +71,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'dog',
     intro: '게임도 운동도 좋아하는 활동파예요.',
+    opener: '반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
     persona: {
       personality: ['답변에서 먼저 말을 건네는 활발한 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
       tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
@@ -81,6 +86,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'penguin',
     intro: '베이킹하고 전시 보러 다니는 걸 좋아해요.',
+    opener: '안녕하세요, 만나서 반가워요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
     persona: {
       personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
       tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
@@ -95,6 +101,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'otter',
     intro: '물가 산책, 사진, 여행을 좋아하는 편이에요.',
+    opener: '안녕하세요! 가장 기억에 남는 여행지가 어디예요? ✈️',
     persona: {
       personality: ['답변에서 생각을 정리한 뒤 말하는 신중한 경향이 보여요.', '대화가 잘 통하는 걸 소중히 여기는 것 같아요.'],
       tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
@@ -109,6 +116,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     intro: '게임이랑 음악, 맛있는 거 만들기를 좋아해요.',
+    opener: '반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
     persona: {
       personality: ['답변에서 말을 걸어 주면 잘 받아 주는 경향이 보여요.', '웃으며 분위기를 풀어 가는 모습이 보여요.'],
       tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
@@ -123,6 +131,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'dog',
     intro: '텃밭 가꾸고 이웃이랑 밥 나눠 먹는 걸 좋아해요.',
+    opener: '안녕하세요, 만나서 반가워요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
     persona: {
       personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
       tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
@@ -137,6 +146,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'rabbit',
     intro: '꽃 보러 다니고 일기 쓰는 걸 좋아해요.',
+    opener: '안녕하세요! 최근에 재밌게 읽은 책 있어요? 📚',
     persona: {
       personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
       tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
@@ -151,6 +161,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     intro: '꾸준히 운동하고 별 보러 다니는 걸 좋아해요.',
+    opener: '반가워요! 산책하기 좋은 코스 알고 있어요? 🌿',
     persona: {
       personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
       tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
@@ -165,6 +176,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     intro: '뜨개질이랑 전시 보기를 좋아해요.',
+    opener: '안녕하세요, 만나서 반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
     persona: {
       personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
       tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
@@ -179,6 +191,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     intro: '마술 공연 보고 새로운 게임 해 보는 걸 좋아해요.',
+    opener: '안녕하세요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
     persona: {
       personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
       tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
@@ -193,6 +206,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'penguin',
     intro: '조용히 영화 보고 산책하는 게 좋아요.',
+    opener: '반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
     persona: {
       personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
       tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
@@ -207,6 +221,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     intro: '베이킹하고 사진 찍는 걸 좋아해요.',
+    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
     persona: {
       personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
       tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
@@ -221,6 +236,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'otter',
     intro: '먼 곳으로 여행 가는 걸 좋아해요.',
+    opener: '안녕하세요! 가장 기억에 남는 여행지가 어디예요? ✈️',
     persona: {
       personality: ['답변에서 상황에 따라 유연하게 맞추는 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
       tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
@@ -235,6 +251,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     intro: '책 읽고 보드게임 하는 걸 좋아해요.',
+    opener: '반가워요! 최근에 재밌게 읽은 책 있어요? 📚',
     persona: {
       personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
       tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
@@ -249,6 +266,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'penguin',
     intro: '바다 보러 가고 수영하는 걸 좋아해요.',
+    opener: '안녕하세요, 만나서 반가워요! 가장 기억에 남는 여행지가 어디예요? ✈️',
     persona: {
       personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
       tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
@@ -263,6 +281,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'rabbit',
     intro: '달리기랑 수다 떨기를 좋아해요.',
+    opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
     persona: {
       personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
       tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
@@ -277,6 +296,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     intro: '노래 부르고 공연 보는 걸 좋아해요.',
+    opener: '반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
     persona: {
       personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
       tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
@@ -291,6 +311,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'dog',
     intro: '꽃꽂이하고 차 마시는 걸 좋아해요.',
+    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
     persona: {
       personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
       tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
@@ -305,6 +326,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     intro: '공부하다 쉬는 시간에 산책하는 걸 좋아해요.',
+    opener: '안녕하세요! 최근에 재밌게 읽은 책 있어요? 📚',
     persona: {
       personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
       tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
@@ -319,6 +341,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     intro: '그림 그리고 전시 보러 다니는 걸 좋아해요.',
+    opener: '반가워요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
     persona: {
       personality: ['답변에서 상황에 따라 유연하게 맞추는 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
       tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
@@ -333,6 +356,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'otter',
     intro: '시 쓰고 음악 듣는 걸 좋아해요.',
+    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
     persona: {
       personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
       tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
@@ -347,6 +371,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'dog',
     intro: '여행 다니고 맛집 찾는 걸 좋아해요.',
+    opener: '안녕하세요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
     persona: {
       personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
       tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
@@ -361,6 +386,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     intro: '악기 연주하고 공연 보는 걸 좋아해요.',
+    opener: '반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
     persona: {
       personality: ['답변에서 상황에 따라 유연하게 맞추는 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
       tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
@@ -375,6 +401,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     intro: '게임하고 노래방 가는 걸 좋아해요.',
+    opener: '안녕하세요, 만나서 반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
     persona: {
       personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
       tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
@@ -389,6 +416,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     intro: '등산하고 요리하는 걸 좋아해요.',
+    opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
     persona: {
       personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
       tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
@@ -403,6 +431,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     intro: '커피 내리고 베이킹하는 걸 좋아해요.',
+    opener: '반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
     persona: {
       personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
       tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
@@ -417,6 +446,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'penguin',
     intro: '농구하고 영화 보는 걸 좋아해요.',
+    opener: '안녕하세요, 만나서 반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
     persona: {
       personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
       tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',

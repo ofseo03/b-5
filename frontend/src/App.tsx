@@ -10,6 +10,7 @@ import { clearReadRooms } from './lib/unread';
 import { Explore } from './screens/Explore';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
+import { PersonaOpener } from './screens/PersonaOpener';
 import { PersonaRefine } from './screens/PersonaRefine';
 import { Questionnaire } from './screens/Questionnaire';
 import type { AnimalId, Gender } from './types';
@@ -19,14 +20,22 @@ type View =
   | { name: 'loading' }
   | { name: 'onboarding' }
   | { name: 'questions' }
+  | { name: 'opener' }
   | { name: 'main'; tab: Tab }
   | { name: 'refine' }
   | { name: 'chat'; roomId: string };
+
+/** 로그인·복원 뒤 갈 곳: 페르소나가 없으면 가입 질문, 첫마디를 아직 안 썼으면 첫마디 쓰기 */
+function homeOf(s: Session | null, fallback: View): View {
+  if (!s?.hasPersona) return fallback;
+  return s.hasOpener ? { name: 'main', tab: 'explore' } : { name: 'opener' };
+}
 
 /** 뷰 전환 방향: 온보딩 → 질문 → 메인 → 채팅방 순서의 push/pop */
 const VIEW_ORDER: Record<string, number> = {
   onboarding: 0,
   questions: 1,
+  opener: 1.5,
   main: 2,
   chat: 3,
   refine: 3,
@@ -80,7 +89,7 @@ export default function App() {
       .restore()
       .then((s) => {
         setSession(s);
-        setView(s?.hasPersona ? { name: 'main', tab: 'explore' } : { name: 'onboarding' });
+        setView(homeOf(s, { name: 'onboarding' }));
       })
       .catch((err) => {
         setView({ name: 'onboarding' });
@@ -120,7 +129,7 @@ export default function App() {
     const user = await api.signUp(nickname, animal, password, gender);
     setHasPassed(false);
     deferredIds.current = [];
-    setSession({ user, hasPersona: false });
+    setSession({ user, hasPersona: false, hasOpener: false });
     setView({ name: 'questions' });
   };
 
@@ -129,7 +138,7 @@ export default function App() {
     setHasPassed(false);
     deferredIds.current = [];
     setSession(s);
-    setView(s.hasPersona ? { name: 'main', tab: 'explore' } : { name: 'questions' });
+    setView(homeOf(s, { name: 'questions' }));
   };
 
   const handleAnswers = async () => {
@@ -201,7 +210,20 @@ export default function App() {
           nickname={session.user.nickname}
           onDone={handleAnswers}
           onBack={() => setView(session?.hasPersona ? { name: 'main', tab: 'me' } : { name: 'onboarding' })}
-          onContinue={() => setView({ name: 'main', tab: 'explore' })}
+          onContinue={() => setView(session?.hasOpener ? { name: 'main', tab: 'explore' } : { name: 'opener' })}
+        />
+      ) : null;
+      break;
+    case 'opener':
+      content = session ? (
+        <PersonaOpener
+          api={api}
+          animal={session.user.animal}
+          nickname={session.user.nickname}
+          onDone={() => {
+            setSession((s) => (s ? { ...s, hasOpener: true } : s));
+            setView({ name: 'main', tab: 'explore' });
+          }}
         />
       ) : null;
       break;

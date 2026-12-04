@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type RoomView } from '../api';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import { AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
-import { haptic, prefersReducedMotion } from '../lib/motion';
+import { SWIPE_THRESHOLD, haptic, prefersReducedMotion } from '../lib/motion';
 import { markRoomRead } from '../lib/unread';
 import type { ChatMessage } from '../types';
 
@@ -38,11 +38,13 @@ export function ChatRoomScreen({
   const [awaiting, setAwaiting] = useState<null | 'persona' | 'partner'>(null);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<
-    null | 'switch' | 'leave' | 'menu' | 'pii' | 'requested' | 'decline' | 'report' | 'block'
+    null | 'switch' | 'leave' | 'menu' | 'requested' | 'accept' | 'decline' | 'report' | 'block'
   >(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
-  const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [roleToast, setRoleToast] = useState(false);
+  /** 요청받은 대화를 옆으로 미는 중: 오른쪽 = 수락, 왼쪽 = 거절 */
+  const [dragX, setDragX] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ x: number; y: number; axis: 'x' | 'y' | null } | null>(null);
   const [unreadBelow, setUnreadBelow] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const timers = useRef<number[]>([]);
@@ -99,6 +101,8 @@ export function ChatRoomScreen({
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
+    // 받은 요청은 대화를 처음부터 읽어 보도록 맨 위에서 시작한다
+    if (room?.mode === 'persona' && room.role === 'partner') return;
     if (forceScrollRef.current || isNearBottomRef.current) {
       forceScrollRef.current = false;
       el.scrollTo({
@@ -106,24 +110,7 @@ export function ChatRoomScreen({
         behavior: prefersReducedMotion() ? 'auto' : 'smooth',
       });
     }
-  }, [all.length, pending, awaiting]);
-
-  // 첫 마디 추천: AI 페르소나와 대화하는 동안에만 쓴다. 방이 열릴 때 한 번 받아 둔다
-  const personaRoomId = room?.mode === 'persona' ? room.id : null;
-  useEffect(() => {
-    if (!personaRoomId) {
-      setSuggestions([]);
-      return;
-    }
-    let alive = true;
-    api
-      .icebreakers(personaRoomId)
-      .then((items) => alive && setSuggestions(items))
-      .catch(() => alive && setSuggestions([]));
-    return () => {
-      alive = false;
-    };
-  }, [api, personaRoomId]);
+  }, [all.length, pending, awaiting, room?.mode, room?.role]);
 
   if (loadError) {
     return (
@@ -149,16 +136,13 @@ export function ChatRoomScreen({
   const canPersona = isPersona && room.personaTurns < room.maxPersonaTurns;
   /** 내가 '대화하기'로 요청을 보냈고 아직 수락 전 */
   const requestSent = isPersona && isInitiator && !!room.realRequestedAt;
-  /** 상대가 나에게 실제 대화를 요청했고 내 답을 기다리는 중 (partner는 요청받은 방만 볼 수 있다) */
+  /** 상대가 나에게 실제 대화를 요청했고 내 답을 기다리는 중 (partner는 요청받은 방만 볼 수 있고, 대화를 보고 정한다) */
   const requestReceived = isPersona && !isInitiator;
   const inputDisabled = (isPersona && !canPersona) || pending;
-  // AI 페르소나에게 아직 첫 마디를 하지 않았을 때만 추천한다. 실제 대화에서는 추천하지 않는다
-  const showSuggestions =
-    suggestions.length > 0 && isPersona && isInitiator && !inputDisabled && !all.some((m) => m.sender === 'me');
   const messages = all;
   const typing = pending || awaiting !== null;
 
-  const send = async (force = false) => {
+  const send = async () => {
     const value = text.trim();
     if (!value || inputDisabled) return;
     setError(null);
@@ -166,21 +150,16 @@ export function ChatRoomScreen({
     setUnreadBelow(0);
     setPending(true);
     try {
-      const res = await api.send(room.id, value, force);
+      const res = await api.send(room.id, value);
       setText('');
       setRoom(res.room);
       setAll((list) => merge(list, res.messages));
-      if (res.messages.some((m) => m.kind === 'role' && m.ownerOnly)) {
-        setRoleToast(true);
-        later(() => setRoleToast(false), 4500);
-      }
       const answered = res.messages.some((m) => m.sender === 'persona');
       if (isPersona && !answered) setAwaiting('persona');
       if (!isPersona && profile.isMock) setAwaiting('partner');
       later(() => setAwaiting(null), 6000);
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'personal_info_confirm') setSheet('pii');
-      else if (err instanceof ApiError && err.code === 'persona_turn_limit') void reload();
+      if (err instanceof ApiError && err.code === 'persona_turn_limit') void reload();
       else setError(err instanceof Error ? err.message : '보내지 못했어요.');
     } finally {
       setPending(false);
@@ -211,15 +190,18 @@ export function ChatRoomScreen({
   };
 
   const acceptRequest = async () => {
-    setError(null);
+    setSheetError(null);
     setPending(true);
     try {
       const res = await api.acceptReal(room.id);
       forceScrollRef.current = true;
+      setSheet(null);
       setRoom(res.room);
       setAll(res.messages);
+      if (profile.isMock && !res.messages.some((m) => m.sender === 'partner' && m.phase === 'real')) setAwaiting('partner');
+      later(() => setAwaiting(null), 6000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '수락하지 못했어요.');
+      setSheetError(err instanceof Error ? err.message : '수락하지 못했어요.');
     } finally {
       setPending(false);
     }
@@ -238,6 +220,30 @@ export function ChatRoomScreen({
       setPending(false);
     }
   };
+
+  const openDecision = (kind: 'accept' | 'decline') => {
+    setSheetError(null);
+    setSheet(kind);
+  };
+
+  // 요청받은 대화 밀기: 가로로 움직일 때만 잡고, 세로 움직임은 대화 스크롤에 맡긴다
+  const endDrag = (decide: boolean) => {
+    const d = drag.current;
+    drag.current = null;
+    if (decide && d?.axis === 'x') {
+      if (dragX >= SWIPE_THRESHOLD) {
+        haptic(12);
+        openDecision('accept');
+      } else if (dragX <= -SWIPE_THRESHOLD) {
+        haptic(12);
+        openDecision('decline');
+      }
+    }
+    setDragging(false);
+    setDragX(0);
+  };
+  const stampDir = dragX > 16 ? 'yes' : dragX < -16 ? 'no' : null;
+  const stampProgress = Math.min(1, Math.max(0, (Math.abs(dragX) - 16) / (SWIPE_THRESHOLD - 16)));
 
   return (
     <div className="chat">
@@ -262,13 +268,15 @@ export function ChatRoomScreen({
         <div className="chat__status chat__status--ai" role="status">
           <span className="pill pill--ai">🤖 AI 페르소나</span>
           <span>
-            모의 대화 {room.personaTurns}/{room.maxPersonaTurns} · 나만 보는 대화{requestSent ? ' · 💌 요청 보냄' : ''}
+            모의 대화 {room.personaTurns}/{room.maxPersonaTurns} ·{' '}
+            {requestSent ? '상대도 보는 대화 · 💌 요청 보냄' : '나만 보는 대화'}
           </span>
         </div>
       )}
       {requestReceived && (
         <div className="chat__status chat__status--ai" role="status">
-          <span>💌 실제 대화 요청을 받았어요</span>
+          <span className="pill pill--ai">🤖 내 AI 페르소나</span>
+          <span>💌 읽어 보고 정해 주세요</span>
         </div>
       )}
       {!isPersona && (
@@ -276,38 +284,52 @@ export function ChatRoomScreen({
           <span className="real-badge">👤 실제 상대와 대화 중</span>
         </div>
       )}
-      {roleToast && (
-        <div className="toast" role="alert">
-          ℹ️ AI 페르소나는 상담사가 아니라 소개용이에요.
-        </div>
-      )}
-
       {requestReceived && (
         <div className="chat__body">
-          <div className="chat__list">
-            <Notice title={`💌 ${profile.nickname} 님이 실제 대화를 요청했어요`}>
-              {profile.nickname} 님은 나의 <b>AI 페르소나</b>와 미리 대화해 봤어요. 수락하면 <b>이 채팅방</b>에서 실제
-              대화가 시작되고, 그동안 나눈 페르소나 대화를 두 사람 모두 볼 수 있어요.
-            </Notice>
-            {profile.intro && <p className="muted center">“{profile.intro}”</p>}
-            <Notice tone="safe" title="🛡️ 만남 전 안전 수칙">
-              <SafetyTipList />
-            </Notice>
-            {error && <p className="field__help field__help--error">{error}</p>}
-            <div className="bottom-actions bottom-actions--stack">
-              <button className="btn btn--primary btn--block" onClick={() => void acceptRequest()} disabled={pending}>
-                수락하고 대화 시작
-              </button>
-              <button
-                className="btn btn--ghost btn--block"
-                onClick={() => {
-                  setSheetError(null);
-                  setSheet('decline');
-                }}
-                disabled={pending}
+          {/* 대화를 보고 정한다: 오른쪽으로 밀면 수락, 왼쪽으로 밀면 거절 (둘러보기의 Yes/No와 같은 방향) */}
+          <div
+            className={`request-card${dragging ? ' is-dragging' : ''}`}
+            style={{ transform: `translateX(${dragX}px) rotate(${dragX / 40}deg)` }}
+            onPointerDown={(e) => {
+              if (pending || sheet) return;
+              drag.current = { x: e.clientX, y: e.clientY, axis: null };
+            }}
+            onPointerMove={(e) => {
+              const d = drag.current;
+              if (!d) return;
+              const dx = e.clientX - d.x;
+              const dy = e.clientY - d.y;
+              if (!d.axis) {
+                if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                  d.axis = 'x';
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                  setDragging(true);
+                } else if (Math.abs(dy) > 10) {
+                  d.axis = 'y';
+                }
+              }
+              if (d.axis === 'x') setDragX(dx);
+            }}
+            onPointerUp={() => endDrag(true)}
+            onPointerCancel={() => endDrag(false)}
+          >
+            {stampDir && (
+              <span
+                className={`stamp stamp--${stampDir}${stampProgress >= 1 ? ' is-ready' : ''}`}
+                style={{ opacity: stampProgress }}
+                aria-hidden="true"
               >
-                이번엔 거절할게요
-              </button>
+                {stampDir === 'yes' ? 'YES' : 'NO'}
+              </span>
+            )}
+            <div className="chat__list" ref={listRef}>
+              <Notice title={`💌 ${profile.nickname} 님이 실제 대화를 요청했어요`}>
+                {profile.nickname} 님이 나의 <b>AI 페르소나</b>와 나눈 대화예요. AI 페르소나의 말은 실제 내 생각과 다를
+                수 있어요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 이어져요.
+              </Notice>
+              {messages.map((m) => (
+                <MessageBubble key={m.id} m={m} partnerName={profile.nickname} myName={myNickname} ownPersona />
+              ))}
             </div>
           </div>
         </div>
@@ -378,18 +400,6 @@ export function ChatRoomScreen({
               💬 대화하기
             </button>
           ))}
-        {showSuggestions && (
-          <div className="suggest" aria-label="첫 마디 추천">
-            <span className="suggest__label">💡 이렇게 말을 걸어 보세요</span>
-            <div className="suggest__list">
-              {suggestions.map((s) => (
-                <button key={s} type="button" className="suggest__item" onClick={() => setText(s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
         {error && <p className="field__help field__help--error">{error}</p>}
         <form
           className="composer"
@@ -423,6 +433,21 @@ export function ChatRoomScreen({
       </footer>
       )}
 
+      {requestReceived && (
+        <footer className="chat__footer">
+          {error && <p className="field__help field__help--error">{error}</p>}
+          <p className="request-bar__hint">대화를 읽어 보고, 옆으로 밀어서 정해 주세요</p>
+          <div className="request-bar">
+            <button className="btn btn--ghost request-bar__btn" onClick={() => openDecision('decline')} disabled={pending}>
+              ← 거절
+            </button>
+            <button className="btn btn--primary request-bar__btn" onClick={() => openDecision('accept')} disabled={pending}>
+              수락 →
+            </button>
+          </div>
+        </footer>
+      )}
+
       <Sheet open={sheet === 'menu'} title="대화방 메뉴" onClose={() => setSheet(null)}>
         <div className="menu-list">
           <button className="menu-item menu-item--danger" onClick={() => setSheet('leave')}>
@@ -454,7 +479,7 @@ export function ChatRoomScreen({
         <ul className="plain-list">
           <li>지금까지는 AI 페르소나와의 대화였어요. 실제 상대는 페르소나와 다를 수 있어요.</li>
           <li>새 방이 아닌 이 채팅방에서 이어지며, 지금까지의 페르소나 대화가 상대에게도 보여요.</li>
-          {!profile.isMock && <li>{profile.nickname} 님이 수락하면 실제 대화가 시작돼요.</li>}
+          {!profile.isMock && <li>{profile.nickname} 님이 이 대화를 읽어 보고 수락하면 실제 대화가 시작돼요.</li>}
         </ul>
         <Notice tone="safe" title="🛡️ 만남 전 안전 수칙">
           <SafetyTipList />
@@ -469,31 +494,11 @@ export function ChatRoomScreen({
         </div>
       </Sheet>
 
-      <Sheet open={sheet === 'pii'} title="개인정보가 포함된 것 같아요" onClose={() => setSheet(null)}>
-        <p>
-          연락처·주소 같은 정보는 충분히 대화하고 신뢰가 쌓인 뒤에 신중하게 공유해 주세요. 앱 밖에서의 일에는
-          서비스가 관여할 수 없어요.
-        </p>
-        <div className="bottom-actions bottom-actions--stack">
-          <button className="btn btn--primary btn--block" onClick={() => setSheet(null)}>
-            다시 쓸게요
-          </button>
-          <button
-            className="btn btn--ghost btn--block"
-            onClick={() => {
-              setSheet(null);
-              void send(true);
-            }}
-          >
-            그래도 보내기
-          </button>
-        </div>
-      </Sheet>
-
       <Sheet open={sheet === 'requested'} title="실제 대화를 요청했어요" onClose={() => setSheet(null)}>
         <ul className="plain-list">
-          <li>{profile.nickname} 님이 수락하면 이 채팅방에서 실제 대화가 시작돼요.</li>
-          <li>기다리는 동안에도 AI 페르소나와 남은 모의 대화를 이어갈 수 있어요.</li>
+          <li>{profile.nickname} 님이 지금까지의 페르소나 대화를 읽어 보고 수락할지 정해요.</li>
+          <li>수락하면 이 채팅방에서 실제 대화가 시작돼요.</li>
+          <li>기다리는 동안에도 AI 페르소나와 남은 모의 대화를 이어갈 수 있고, 그 대화도 상대에게 보여요.</li>
           <li>상대가 이번엔 거절하면 이 방은 닫혀요.</li>
         </ul>
         <button className="btn btn--primary btn--block" onClick={() => setSheet(null)}>
@@ -501,10 +506,30 @@ export function ChatRoomScreen({
         </button>
       </Sheet>
 
+      <Sheet open={sheet === 'accept'} title="실제 대화를 시작할까요?" centerTitle onClose={() => setSheet(null)}>
+        {/* CLAUDE.md: 전환 알림 + 실제 대화 전환 시 오프라인 안전 수칙 */}
+        <ul className="plain-list">
+          <li>수락하면 새 방이 아닌 이 채팅방에서 {profile.nickname} 님과 실제 대화가 이어져요.</li>
+          <li>지금까지는 내 AI 페르소나가 대신 이야기했어요. 페르소나의 말은 실제 나와 다를 수 있어요.</li>
+        </ul>
+        <Notice tone="safe" title="🛡️ 만남 전 안전 수칙">
+          <SafetyTipList />
+        </Notice>
+        {sheetError && <Notice tone="warn">{sheetError}</Notice>}
+        <div className="bottom-actions bottom-actions--stack">
+          <button className="btn btn--primary btn--block" onClick={() => void acceptRequest()} disabled={pending}>
+            수락하고 대화 시작
+          </button>
+          <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
+            조금 더 읽어 볼게요
+          </button>
+        </div>
+      </Sheet>
+
       <Sheet open={sheet === 'decline'} title="이번 요청을 거절할까요?" onClose={() => setSheet(null)}>
         <ul className="plain-list">
           <li>이 채팅방이 닫히고, 상대에게는 방이 닫힌 것으로만 보여요.</li>
-          <li>상대가 나의 AI 페르소나와 나눈 대화는 보지 않게 돼요.</li>
+          <li>닫힌 뒤에는 두 사람 모두 이 대화를 다시 볼 수 없어요.</li>
         </ul>
         {sheetError && <Notice tone="warn">{sheetError}</Notice>}
         <div className="bottom-actions bottom-actions--stack">
