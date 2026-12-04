@@ -259,6 +259,52 @@ describe('세션 버전 · 온보딩 진행 상태', () => {
   });
 });
 
+describe('페르소나 구체화 대화', () => {
+  const ask = (user, turn, question = '요즘 새로 해 보고 싶은 게 있나요?') =>
+    db.query(`INSERT INTO persona_refinements (user_id, turn, section, question) VALUES ($1, $2, 'hobbies', $3)`, [user, turn, question]);
+  const reply = (user, turn, text = '등산을 시작해 보고 싶어요') =>
+    db.query('UPDATE persona_refinements SET answer_text = $3, answered_at = now() WHERE user_id = $1 AND turn = $2', [user, turn, text]);
+
+  it('카드가 있어야 시작할 수 있다', async () => {
+    const me = await newUser();
+    await expect(ask(me, 1)).rejects.toThrow();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await ask(me, 1);
+  });
+
+  it('최대 5회, 답하지 않은 질문은 하나만', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await ask(me, 1);
+    // 답하기 전에는 다음 질문을 둘 수 없다
+    await expect(ask(me, 2)).rejects.toThrow(/persona_refinements_one_pending/);
+    await reply(me, 1);
+    for (let turn = 2; turn <= 5; turn++) {
+      await ask(me, turn);
+      await reply(me, turn);
+    }
+    await expect(ask(me, 6)).rejects.toThrow(/persona_refinements_turn_check/);
+  });
+
+  it('섹션은 카드의 다섯 가지만, 빈 답변은 저장할 수 없다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await expect(
+      db.query(`INSERT INTO persona_refinements (user_id, turn, section, question) VALUES ($1, 1, 'job', '무슨 일을 하세요?')`, [me]),
+    ).rejects.toThrow();
+    await ask(me, 1);
+    await expect(reply(me, 1, '   ')).rejects.toThrow();
+  });
+
+  it('사용자를 지우면 같이 지워진다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await ask(me, 1);
+    await db.query('DELETE FROM users WHERE id = $1', [me]);
+    expect((await db.query('SELECT count(*)::int AS n FROM persona_refinements')).rows[0].n).toBe(0);
+  });
+});
+
 describe('하루 프로필 제한', () => {
   it('날짜별 횟수를 하나씩 올리고, 음수는 저장할 수 없다', async () => {
     const me = await newUser();

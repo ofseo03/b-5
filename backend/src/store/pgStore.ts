@@ -1,7 +1,9 @@
 import pg from 'pg';
 import { RuleError, type Answer, type Message, type NewMessage, type NewReport, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
+import { introFromCard } from '../domain/intro.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
+import type { CardSection, Refinement } from '../domain/refine.js';
 import type { AnimalId, PersonaCard } from '../domain/types.js';
 import type { OnboardingDraft, Store } from './store.js';
 
@@ -109,6 +111,49 @@ export class PgStore implements Store {
     }
   }
 
+  async listRefinements(userId: string): Promise<Refinement[]> {
+    const { rows } = await this.q<{ turn: number; section: CardSection; question: string; answer_text: string | null }>(
+      'SELECT turn, section, question, answer_text FROM persona_refinements WHERE user_id = $1 ORDER BY turn',
+      [userId],
+    );
+    return rows.map((r) => ({ turn: r.turn, section: r.section, question: r.question, answer: r.answer_text }));
+  }
+
+  // 5회 제한과 "답하지 않은 질문은 하나"는 persona_refinements의 CHECK·고유 인덱스가 지킨다 (마이그레이션 008)
+  async addRefineQuestion(userId: string, section: CardSection, question: string): Promise<Refinement> {
+    const { rows } = await this.q<{ turn: number }>(
+      `INSERT INTO persona_refinements (user_id, turn, section, question)
+       SELECT $1, count(*) + 1, $2, $3 FROM persona_refinements WHERE user_id = $1
+       RETURNING turn`,
+      [userId, section, question],
+    );
+    return { turn: rows[0].turn, section, question, answer: null };
+  }
+
+  async answerRefinement(userId: string, turn: number, answer: string, card: PersonaCard) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rowCount } = await client.query(
+        `UPDATE persona_refinements SET answer_text = $3, answered_at = now()
+         WHERE user_id = $1 AND turn = $2 AND answer_text IS NULL`,
+        [userId, turn, answer],
+      );
+      if (!rowCount) throw new RuleError('invalid', 'no pending refine question');
+      await client.query(
+        `UPDATE personas SET personality = $2, tone = $3, hobbies = $4, "values" = $5, ideal = $6, updated_at = now()
+         WHERE user_id = $1`,
+        [userId, card.personality, card.tone, card.hobbies, card.values, card.ideal],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw toRuleError(err);
+    } finally {
+      client.release();
+    }
+  }
+
   async getPersona(userId: string): Promise<Persona | null> {
     const { rows } = await this.q('SELECT * FROM personas WHERE user_id = $1', [userId]);
     const r = rows[0];
@@ -163,7 +208,7 @@ export class PgStore implements Store {
         const m = keywordMatch(me, card, idf);
         return {
           user: toUser(r),
-          intro: r.intro,
+          intro: r.intro || introFromCard(card),
           ...m,
         };
       })
@@ -356,6 +401,7 @@ const MESSAGE_CODES: [RegExp, RuleError['code']][] = [
   [/not a room member|1:1 only|room not found/, 'not_member'],
   [/chat_rooms_one_open_pair/, 'room_exists'],
   [/follow-up questions/, 'follow_up_limit'],
+  [/persona_refinements_turn_check/, 'refine_limit'],
   [/blocked each other/, 'blocked'],
   [/only the initiator requests/, 'not_initiator'],
   [/only the partner accepts/, 'not_member'],

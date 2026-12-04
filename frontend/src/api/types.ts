@@ -1,5 +1,5 @@
 import type { ReportReason } from '../data/reportReasons';
-import type { AnimalId, Answer, ChatMessage, PersonaCard } from '../types';
+import type { AnimalId, Answer, ChatMessage } from '../types';
 
 /** 백엔드 API(backend/README.md)와 같은 모양의 데이터 */
 export interface Me {
@@ -57,7 +57,18 @@ export interface RoomView {
 
 export interface Session {
   user: Me;
-  persona: PersonaCard | null;
+  /** 페르소나 카드를 만들었는지. 카드 내용은 본인에게 보여 주지 않는다 */
+  hasPersona: boolean;
+}
+
+/**
+ * 페르소나 구체화 대화 진행 상태 (카드 내용은 담기지 않는다).
+ * turns: 답한 횟수, question: 지금 답할 질문 (없으면 null)
+ */
+export interface RefineState {
+  turns: number;
+  maxTurns: number;
+  question: { text: string } | null;
 }
 
 export type ApiEvent =
@@ -98,7 +109,7 @@ export interface FollowUpPrompt {
 
 /** GET /api/me/onboarding 응답 */
 export interface OnboardingState {
-  draft: { card: unknown; answered: string[]; followUpsUsed: number } | null;
+  draft: { answered: string[]; followUpsUsed: number } | null;
   followUp?: FollowUpPrompt;
   nextQuestion?: OnboardingQuestion;
 }
@@ -107,7 +118,7 @@ export interface OnboardingState {
 export type OnboardingResult =
   | { step: 'followUp'; followUp: FollowUpPrompt }
   | { step: 'question'; nextQuestion: OnboardingQuestion }
-  | { step: 'done'; persona: PersonaCard };
+  | { step: 'done' };
 
 export interface Api {
   readonly mode: 'local' | 'remote';
@@ -118,6 +129,12 @@ export interface Api {
   getOnboarding(): Promise<OnboardingState>;
   /** 온보딩 답변 하나를 제출 — 꼬리 질문/다음 질문/완료를 응답으로 받는다 */
   answerOnboarding(answer: Answer): Promise<OnboardingResult>;
+  /** 구체화 대화 진행 상태 */
+  getRefine(): Promise<RefineState>;
+  /** 구체화 대화의 다음 질문 (답하지 않은 질문이 있으면 그 질문). 5회를 모두 썼으면 refine_limit */
+  nextRefineQuestion(): Promise<RefineState>;
+  /** 구체화 대화 답변: 새로 드러난 내용이 페르소나에 덧붙는다 */
+  answerRefine(text: string): Promise<RefineState>;
   /** 추천 목록과 오늘 남은 프로필 수 (하루 제한이 있으면 남은 수만큼만) */
   recommendations(): Promise<RecommendationPage>;
   /** 첫 마디 추천 (내 카드와 상대 카드를 보고 최대 3개) */

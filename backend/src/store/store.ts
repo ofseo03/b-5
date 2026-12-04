@@ -1,10 +1,11 @@
 import type { Answer, Message, NewMessage, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
+import type { CardSection, Refinement } from '../domain/refine.js';
 import type { AnimalId, PersonaCard } from '../domain/types.js';
 
 /**
  * 저장소 인터페이스.
  * 구현체(MemoryStore, PgStore)는 모두 같은 서비스 규칙을 지킨다:
- * 꼬리 질문 2개, 1:1 방, 페르소나 모의 대화 5회, 같은 방 전환, 공개 규칙.
+ * 꼬리 질문 2개, 구체화 대화 5회, 1:1 방, 페르소나 모의 대화 5회, 같은 방 전환, 공개 규칙.
  */
 /** 온보딩 진행 상태: 지금까지 답변과 섹션별로 채워진 카드 초안 */
 export interface OnboardingDraft {
@@ -35,6 +36,13 @@ export interface Store {
 
   savePersona(userId: string, answers: Answer[], persona: PersonaCard): Promise<void>;
   getPersona(userId: string): Promise<Persona | null>;
+
+  /** 구체화 대화 기록 (회차 순). 답하지 않은 질문은 answer가 null */
+  listRefinements(userId: string): Promise<Refinement[]>;
+  /** 다음 회차의 질문을 던져 놓는다. 5회를 넘거나 답하지 않은 질문이 있으면 거절 */
+  addRefineQuestion(userId: string, section: CardSection, question: string): Promise<Refinement>;
+  /** 던져 놓은 질문에 답을 적고, 내용을 덧붙인 카드를 함께 저장한다 */
+  answerRefinement(userId: string, turn: number, answer: string, card: PersonaCard): Promise<void>;
 
   /** 추천 목록. includeMock이 false면 가상 프로필을 뺀다 */
   recommend(userId: string, limit: number, includeMock?: boolean): Promise<Recommendation[]>;

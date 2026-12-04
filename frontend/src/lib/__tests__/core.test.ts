@@ -6,6 +6,8 @@ import { addMessages, canTalkToPersona, createRoom, makeMessage, startRealChat, 
 import { cardLabels, keywordMatch, rankProfiles } from '../matching';
 import { buildPersona } from '../persona';
 import { MAX_PERSONA_TURNS, replyAsPersona } from '../personaChat';
+import { deferProfile, orderWithDeferred } from '../queue';
+import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, appendToCard } from '../refine';
 import { SAFETY_TIPS, detectPersonalInfo, hasAssertiveLabel, isCounselingQuestion } from '../safety';
 
 const sampleAnswers: Answer[] = [
@@ -140,6 +142,48 @@ describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () =>
     // 본인에게만 띄운 역할 안내는 계속 비공개
     expect(partnerSees.some((m) => m.ownerOnly)).toBe(false);
     expect(switched.messages.at(-1)?.kind).toBe('transition');
+  });
+});
+
+describe('페르소나 구체화 대화', () => {
+  const card = { hobbies: ['카페 탐방'], personality: ['천천히 다가가는 편'], tone: '다정한 말투', values: ['배려'], ideal: '전시 보기' };
+
+  it('추가 질문은 5개이고, 개인정보를 묻거나 평가·상담하지 않는다', () => {
+    expect(DEMO_REFINE_QUESTIONS).toHaveLength(MAX_REFINE_TURNS);
+    for (const q of DEMO_REFINE_QUESTIONS) {
+      expect(q.text).not.toMatch(/(이름|나이|연락처|전화|이메일|주소|사는 곳|직장|학교|회사)/);
+      expect(isCounselingQuestion(q.text)).toBe(false);
+    }
+  });
+
+  it('새 내용은 뒤에 덧붙이고, 기존 내용은 지우거나 바꾸지 않는다', () => {
+    expect(appendToCard(card, 'hobbies', ['카페 탐방', '등산']).hobbies).toEqual(['카페 탐방', '등산']);
+    expect(appendToCard(card, 'ideal', '같이 바다 보러 가기').ideal).toBe('전시 보기 같이 바다 보러 가기');
+    expect(appendToCard(card, 'tone', []).tone).toBe('다정한 말투');
+  });
+
+  it('한도를 넘는 내용은 덧붙이지 않는다', () => {
+    const many = appendToCard(card, 'hobbies', ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']);
+    expect(many.hobbies).toHaveLength(8);
+    expect(many.hobbies[0]).toBe('카페 탐방');
+    expect(appendToCard(card, 'tone', '가'.repeat(200)).tone).toBe('다정한 말투');
+  });
+});
+
+describe('둘러보기: 조금 더 고민할게요', () => {
+  const items = ['a', 'b', 'c', 'd'].map((id) => ({ profile: { id } }));
+  const ids = (list: typeof items) => list.map((x) => x.profile.id);
+
+  it('미룬 프로필은 맨 뒤로 가고, 나머지 순서는 그대로다', () => {
+    expect(ids(orderWithDeferred(items, ['a']))).toEqual(['b', 'c', 'd', 'a']);
+    expect(ids(orderWithDeferred(items, []))).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('여러 개를 미루면 미룬 순서대로 뒤에 서고, 다시 미루면 맨 뒤로 간다', () => {
+    let deferred = deferProfile(deferProfile([], 'b'), 'a');
+    expect(ids(orderWithDeferred(items, deferred))).toEqual(['c', 'd', 'b', 'a']);
+    deferred = deferProfile(deferred, 'b');
+    expect(ids(orderWithDeferred(items, deferred))).toEqual(['c', 'd', 'a', 'b']);
   });
 });
 

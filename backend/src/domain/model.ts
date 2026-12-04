@@ -80,6 +80,7 @@ export class RuleError extends Error {
       | 'follow_up_limit'
       | 'blocked'
       | 'real_not_requested'
+      | 'refine_limit'
       | 'invalid',
     message: string,
   ) {

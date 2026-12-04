@@ -7,6 +7,7 @@ import { uid } from '../lib/id';
 import { josa } from '../lib/josa';
 import { rankProfiles } from '../lib/matching';
 import { buildPersona } from '../lib/persona';
+import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, refineCard } from '../lib/refine';
 import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
 import { CRISIS_NOTICE, ROLE_NOTICE, detectPersonalInfo, isCounselingQuestion, isCrisisSignal } from '../lib/safety';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
@@ -23,6 +24,7 @@ import {
   type OnboardingResult,
   type OnboardingState,
   type Recommendation,
+  type RefineState,
   type RoomView,
   type Session,
 } from './types';
@@ -105,7 +107,7 @@ export class LocalApi implements Api {
 
   async restore(): Promise<Session | null> {
     const u = this.state.user;
-    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona } : null;
+    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal }, hasPersona: true } : null;
   }
 
   async signUp(nickname: string, animal: AnimalId, password: string): Promise<Me> {
@@ -119,14 +121,14 @@ export class LocalApi implements Api {
     if (!u || u.nickname !== nickname || this.state.password !== password) {
       throw new ApiError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
     }
-    return { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona };
+    return { user: { id: u.id, nickname: u.nickname, animal: u.animal }, hasPersona: true };
   }
 
   async getOnboarding(): Promise<OnboardingState> {
     const answered = this.onboardingAnswers.map((a) => a.questionId);
     const nextQuestion = QUESTIONS.find((q) => !answered.includes(q.id));
     return {
-      draft: { card: {}, answered, followUpsUsed: 0 },
+      draft: { answered, followUpsUsed: 0 },
       ...(nextQuestion ? { nextQuestion: nextQuestion satisfies OnboardingQuestion } : {}),
     };
   }
@@ -152,11 +154,60 @@ export class LocalApi implements Api {
     const user = { id: base.id, nickname: base.nickname, animal: base.animal, persona, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
     const isNew = this.draft && this.draft.id !== this.state.user?.id;
-    this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user });
+    this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user, refinements: [] });
     this.draft = null;
     this.draftPassword = null;
     this.onboardingAnswers = [];
-    return { step: 'done', persona };
+    return { step: 'done' };
+  }
+
+  private refineState(): RefineState {
+    const list = this.state.refinements;
+    const pending = list.find((r) => r.answer === null);
+    return {
+      turns: list.filter((r) => r.answer !== null).length,
+      maxTurns: MAX_REFINE_TURNS,
+      question: pending ? { text: pending.question } : null,
+    };
+  }
+
+  async getRefine(): Promise<RefineState> {
+    this.requireUser();
+    return this.refineState();
+  }
+
+  async nextRefineQuestion(): Promise<RefineState> {
+    this.requireUser();
+    const list = this.state.refinements;
+    if (list.some((r) => r.answer === null)) return this.refineState();
+    if (list.length >= MAX_REFINE_TURNS) {
+      throw new ApiError(409, 'refine_limit', `추가 대화는 ${MAX_REFINE_TURNS}번까지 할 수 있어요.`);
+    }
+    const next = DEMO_REFINE_QUESTIONS[list.length];
+    this.commit({
+      ...this.state,
+      refinements: [...list, { turn: list.length + 1, section: next.section, question: next.text, answer: null }],
+    });
+    return this.refineState();
+  }
+
+  async answerRefine(text: string): Promise<RefineState> {
+    const user = this.requireUser();
+    const pending = this.state.refinements.find((r) => r.answer === null);
+    if (!pending) throw new ApiError(409, 'refine_no_question', '먼저 질문을 받아 주세요.');
+    if (text.length > TEXT_MAX) throw new ApiError(422, 'invalid_answer', `답변은 ${TEXT_MAX}자 이내로 적어 주세요.`);
+    if (!text.trim()) throw new ApiError(422, 'invalid_answer', '답변을 적어 주세요.');
+    const pii = detectPersonalInfo(text);
+    if (pii.length) {
+      throw new ApiError(422, 'personal_info', '개인정보는 페르소나 생성에 필요하지 않아요. 지운 뒤 다시 보내 주세요.', { kinds: pii });
+    }
+    // 답변에서 찾은 내용만 카드에 덧붙인다. 기존 내용은 그대로 둔다
+    this.commit({
+      ...this.state,
+      user: { ...user, persona: refineCard(user.persona, pending.section, text) },
+      refinements: this.state.refinements.map((r) => (r === pending ? { ...r, answer: text.trim() } : r)),
+    });
+    return this.refineState();
   }
 
   private dailyQuota(): DailyQuota {

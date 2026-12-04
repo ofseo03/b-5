@@ -1,19 +1,8 @@
-import type { Message, Persona, Recommendation, Room, User } from './domain/model.js';
+import type { Message, Recommendation, Room, User } from './domain/model.js';
 import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
 
 export function userDto(u: User) {
   return { id: u.id, nickname: u.nickname, animal: u.animal };
-}
-
-export function personaDto(p: Persona) {
-  return {
-    hobbies: p.hobbies,
-    personality: p.personality,
-    tone: p.tone,
-    values: p.values,
-    ideal: p.ideal,
-    intro: p.intro ?? '',
-  };
 }
 
 export function recommendationDto(r: Recommendation) {

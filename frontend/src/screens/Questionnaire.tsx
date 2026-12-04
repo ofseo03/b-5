@@ -3,7 +3,7 @@ import { AnimalAvatar, StarDust } from '../components/ui';
 import { QUESTIONS } from '../data/questions';
 import { haptic } from '../lib/motion';
 import { detectPersonalInfo } from '../lib/safety';
-import type { AnimalId, PersonaCard } from '../types';
+import type { AnimalId } from '../types';
 import type { Api, FollowUpPrompt, OnboardingQuestion } from '../api/types';
 
 /** 현재 진행 중인 스텝: 메인 질문 또는 백엔드 LLM이 만든 꼬리 질문 */
@@ -41,7 +41,8 @@ export function Questionnaire({
   nickname,
 }: {
   api: Api;
-  onDone: (persona: PersonaCard) => Promise<void> | void;
+  /** 카드가 완성됐을 때 (카드 내용은 화면에 내려오지 않는다) */
+  onDone: () => Promise<void> | void;
   onBack: () => void;
   /** 카드 작성 완료 후 프로필 둘러보기로 이동 */
   onContinue: () => void;
@@ -133,7 +134,7 @@ export function Questionnaire({
           say(result.nextQuestion.title);
         } else {
           setPhase('writing');
-          Promise.resolve(onDone(result.persona))
+          Promise.resolve(onDone())
             .then(() => {
               timer.current = window.setTimeout(() => {
                 timer.current = null;

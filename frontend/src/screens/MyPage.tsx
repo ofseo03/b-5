@@ -24,6 +24,7 @@ export function MyPage({
   exploreProfile,
   onBack,
   onReset,
+  onRefine,
   loadBlocks,
   onUnblock,
   accounts,
@@ -41,6 +42,8 @@ export function MyPage({
   /** 아래로 스와이프하면 둘러보기로 돌아간다 */
   onBack: () => void;
   onReset: () => void;
+  /** 페르소나 구체화 대화 열기 */
+  onRefine: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
@@ -223,6 +226,9 @@ export function MyPage({
         </div>
 
         <div className="bottom-actions bottom-actions--stack">
+          <button className="btn btn--primary btn--block" onClick={onRefine}>
+            🐾 페르소나와 더 이야기하기
+          </button>
           <button className="btn btn--ghost btn--block" onClick={openBlocks}>
             🚫 차단한 사람
           </button>

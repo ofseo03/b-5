@@ -1,20 +1,23 @@
 import { EventEmitter } from 'node:events';
-import { RuleError, type Answer, type Message, type Persona, type Room, type User } from './domain/model.js';
+import { RuleError, type Answer, type Message, type Room, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { josa } from './domain/josa.js';
 import { icebreakers } from './domain/icebreakers.js';
+import { introFromCard } from './domain/intro.js';
+import { MAX_REFINE_TURNS, appendToCard, type Refinement } from './domain/refine.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import {
   CRISIS_NOTICE,
   ROLE_NOTICE,
   detectPersonalInfo,
+  hasAssertiveLabel,
   isCounselingQuestion,
   isCrisisSignal,
 } from './domain/safety.js';
 import type { AnimalId, MockProfile, Question } from './domain/types.js';
 import { canSee, canSeeRoom } from './domain/visibility.js';
-import { QUESTION_SECTION, type CardWriter, type Section, type SectionResult } from './persona/cardWriter.js';
+import { QUESTION_SECTION, type CardWriter, type RefineQuestion, type Section, type SectionResult } from './persona/cardWriter.js';
 import type { PersonaEngine } from './persona/engine.js';
 import { LoginLimiter } from './loginLimiter.js';
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './password.js';
@@ -29,11 +32,30 @@ const emptyDraft = (): OnboardingDraft => ({
   followUpsUsed: 0,
 });
 
-/** 온보딩 답변 하나 제출 결과: 다음 질문 / 꼬리 질문 / 완성된 페르소나 */
+/** 온보딩 답변 하나 제출 결과: 다음 질문 / 꼬리 질문 / 완료 (완성된 카드는 본인에게 돌려주지 않는다) */
 export type OnboardingResult =
   | { step: 'question'; question: Question }
   | { step: 'followUp'; followUp: { questionId: string; text: string } }
-  | { step: 'done'; persona: Persona };
+  | { step: 'done' };
+
+/**
+ * 구체화 대화 진행 상태. 카드 내용은 담지 않는다 (결과 카드는 본인에게 보여 주지 않는다).
+ * turns: 답한 횟수, question: 지금 답할 질문 (없으면 null)
+ */
+export interface RefineState {
+  turns: number;
+  maxTurns: number;
+  question: { text: string } | null;
+}
+
+function refineState(list: Refinement[]): RefineState {
+  const pending = list.find((r) => r.answer === null);
+  return {
+    turns: list.filter((r) => r.answer !== null).length,
+    maxTurns: MAX_REFINE_TURNS,
+    question: pending ? { text: pending.question } : null,
+  };
+}
 
 /** 카드에서 배열로 저장하는 섹션 (PersonaCard 타입·DB 컬럼과 같음) */
 const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
@@ -268,10 +290,84 @@ export class BFiveService {
       // 모든 질문 완료: 카드 확정 저장
       await this.store.savePersona(user.id, draft.answers, draft.card);
       await this.store.deleteOnboardingDraft(user.id);
-      return { step: 'done', persona: (await this.store.getPersona(user.id))! };
+      return { step: 'done' };
     }
     return { step: 'question', question: next };
   }
+
+  // ---------------------------------------------------------------- persona refine
+  private async requireCard(user: User) {
+    const persona = await this.store.getPersona(user.id);
+    if (!persona) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
+    const { intro: _intro, ...card } = persona;
+    return card;
+  }
+
+  /** 구체화 대화 진행 상태 */
+  async getRefine(user: User): Promise<RefineState> {
+    await this.requireCard(user);
+    return refineState(await this.store.listRefinements(user.id));
+  }
+
+  /**
+   * 구체화 대화의 다음 질문. 답하지 않은 질문이 있으면 그 질문을 그대로 돌려준다.
+   * 질문은 카드 작성기(LLM)가 지금 카드를 보고 정한다. 5회를 모두 썼으면 409.
+   */
+  async nextRefineQuestion(user: User): Promise<RefineState> {
+    const card = await this.requireCard(user);
+    const list = await this.store.listRefinements(user.id);
+    if (list.some((r) => r.answer === null)) return refineState(list);
+    if (list.length >= MAX_REFINE_TURNS) {
+      throw new HttpError(409, 'refine_limit', `추가 대화는 ${MAX_REFINE_TURNS}번까지 할 수 있어요.`);
+    }
+    let question: RefineQuestion;
+    try {
+      question = await this.cardWriter.askRefine({ card, asked: list });
+    } catch (err) {
+      throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '추가 질문을 만들지 못했어요.');
+    }
+    const text = question.text.trim().slice(0, TEXT_MAX);
+    // 개인정보를 담았거나 평가·상담으로 읽히는 질문은 사용자에게 보내지 않는다
+    if (!text || detectPersonalInfo(text).length || isCounselingQuestion(text)) {
+      throw new HttpError(503, 'card_writer_failed', '추가 질문을 만들지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+    await this.store.addRefineQuestion(user.id, question.section, text);
+    return refineState(await this.store.listRefinements(user.id));
+  }
+
+  /**
+   * 구체화 대화 답변. 답변에서 새로 드러난 내용만 카드에 덧붙인다 (기존 내용은 그대로).
+   * 응답에는 진행 상태만 담는다.
+   */
+  async answerRefine(user: User, text: string): Promise<RefineState> {
+    const card = await this.requireCard(user);
+    const list = await this.store.listRefinements(user.id);
+    const pending = list.find((r) => r.answer === null);
+    if (!pending) throw new HttpError(409, 'refine_no_question', '먼저 질문을 받아 주세요.');
+    const answer: Answer = { questionId: `refine_${pending.turn}`, text };
+    this.validateAnswer(answer);
+
+    let result: SectionResult;
+    try {
+      result = await this.cardWriter.writeSection({
+        question: { id: answer.questionId, title: pending.question },
+        answer,
+        section: pending.section,
+        draft: card,
+        allowFollowUp: false,
+        mode: 'refine',
+      });
+    } catch (err) {
+      throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '페르소나 카드 작성에 실패했어요.');
+    }
+    // 단정 표현이나 개인정보로 보이는 문장은 카드에 넣지 않는다
+    const added = (result.kind === 'section' ? [result.content].flat() : [])
+      .map((x) => String(x).trim())
+      .filter((x) => x && !hasAssertiveLabel(x) && !detectPersonalInfo(x).length);
+    await this.store.answerRefinement(user.id, pending.turn, text.trim(), appendToCard(card, pending.section, added));
+    return refineState(await this.store.listRefinements(user.id));
+  }
+
   // ---------------------------------------------------------------- explore
   /** 오늘 넘긴 수와 남은 수. 제한이 없으면 null */
   async dailyQuota(user: User): Promise<DailyQuota | null> {
@@ -499,7 +595,7 @@ export class BFiveService {
         if (!u) return null;
         const persona = await this.store.getPersona(u.id);
         return {
-          profile: { id: u.id, nickname: u.nickname, animal: u.animal, intro: persona?.intro ?? '', isMock: u.isMock },
+          profile: { id: u.id, nickname: u.nickname, animal: u.animal, intro: persona ? persona.intro || introFromCard(persona) : '', isMock: u.isMock },
           blockedAt: b.createdAt.getTime(),
         };
       }),
@@ -548,7 +644,8 @@ export class BFiveService {
     const [user, persona] = await Promise.all([this.store.getUser(userId), this.store.getPersona(userId)]);
     if (!user || !persona) throw new HttpError(404, 'not_found', '상대 프로필을 찾을 수 없어요.');
     const { intro, ...card } = persona;
-    return { id: user.id, nickname: user.nickname, animal: user.animal, intro: intro ?? '', persona: card };
+    // 가입한 사람은 소개를 적지 않으므로 카드의 취미로 한 줄 소개를 만든다
+    return { id: user.id, nickname: user.nickname, animal: user.animal, intro: intro || introFromCard(card), persona: card };
   }
 
   async publicProfile(userId: string) {

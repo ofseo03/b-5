@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { introFromCard } from '../domain/intro.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
 import { MOCK_PROFILES } from '../domain/mockProfiles.js';
 import {
@@ -14,6 +15,7 @@ import {
 } from '../domain/model.js';
 import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
 import { QUESTIONS } from '../domain/questions.js';
+import { MAX_REFINE_TURNS, type CardSection, type Refinement } from '../domain/refine.js';
 import type { AnimalId, PersonaCard } from '../domain/types.js';
 import { canSee } from '../domain/visibility.js';
 import { TRANSITION_TEXT, type OnboardingDraft, type Store } from './store.js';
@@ -30,6 +32,7 @@ export class MemoryStore implements Store {
   private onboardingDrafts = new Map<string, OnboardingDraft>();
   private personas = new Map<string, Persona>();
   private answers = new Map<string, Answer[]>();
+  private refinements = new Map<string, Refinement[]>();
   private swipes = new Map<string, Map<string, boolean>>();
   private rooms = new Map<string, Room>();
   private messages = new Map<string, Message[]>();
@@ -84,6 +87,7 @@ export class MemoryStore implements Store {
     this.onboardingDrafts.delete(id);
     this.personas.delete(id);
     this.answers.delete(id);
+    this.refinements.delete(id);
     this.swipes.delete(id);
     for (const s of this.swipes.values()) s.delete(id);
     for (const key of [...this.blocks.keys()]) if (key.split(':').includes(id)) this.blocks.delete(key);
@@ -125,6 +129,28 @@ export class MemoryStore implements Store {
     return this.personas.get(userId) ?? null;
   }
 
+  async listRefinements(userId: string) {
+    return structuredClone(this.refinements.get(userId) ?? []);
+  }
+
+  async addRefineQuestion(userId: string, section: CardSection, question: string) {
+    if (!this.personas.has(userId)) throw new RuleError('invalid', 'persona not found');
+    const list = this.refinements.get(userId) ?? [];
+    if (list.length >= MAX_REFINE_TURNS) throw new RuleError('refine_limit', 'persona refinements are limited to 5 turns');
+    if (list.some((r) => r.answer === null)) throw new RuleError('invalid', 'a refine question is already pending');
+    const item: Refinement = { turn: list.length + 1, section, question, answer: null };
+    this.refinements.set(userId, [...list, item]);
+    return { ...item };
+  }
+
+  async answerRefinement(userId: string, turn: number, answer: string, card: PersonaCard) {
+    const prev = this.personas.get(userId);
+    const item = this.refinements.get(userId)?.find((r) => r.turn === turn && r.answer === null);
+    if (!prev || !item) throw new RuleError('invalid', 'no pending refine question');
+    item.answer = answer;
+    this.personas.set(userId, { ...card, intro: prev.intro ?? null });
+  }
+
   async recommend(userId: string, limit: number, includeMock = true): Promise<Recommendation[]> {
     const me = this.personas.get(userId);
     if (!me) return [];
@@ -139,7 +165,7 @@ export class MemoryStore implements Store {
       const persona = this.personas.get(user.id);
       if (!persona) continue;
       const m = keywordMatch(me, persona, idf);
-      result.push({ user, intro: persona.intro ?? null, ...m });
+      result.push({ user, intro: persona.intro || introFromCard(persona), ...m });
     }
     return result
       .sort((a, b) => b.score - a.score || b.common.length - a.common.length || +a.user.createdAt - +b.user.createdAt)

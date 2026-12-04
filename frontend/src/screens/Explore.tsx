@@ -34,6 +34,7 @@ export function Explore({
   rooms,
   me,
   onSwipe,
+  onDefer,
   onResetPassed,
   hasPassed,
   onSwipeUp,
@@ -52,6 +53,8 @@ export function Explore({
   /** 내 프로필 (상하 스와이프 미리보기용) */
   me: { nickname: string; animal: AnimalId } | null;
   onSwipe: (profileId: string, liked: boolean) => Promise<boolean> | boolean | void;
+  /** '조금 더 고민할게요': 넘긴 것으로 기록하지 않고 그 프로필을 맨 뒤로 보낸다 */
+  onDefer: (profileId: string) => void;
   onResetPassed: () => void;
   hasPassed: boolean;
   /** 위로 스와이프 → 내 카드 */
@@ -567,7 +570,15 @@ export function Explore({
           >
             AI 페르소나와 대화 시작
           </button>
-          <button className="btn btn--ghost btn--block" onClick={cancelPendingYes}>
+          <button
+            className="btn btn--ghost btn--block"
+            onClick={() => {
+              const p = activePendingYes;
+              // 카드를 맨 뒤로 보내고 다음 프로필을 보여 준다 (프로필이 하나뿐이면 제자리로 돌아온다)
+              cancelPendingYes();
+              if (p) onDefer(p.id);
+            }}
+          >
             조금 더 고민할게요
           </button>
         </div>

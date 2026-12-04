@@ -10,7 +10,7 @@ import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 import { PgStore } from '../src/store/pgStore.js';
 import type { Store } from '../src/store/store.js';
-import { ANSWERS, HONG, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
+import { ANSWERS, HONG, REFINE_QUESTION, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
 
 /**
  * 같은 API 시나리오를 두 저장소에서 돌린다.
@@ -165,15 +165,16 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
 
     it('정해진 질문을 순서대로 하나씩 받아 다섯 섹션 카드를 완성한다', async () => {
-      const { auth } = await signUp(app);
+      const { auth, user } = await signUp(app);
       for (const [i, answer] of ANSWERS.entries()) {
         const res = await answerOnboarding(app, auth, answer).expect(200);
         if (i < ANSWERS.length - 1) {
           expect(res.body.step).toBe('question');
           expect(res.body.nextQuestion.id).toBe(ANSWERS[i + 1].questionId);
         } else {
-          expect(res.body.step).toBe('done');
-          const p = res.body.persona;
+          // 완성된 카드는 본인에게 돌려주지 않는다
+          expect(res.body).toEqual({ step: 'done' });
+          const p = (await store.getPersona(user.id))!;
           expect(p.hobbies).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시·공연']));
           expect(p.tone).toBe('다정하고 부드러운 말투');
           expect(p.values).toEqual(['배려', '대화가 잘 통하는 것', '취향 공유']);
@@ -223,6 +224,75 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
         const res = await answerOnboarding(followUpApp, auth, answer).expect(200);
         if (answer.questionId === 'ideal') expect(res.body.step).toBe('done');
       }
+    });
+  });
+
+  describe('페르소나 구체화 대화', () => {
+    const refine = (auth: Record<string, string>) => request(app).get('/api/me/refine').set(auth);
+    const ask = (auth: Record<string, string>) => request(app).post('/api/me/refine/question').set(auth);
+    const reply = (auth: Record<string, string>, text: string) => request(app).post('/api/me/refine/answer').set(auth).send({ text });
+
+    it('카드를 만든 뒤에만 할 수 있다', async () => {
+      const { auth } = await signUp(app);
+      expect((await refine(auth).expect(409)).body.error.code).toBe('persona_required');
+      expect((await ask(auth).expect(409)).body.error.code).toBe('persona_required');
+    });
+
+    it('질문을 받고 답하면 새 내용이 카드에 덧붙고, 응답에는 카드가 없다', async () => {
+      const { auth, user } = await onboard(app);
+      const before = (await store.getPersona(user.id))!;
+      expect((await refine(auth).expect(200)).body).toEqual({ turns: 0, maxTurns: 5, question: null });
+
+      const asked = await ask(auth).expect(200);
+      expect(asked.body).toEqual({ turns: 0, maxTurns: 5, question: { text: REFINE_QUESTION.text } });
+      // 답하지 않은 질문이 있으면 같은 질문을 다시 준다
+      expect((await ask(auth).expect(200)).body).toEqual(asked.body);
+
+      const answered = await reply(auth, '등산 요즘 주말마다 가요').expect(200);
+      expect(answered.body).toEqual({ turns: 1, maxTurns: 5, question: null });
+
+      const after = (await store.getPersona(user.id))!;
+      // 기존 취미는 그대로 앞에 남고, 새 취미가 뒤에 붙는다. 다른 섹션은 바뀌지 않는다
+      expect(after.hobbies).toEqual([...before.hobbies, '등산']);
+      expect({ ...after, hobbies: before.hobbies }).toEqual(before);
+    });
+
+    it('5번까지만 할 수 있다', async () => {
+      const { auth, user } = await onboard(app);
+      for (const hobby of ['등산', '요리', '러닝', '보드게임', '여행']) {
+        await ask(auth).expect(200);
+        await reply(auth, `${hobby} 좋아해요`).expect(200);
+      }
+      expect((await refine(auth).expect(200)).body).toEqual({ turns: 5, maxTurns: 5, question: null });
+      expect((await ask(auth).expect(409)).body.error.code).toBe('refine_limit');
+      // 덧붙인 뒤에도 취미는 8개를 넘지 않는다
+      expect((await store.getPersona(user.id))!.hobbies).toEqual(['카페 탐방', '독서', '전시·공연', '등산', '요리', '러닝', '보드게임', '여행']);
+    });
+
+    it('질문 없이 답하거나, 개인정보가 든 답변은 거절하고 카드도 그대로다', async () => {
+      const { auth, user } = await onboard(app);
+      expect((await reply(auth, '등산 좋아해요').expect(409)).body.error.code).toBe('refine_no_question');
+      await ask(auth).expect(200);
+      const before = await store.getPersona(user.id);
+      expect((await reply(auth, '010-1234-5678로 연락 주세요').expect(422)).body.error.code).toBe('personal_info');
+      expect(await store.getPersona(user.id)).toEqual(before);
+      // 거절된 뒤에도 같은 질문에 다시 답할 수 있다
+      expect((await refine(auth).expect(200)).body).toMatchObject({ turns: 0, question: { text: REFINE_QUESTION.text } });
+    });
+
+    it('내 카드는 내 정보에 담기지 않는다', async () => {
+      const { auth } = await onboard(app);
+      const me = await request(app).get('/api/me').set(auth).expect(200);
+      expect(Object.keys(me.body).sort()).toEqual(['hasPersona', 'user']);
+      expect(me.body.hasPersona).toBe(true);
+    });
+
+    it('한 줄 소개는 취미로 만들어 다른 사람에게 보인다', async () => {
+      const a = await onboard(app, '소개하는 수달');
+      const b = await onboard(app, '구경하는 여우');
+      const list = await request(app).get('/api/recommendations').set(b.auth).expect(200);
+      const seen = list.body.items.find((r: { profile: { id: string } }) => r.profile.id === a.user.id);
+      expect(seen.profile.intro).toBe('카페 탐방이랑 독서를 좋아해요.');
     });
   });
 

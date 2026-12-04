@@ -10,6 +10,7 @@ import {
   type OnboardingResult,
   type OnboardingState,
   type Recommendation,
+  type RefineState,
   type RoomView,
   type Session,
 } from './types';
@@ -95,6 +96,18 @@ export class RemoteApi implements Api {
 
   async answerOnboarding(answer: Answer): Promise<OnboardingResult> {
     return this.req<OnboardingResult>('POST', '/api/me/onboarding/answer', { answer });
+  }
+
+  getRefine(): Promise<RefineState> {
+    return this.req<RefineState>('GET', '/api/me/refine');
+  }
+
+  nextRefineQuestion(): Promise<RefineState> {
+    return this.req<RefineState>('POST', '/api/me/refine/question');
+  }
+
+  answerRefine(text: string): Promise<RefineState> {
+    return this.req<RefineState>('POST', '/api/me/refine/answer', { text });
   }
 
   async changePassword(currentPassword: string, newPassword: string) {

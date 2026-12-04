@@ -27,6 +27,7 @@ TEST_DATABASE_URL=postgres://bfive:bfive@localhost:5432/bfive_test npm test
 ```mermaid
 erDiagram
   users ||--o| personas : "페르소나 카드"
+  personas ||--o{ persona_refinements : "구체화 대화"
   users ||--o{ persona_answers : "가입 질문 답변"
   users ||--o{ swipes : "Yes / No"
   users ||--o{ chat_rooms : "initiator / partner"
@@ -40,6 +41,7 @@ erDiagram
 | `users` | 닉네임(2~10자), 동물 캐릭터, 가상 프로필 여부. 실명·연락처·위치 컬럼 없음 |
 | `persona_answers` | 반구조화 가입 질문 답변 (선택지 + 자유 서술 200자). 꼬리 질문 최대 2개 |
 | `personas` | 고정 형식 카드: 성격·말투·취미 + 매칭용 관심사·가치관 키워드 |
+| `persona_refinements` | 카드 완성 뒤의 구체화 대화: 질문·답변(200자) 한 쌍이 1회, 어느 섹션에 덧붙였는지. 마이그레이션 `008` |
 | `swipes` | Yes/No 기록 |
 | `chat_rooms` | **1:1 고정**(두 사용자 컬럼만, 멤버 테이블 없음), `persona` → `real` 모드, 모의 대화 횟수 |
 | `messages` | 추가만 가능(수정 불가), 단계(`persona`/`real`), 특정 사용자 전용 안내(`audience_id`) |
@@ -53,6 +55,7 @@ erDiagram
 | 규칙 | 구현 |
 | --- | --- |
 | 꼬리 질문 최대 2개 | `enforce_follow_up_limit` 트리거 |
+| 구체화 대화 최대 5회, 답하지 않은 질문은 하나만 | `persona_refinements` `turn` CHECK(1~5) + `persona_refinements_one_pending` 유니크 인덱스 |
 | 단정적 성향 문구 금지 | `personas_no_assertive_label` CHECK |
 | 페르소나 모의 대화 최대 5회, initiator만 | `enforce_message_rules` 트리거 + `persona_turns` CHECK |
 | 실제 대화 전환은 같은 방에서, 되돌릴 수 없음 | `start_real_chat()` 함수, `forbid_mode_rollback` 트리거 |

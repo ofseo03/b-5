@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/types';
 import { LocalApi } from '../../api/local';
+import type { AppState } from '../storage';
+import { DEMO_REFINE_QUESTIONS } from '../refine';
 
 /** PR6 백엔드와 같은 순서로 온보딩 답변을 하나씩 제출한다 */
 const ANSWER_TEXTS: Record<string, string> = {
@@ -21,6 +23,9 @@ async function answerAll(api: LocalApi, skip: string[] = []) {
   }
   return last!;
 }
+
+/** 데모 모드가 기기에 저장해 둔 내 카드 (화면으로는 내려오지 않는다) */
+const cardOf = (api: LocalApi) => (api as unknown as { state: AppState }).state.user!.persona;
 
 async function ready() {
   const api = new LocalApi({ persona: 0, partner: 0 });
@@ -58,9 +63,40 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     const last = await answerAll(api);
     expect(last.step).toBe('done');
 
-    const persona = (await api.restore())?.persona;
+    // 카드 내용은 화면(Api)으로 내려오지 않고, 만들었는지만 알린다
+    expect(await api.restore()).toEqual({ user: expect.objectContaining({ nickname: '산책하는 수달' }), hasPersona: true });
+    const persona = cardOf(api);
     expect(persona?.hobbies).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시·공연']));
     expect(persona?.ideal).toBe(ANSWER_TEXTS.ideal);
+  });
+
+  it('구체화 대화: 5번까지, 답변 내용은 카드에 덧붙고, 응답에는 카드가 없다', async () => {
+    const api = await ready();
+    const before = cardOf(api);
+    expect(await api.getRefine()).toEqual({ turns: 0, maxTurns: 5, question: null });
+    await expect(api.answerRefine('등산을 시작했어요')).rejects.toMatchObject({ code: 'refine_no_question' });
+
+    const asked = await api.nextRefineQuestion();
+    expect(asked).toEqual({ turns: 0, maxTurns: 5, question: { text: DEMO_REFINE_QUESTIONS[0].text } });
+    // 답하지 않은 질문이 있으면 같은 질문을 다시 준다
+    expect(await api.nextRefineQuestion()).toEqual(asked);
+    await expect(api.answerRefine('010-1234-5678로 연락 주세요')).rejects.toMatchObject({ code: 'personal_info' });
+
+    expect(await api.answerRefine('요즘 등산이랑 요리에 빠졌어요')).toEqual({ turns: 1, maxTurns: 5, question: null });
+    const after = cardOf(api);
+    // 기존 취미는 그대로 앞에 남고, 새 취미가 뒤에 붙는다. 다른 섹션은 바뀌지 않는다
+    expect(after.hobbies).toEqual([...before.hobbies, '운동·산책', '요리·베이킹']);
+    expect({ ...after, hobbies: before.hobbies }).toEqual(before);
+
+    for (const text of ['먼저 다가가는 편이에요', '솔직함이 중요해요', '유쾌한 분위기가 좋아요', '같이 바다 보러 가기']) {
+      await api.nextRefineQuestion();
+      await api.answerRefine(text);
+    }
+    expect(await api.getRefine()).toEqual({ turns: 5, maxTurns: 5, question: null });
+    await expect(api.nextRefineQuestion()).rejects.toMatchObject({ code: 'refine_limit' });
+    const done = cardOf(api);
+    expect(done.values).toEqual([...before.values, '솔직함']);
+    expect(done.ideal).toBe(`${before.ideal} 같이 바다 보러 가기`);
   });
 
   it('추천은 일치도 순, Yes는 같은 방을 돌려주고 추천에서 빠진다', async () => {

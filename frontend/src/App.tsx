@@ -5,12 +5,14 @@ import { ScreenTransition, type TrDir } from './components/Transition';
 import { ChatList } from './screens/ChatList';
 import { ChatRoomScreen } from './screens/ChatRoomScreen';
 import { resetExploreGuide } from './lib/guide';
+import { deferProfile, orderWithDeferred } from './lib/queue';
 import { clearReadRooms } from './lib/unread';
 import { Explore } from './screens/Explore';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
+import { PersonaRefine } from './screens/PersonaRefine';
 import { Questionnaire } from './screens/Questionnaire';
-import type { AnimalId, PersonaCard } from './types';
+import type { AnimalId } from './types';
 
 type Tab = 'explore' | 'chats' | 'me';
 type View =
@@ -18,6 +20,7 @@ type View =
   | { name: 'onboarding' }
   | { name: 'questions' }
   | { name: 'main'; tab: Tab }
+  | { name: 'refine' }
   | { name: 'chat'; roomId: string };
 
 /** 뷰 전환 방향: 온보딩 → 질문 → 메인 → 채팅방 순서의 push/pop */
@@ -26,6 +29,7 @@ const VIEW_ORDER: Record<string, number> = {
   questions: 1,
   main: 2,
   chat: 3,
+  refine: 3,
 };
 
 function viewDirOf(from: string, to: string): TrDir {
@@ -57,6 +61,8 @@ export default function App() {
   /** 오늘 남은 프로필 수 (서버 하루 제한) */
   const [daily, setDaily] = useState<DailyQuota | null>(null);
   const swipingIds = useRef(new Set<string>());
+  /** '조금 더 고민할게요'로 미룬 프로필 (미룬 순서). 목록을 새로 받아도 맨 뒤에 둔다 */
+  const deferredIds = useRef<string[]>([]);
 
   const fail = (err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -74,7 +80,7 @@ export default function App() {
       .restore()
       .then((s) => {
         setSession(s);
-        setView(s?.persona ? { name: 'main', tab: 'explore' } : { name: 'onboarding' });
+        setView(s?.hasPersona ? { name: 'main', tab: 'explore' } : { name: 'onboarding' });
       })
       .catch((err) => {
         setView({ name: 'onboarding' });
@@ -84,17 +90,17 @@ export default function App() {
   }, [api]);
 
   const refresh = useCallback(async () => {
-    if (!session?.persona) return;
+    if (!session?.hasPersona) return;
     try {
       const [q, r] = await Promise.all([api.recommendations(), api.listRooms()]);
-      setQueue(q.items);
+      setQueue(orderWithDeferred(q.items, deferredIds.current));
       setDaily(q.daily);
       setRooms(r);
     } catch (err) {
       fail(err);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, session?.persona]);
+  }, [api, session?.hasPersona]);
 
   useEffect(() => {
     if (view.name === 'main') void refresh();
@@ -113,19 +119,27 @@ export default function App() {
   const handleSignUp = async (nickname: string, animal: AnimalId, password: string) => {
     const user = await api.signUp(nickname, animal, password);
     setHasPassed(false);
-    setSession({ user, persona: null });
+    deferredIds.current = [];
+    setSession({ user, hasPersona: false });
     setView({ name: 'questions' });
   };
 
   const handleLogin = async (nickname: string, password: string) => {
     const s = await api.login(nickname, password);
     setHasPassed(false);
+    deferredIds.current = [];
     setSession(s);
-    setView(s.persona ? { name: 'main', tab: 'explore' } : { name: 'questions' });
+    setView(s.hasPersona ? { name: 'main', tab: 'explore' } : { name: 'questions' });
   };
 
-  const handleAnswers = async (persona: PersonaCard) => {
-    setSession((s) => (s ? { ...s, persona } : s));
+  const handleAnswers = async () => {
+    setSession((s) => (s ? { ...s, hasPersona: true } : s));
+  };
+
+  /** '조금 더 고민할게요': 넘긴 것으로 기록하지 않고, 그 프로필을 맨 뒤로 보내 다음 프로필을 보여 준다 */
+  const handleDefer = (profileId: string) => {
+    deferredIds.current = deferProfile(deferredIds.current, profileId);
+    setQueue((q) => orderWithDeferred(q, deferredIds.current));
   };
 
   const handleSwipe = async (profileId: string, liked: boolean): Promise<boolean> => {
@@ -159,6 +173,7 @@ export default function App() {
     }
     resetExploreGuide(); // 새로 시작하면 둘러보기 가이드도 다시 보여준다
     clearReadRooms();
+    deferredIds.current = [];
     setSession(null);
     setQueue([]);
     setRooms([]);
@@ -185,9 +200,14 @@ export default function App() {
           animal={session.user.animal}
           nickname={session.user.nickname}
           onDone={handleAnswers}
-          onBack={() => setView(session?.persona ? { name: 'main', tab: 'me' } : { name: 'onboarding' })}
+          onBack={() => setView(session?.hasPersona ? { name: 'main', tab: 'me' } : { name: 'onboarding' })}
           onContinue={() => setView({ name: 'main', tab: 'explore' })}
         />
+      ) : null;
+      break;
+    case 'refine':
+      content = session ? (
+        <PersonaRefine api={api} animal={session.user.animal} onBack={() => setView({ name: 'main', tab: 'me' })} />
       ) : null;
       break;
     case 'chat':
@@ -213,7 +233,7 @@ export default function App() {
       ) : null;
       break;
     case 'main': {
-      if (!session?.persona) {
+      if (!session?.hasPersona) {
         content = <Onboarding onSignUp={handleSignUp} onLogin={handleLogin} />;
         break;
       }
@@ -233,6 +253,7 @@ export default function App() {
               rooms={rooms}
               me={session ? { nickname: session.user.nickname, animal: session.user.animal } : null}
               onSwipe={handleSwipe}
+              onDefer={handleDefer}
               hasPassed={hasPassed}
               onResetPassed={async () => {
                 await api.resetPassed().catch(fail);
@@ -258,6 +279,7 @@ export default function App() {
               exploreProfile={queue[0]?.profile ?? null}
               onBack={() => setView({ name: 'main', tab: 'explore' })}
               onReset={handleReset}
+              onRefine={() => setView({ name: 'refine' })}
               accounts={api.mode === 'remote'}
               onChangePassword={(current, next) => api.changePassword(current, next)}
               loadBlocks={() => api.listBlocks()}

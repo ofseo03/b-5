@@ -37,13 +37,13 @@ describe('카드 초안 반영 (applySection)', () => {
       return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ content }) }] };
     };
     const writer = new ClaudeCardWriter({ beta: { messages: { create } } } as unknown as Anthropic);
+    const store = new MemoryStore();
     const app = createApp(
-      new BFiveService(new MemoryStore(), new MockPersonaEngine(), writer, { mockReplyDelayMs: 0 }),
+      new BFiveService(store, new MockPersonaEngine(), writer, { mockReplyDelayMs: 0 }),
       new TokenSigner('test-secret'),
     );
-    const { auth } = await signUp(app);
-    let last;
-    for (const answer of ANSWERS) last = await answerOnboarding(app, auth, answer).expect(200);
-    expect(last!.body.persona.personality).toEqual(['social 답변에서 신중한 경향이 보여요', 'conflict 답변에서 신중한 경향이 보여요']);
+    const { auth, user } = await signUp(app);
+    for (const answer of ANSWERS) await answerOnboarding(app, auth, answer).expect(200);
+    expect((await store.getPersona(user.id))!.personality).toEqual(['social 답변에서 신중한 경향이 보여요', 'conflict 답변에서 신중한 경향이 보여요']);
   });
 });

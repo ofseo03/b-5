@@ -8,7 +8,7 @@ import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { REPORT_REASONS } from './domain/report.js';
 import { ROLE_NOTICE, SAFETY_TIPS } from './domain/safety.js';
 import type { Question } from './domain/types.js';
-import { messageDto, personaDto, recommendationDto, roomDto, userDto } from './serialize.js';
+import { messageDto, recommendationDto, roomDto, userDto } from './serialize.js';
 import { HttpError, type BFiveService } from './service.js';
 
 type Authed = Request & { user: User };
@@ -108,8 +108,8 @@ export function createApp(
     '/api/me',
     authed,
     wrap(async (req, res) => {
-      const persona = await service.store.getPersona(req.user.id);
-      res.json({ user: userDto(req.user), persona: persona ? personaDto(persona) : null });
+      // 카드 내용은 본인에게 돌려주지 않는다. 만들었는지만 알린다
+      res.json({ user: userDto(req.user), hasPersona: Boolean(await service.store.getPersona(req.user.id)) });
     }),
   );
 
@@ -142,7 +142,7 @@ export function createApp(
       if (!draft) return res.json({ draft: null, nextQuestion: questionDto(QUESTIONS[0]) });
       const nextQuestion = QUESTIONS.find((q) => !draft.answers.some((a) => a.questionId === q.id));
       res.json({
-        draft: { card: draft.card, answered: draft.answers.map((a) => a.questionId), followUpsUsed: draft.followUpsUsed },
+        draft: { answered: draft.answers.map((a) => a.questionId), followUpsUsed: draft.followUpsUsed },
         ...(draft.pendingFollowUp
           ? { followUp: draft.pendingFollowUp }
           : nextQuestion
@@ -160,7 +160,34 @@ export function createApp(
       const result = await service.answerOnboarding(req.user, answer);
       if (result.step === 'followUp') return res.json({ step: 'followUp', followUp: result.followUp });
       if (result.step === 'question') return res.json({ step: 'question', nextQuestion: questionDto(result.question) });
-      res.json({ step: 'done', persona: personaDto(result.persona) });
+      res.json({ step: 'done' });
+    }),
+  );
+
+  // -------------------------------------------------------------- persona refine
+  // 구체화 대화: 카드 완성 뒤 질문·답변을 최대 5회 더 나눈다. 응답에 카드 내용은 담지 않는다.
+  app.get(
+    '/api/me/refine',
+    authed,
+    wrap(async (req, res) => {
+      res.json(await service.getRefine(req.user));
+    }),
+  );
+
+  app.post(
+    '/api/me/refine/question',
+    authed,
+    wrap(async (req, res) => {
+      res.json(await service.nextRefineQuestion(req.user));
+    }),
+  );
+
+  app.post(
+    '/api/me/refine/answer',
+    authed,
+    wrap(async (req, res) => {
+      const { text } = z.object({ text: z.string() }).parse(req.body);
+      res.json(await service.answerRefine(req.user, text));
     }),
   );
 

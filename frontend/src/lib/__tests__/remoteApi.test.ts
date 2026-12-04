@@ -45,6 +45,23 @@ describe('RemoteApi — 백엔드 API 모양', () => {
     ]);
   });
 
+  it('구체화 대화 경로: 상태·다음 질문·답변', async () => {
+    const calls = fakeServer({
+      'GET /api/me/refine': () => ({ turns: 0, maxTurns: 5, question: null }),
+      'POST /api/me/refine/question': () => ({ turns: 0, maxTurns: 5, question: { text: '요즘 뭐에 빠져 있나요?' } }),
+      'POST /api/me/refine/answer': () => ({ turns: 1, maxTurns: 5, question: null }),
+    });
+    const api = new RemoteApi('http://api.test');
+    expect((await api.getRefine()).turns).toBe(0);
+    expect((await api.nextRefineQuestion()).question?.text).toBe('요즘 뭐에 빠져 있나요?');
+    expect((await api.answerRefine('등산을 시작했어요')).turns).toBe(1);
+    expect(calls).toEqual([
+      { method: 'GET', path: '/api/me/refine', body: undefined },
+      { method: 'POST', path: '/api/me/refine/question', body: undefined },
+      { method: 'POST', path: '/api/me/refine/answer', body: { text: '등산을 시작했어요' } },
+    ]);
+  });
+
   it('차단·신고·차단 목록·풀기 경로', async () => {
     const calls = fakeServer({
       'POST /api/blocks': () => ({}),
