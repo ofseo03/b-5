@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import { ANIMALS, getAnimal } from '../data/animals';
-import { AnimalAvatar, StarDust } from '../components/ui';
+import { AnimalAvatar, StarDust, ThemeToggle } from '../components/ui';
 import {
   DRAG_SLOP,
   REVEAL_MAX,
@@ -241,6 +241,7 @@ export function Onboarding({
           >
             오른쪽으로 밀어 회원가입 · 왼쪽으로 밀어 로그인
           </p>
+          <ThemeToggle />
         </div>
       </main>
     );
