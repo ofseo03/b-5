@@ -54,7 +54,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.query("DELETE FROM chat_rooms; DELETE FROM swipes; DELETE FROM users WHERE NOT is_mock;");
+  await db.query("DELETE FROM moderation_flags; DELETE FROM reports; DELETE FROM blocks; DELETE FROM chat_rooms; DELETE FROM swipes; DELETE FROM users WHERE NOT is_mock;");
 });
 
 describe('스키마 가드레일', () => {
@@ -91,6 +91,13 @@ describe('스키마 가드레일', () => {
     ).rejects.toThrow(/personas_no_assertive_label/);
   });
 
+  it('성별은 male/female만 저장할 수 있고, 가상 프로필은 남녀 15명씩이다', async () => {
+    await expect(db.query("INSERT INTO users (nickname, animal, gender) VALUES ('성별오류', 'cat', 'x')")).rejects.toThrow();
+    await db.query("INSERT INTO users (nickname, animal, gender) VALUES ('성별수달', 'otter', 'female')");
+    const { rows } = await db.query('SELECT gender, count(*)::int AS n FROM users WHERE is_mock GROUP BY gender ORDER BY gender');
+    expect(rows).toEqual([{ gender: 'female', n: 15 }, { gender: 'male', n: 15 }]);
+  });
+
   it('닉네임은 고유하다 (로그인 ID)', async () => {
     await newUser('고유닉네임');
     await expect(newUser('고유닉네임')).rejects.toThrow();
@@ -122,7 +129,8 @@ describe('가입 질문', () => {
 describe('추천 · 키워드 일치도', () => {
   it('일치도 순으로 정렬하고, 공통점/차이점을 돌려준다', async () => {
     const me = await newUser();
-    await newPersona(me, ['카페 탐방', '독서', '전시·공연'], ['배려', '대화가 잘 통하는 것', '취향 공유']);
+    // 이영희(seeds/mock_profiles.json)와 같은 취미·가치관
+    await newPersona(me, ['카페 탐방', '독서', '전시·공연'], ['배려', '취향 공유', '대화']);
     const { rows } = await db.query('SELECT * FROM recommend_profiles($1)', [me]);
     expect(rows[0].user_id).toBe(YOUNGHEE);
     expect(rows[0].score).toBe(100);
@@ -164,32 +172,37 @@ describe('채팅방', () => {
     await expect(say(room.id, me, '여섯 번째')).rejects.toThrow(/5 turns/);
   });
 
-  it('실제 대화 전까지 상대는 아무것도 볼 수 없고, 전환 후 같은 방에서 모두 볼 수 있다', async () => {
+  it('요청 전까지 상대는 아무것도 볼 수 없고, 요청받은 뒤에는 대화를 보고 수락할 수 있다', async () => {
     const me = await newUser();
     const room = await newRoom(me, HONG);
-    await say(room.id, me, '이 사람과 잘될 확률은?');
+    await say(room.id, me, '주말엔 뭐 하세요?');
     await db.query(
       `INSERT INTO messages (room_id, sender_type, phase, kind, audience_id, body)
-       VALUES ($1, 'system', 'persona', 'role', $2, 'AI 페르소나는 상담사가 아니에요.')`,
+       VALUES ($1, 'system', 'persona', 'notice', $2, '지금은 상대의 AI 페르소나와 대화 중이에요.')`,
       [room.id, me],
     );
-    await personaSays(room.id, '그건 판단하기 어려워요.');
+    await personaSays(room.id, '산책을 자주 해요.');
 
     expect(await visible(room.id, me)).toHaveLength(3);
     expect(await visible(room.id, HONG)).toHaveLength(0);
     await expect(say(room.id, me, '실제 대화', 'real')).rejects.toThrow(/has not started/);
 
-    const switched = (await db.query('SELECT * FROM start_real_chat($1, $2)', [room.id, me])).rows[0];
+    // 요청하면 partner가 지금까지의 대화를 볼 수 있다 (보고 수락·거절). 전환은 partner가 수락해야 된다
+    const requested = (await db.query('SELECT * FROM request_real_chat($1, $2)', [room.id, me])).rows[0];
+    expect(requested.mode).toBe('persona');
+    expect(requested.real_requested_at).not.toBeNull();
+    expect((await visible(room.id, HONG)).map((m) => m.body)).toEqual(['주말엔 뭐 하세요?', '산책을 자주 해요.']);
+    const switched = (await db.query('SELECT * FROM start_real_chat($1, $2)', [room.id, HONG])).rows[0];
     expect(switched.id).toBe(room.id);
     expect(switched.mode).toBe('real');
 
     const partnerSees = await visible(room.id, HONG);
     expect(partnerSees.map((m) => m.body)).toEqual([
-      '이 사람과 잘될 확률은?',
-      '그건 판단하기 어려워요.',
+      '주말엔 뭐 하세요?',
+      '산책을 자주 해요.',
       expect.stringContaining('실제 상대와의 대화'),
     ]);
-    // 본인에게만 띄운 역할 안내는 계속 비공개
+    // 본인에게만 띄운 안내는 계속 비공개
     expect(partnerSees.some((m) => m.audience_id)).toBe(false);
 
     await say(room.id, HONG, '안녕하세요!', 'real');
@@ -204,10 +217,25 @@ describe('채팅방', () => {
     const me = await newUser();
     const stranger = await newUser('지나가는 곰', 'bear');
     const room = await newRoom(me, HONG);
-    await db.query('SELECT start_real_chat($1, $2)', [room.id, me]);
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await db.query('SELECT start_real_chat($1, $2)', [room.id, HONG]);
     await expect(say(room.id, stranger, '끼어들기', 'real')).rejects.toThrow(/1:1 only/);
     expect(await visible(room.id, stranger)).toHaveLength(0);
     await expect(db.query('SELECT start_real_chat($1, $2)', [room.id, stranger])).rejects.toThrow(/not a room member/);
+  });
+
+  it('실제 대화는 initiator가 요청하고 partner만 수락한다', async () => {
+    const me = await newUser();
+    const room = await newRoom(me, HONG);
+    await expect(db.query('SELECT start_real_chat($1, $2)', [room.id, HONG])).rejects.toThrow(/was not requested/);
+    await expect(db.query('SELECT request_real_chat($1, $2)', [room.id, HONG])).rejects.toThrow(/only the initiator/);
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await expect(db.query('SELECT start_real_chat($1, $2)', [room.id, me])).rejects.toThrow(/only the partner/);
+    // 요청 없이 mode만 바꿀 수 없다
+    const other = await newRoom(await newUser('책 읽는 곰', 'bear'), YOUNGHEE);
+    await expect(
+      db.query("UPDATE chat_rooms SET mode = 'real', real_started_at = now() WHERE id = $1", [other.id]),
+    ).rejects.toThrow(/chat_rooms_real_needs_request/);
   });
 
   it('메시지는 수정할 수 없고, 닫힌 방에는 쓸 수 없다', async () => {
@@ -219,5 +247,189 @@ describe('채팅방', () => {
     await expect(say(room.id, me, '또 안녕')).rejects.toThrow(/closed/);
     // 방을 나가면 같은 상대와 새 방을 열 수 있다
     await expect(newRoom(me, HONG)).resolves.toBeTruthy();
+  });
+});
+
+describe('세션 버전 · 온보딩 진행 상태', () => {
+  it('세션 버전은 0에서 시작하고 음수가 될 수 없다', async () => {
+    const me = await newUser();
+    expect((await db.query('SELECT session_version FROM users WHERE id = $1', [me])).rows[0].session_version).toBe(0);
+    await expect(db.query('UPDATE users SET session_version = -1 WHERE id = $1', [me])).rejects.toThrow();
+  });
+
+  it('온보딩 진행 상태를 JSON으로 저장하고, 사용자를 지우면 같이 지워진다', async () => {
+    const me = await newUser();
+    const draft = { answers: [{ questionId: 'weekend', text: '카페' }], card: { hobbies: ['카페'] }, pendingFollowUp: null, followUpsUsed: 0 };
+    await db.query('INSERT INTO onboarding_drafts (user_id, draft) VALUES ($1, $2)', [me, JSON.stringify(draft)]);
+    expect((await db.query('SELECT draft FROM onboarding_drafts WHERE user_id = $1', [me])).rows[0].draft).toEqual(draft);
+    await db.query('DELETE FROM users WHERE id = $1', [me]);
+    expect((await db.query('SELECT count(*)::int AS n FROM onboarding_drafts')).rows[0].n).toBe(0);
+  });
+});
+
+describe('페르소나 구체화 대화', () => {
+  const ask = (user, turn, question = '요즘 새로 해 보고 싶은 게 있나요?') =>
+    db.query(`INSERT INTO persona_refinements (user_id, turn, section, question) VALUES ($1, $2, 'hobbies', $3)`, [user, turn, question]);
+  const reply = (user, turn, text = '등산을 시작해 보고 싶어요') =>
+    db.query('UPDATE persona_refinements SET answer_text = $3, answered_at = now() WHERE user_id = $1 AND turn = $2', [user, turn, text]);
+
+  it('카드가 있어야 시작할 수 있다', async () => {
+    const me = await newUser();
+    await expect(ask(me, 1)).rejects.toThrow();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await ask(me, 1);
+  });
+
+  it('최대 5회, 답하지 않은 질문은 하나만', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await ask(me, 1);
+    // 답하기 전에는 다음 질문을 둘 수 없다
+    await expect(ask(me, 2)).rejects.toThrow(/persona_refinements_one_pending/);
+    await reply(me, 1);
+    for (let turn = 2; turn <= 5; turn++) {
+      await ask(me, turn);
+      await reply(me, turn);
+    }
+    await expect(ask(me, 6)).rejects.toThrow(/persona_refinements_turn_check/);
+  });
+
+  it('섹션은 카드의 다섯 가지만, 빈 답변은 저장할 수 없다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await expect(
+      db.query(`INSERT INTO persona_refinements (user_id, turn, section, question) VALUES ($1, 1, 'job', '무슨 일을 하세요?')`, [me]),
+    ).rejects.toThrow();
+    await ask(me, 1);
+    await expect(reply(me, 1, '   ')).rejects.toThrow();
+  });
+
+  it('사용자를 지우면 같이 지워진다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await ask(me, 1);
+    await db.query('DELETE FROM users WHERE id = $1', [me]);
+    expect((await db.query('SELECT count(*)::int AS n FROM persona_refinements')).rows[0].n).toBe(0);
+  });
+});
+
+describe('페르소나 첫마디', () => {
+  it('80자까지 저장하고, 빈 문자열은 저장할 수 없다. 가상 프로필은 모두 첫마디가 있다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await db.query('UPDATE personas SET opener = $2 WHERE user_id = $1', [me, '안녕하세요! 요즘 어떤 영화 보세요?']);
+    await expect(db.query('UPDATE personas SET opener = $2 WHERE user_id = $1', [me, '   '])).rejects.toThrow(/check/);
+    await expect(db.query('UPDATE personas SET opener = $2 WHERE user_id = $1', [me, '가'.repeat(81)])).rejects.toThrow();
+    const { rows } = await db.query(
+      'SELECT count(*)::int AS n FROM personas p JOIN users u ON u.id = p.user_id WHERE u.is_mock AND p.opener IS NOT NULL',
+    );
+    expect(rows[0].n).toBe(30);
+  });
+
+  it('첫마디는 모의 대화 횟수에 들어가지 않는다', async () => {
+    const me = await newUser();
+    const room = await newRoom(me, HONG);
+    await personaSays(room.id, '안녕하세요! 산책하기 좋은 코스 알고 있어요?');
+    const { rows } = await db.query('SELECT persona_turns FROM chat_rooms WHERE id = $1', [room.id]);
+    expect(rows[0].persona_turns).toBe(0);
+  });
+});
+
+describe('위험·욕설 표현 플래그', () => {
+  it('플래그를 기록하면 페르소나에 표시가 남는다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    const room = await newRoom(me, HONG);
+    const { rows: msg } = await db.query(
+      `INSERT INTO messages (room_id, sender_type, sender_user_id, phase, body) VALUES ($1, 'user', $2, 'persona', '가짜 욕설') RETURNING id`,
+      [room.id, me],
+    );
+    const flag = (categories, source = 'message') =>
+      db.query('INSERT INTO moderation_flags (user_id, room_id, message_id, source, categories) VALUES ($1, $2, $3, $4, $5)', [
+        me,
+        room.id,
+        msg[0].id,
+        source,
+        categories,
+      ]);
+    await flag(['harassment']);
+    await flag(['harassment', 'hate']);
+    const { rows } = await db.query('SELECT flag_count, flagged_at FROM personas WHERE user_id = $1', [me]);
+    expect(rows[0].flag_count).toBe(2);
+    expect(rows[0].flagged_at).not.toBeNull();
+    // 분류가 없거나 출처가 정해진 것이 아니면 저장할 수 없다
+    await expect(flag([])).rejects.toThrow(/check/);
+    await expect(flag(['hate'], 'profile')).rejects.toThrow(/check/);
+  });
+
+  it('방을 지워도 기록은 남고, 사용자를 지우면 같이 지워진다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    const room = await newRoom(me, HONG);
+    await db.query("INSERT INTO moderation_flags (user_id, room_id, source, categories) VALUES ($1, $2, 'message', ARRAY['violence'])", [me, room.id]);
+    await db.query('DELETE FROM chat_rooms WHERE id = $1', [room.id]);
+    expect((await db.query('SELECT room_id FROM moderation_flags WHERE user_id = $1', [me])).rows).toEqual([{ room_id: null }]);
+    await db.query('DELETE FROM users WHERE id = $1', [me]);
+    expect((await db.query('SELECT 1 FROM moderation_flags WHERE user_id = $1', [me])).rowCount).toBe(0);
+  });
+});
+
+describe('하루 프로필 제한', () => {
+  it('날짜별 횟수를 하나씩 올리고, 음수는 저장할 수 없다', async () => {
+    const me = await newUser();
+    const add = () =>
+      db.query(
+        `INSERT INTO daily_swipes (user_id, day, count) VALUES ($1, '2026-12-01', 1)
+         ON CONFLICT (user_id, day) DO UPDATE SET count = daily_swipes.count + 1 RETURNING count`,
+        [me],
+      );
+    expect((await add()).rows[0].count).toBe(1);
+    expect((await add()).rows[0].count).toBe(2);
+    await expect(db.query("INSERT INTO daily_swipes (user_id, day, count) VALUES ($1, '2026-12-02', -1)", [me])).rejects.toThrow();
+  });
+});
+
+describe('신고 · 차단', () => {
+  const block = (a, b) => db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [a, b]);
+
+  it('차단하면 열린 방이 닫히고, 새 방을 열 수 없다', async () => {
+    const me = await newUser();
+    const room = await newRoom(me, HONG);
+    await block(me, HONG);
+    const { rows } = await db.query('SELECT closed_at, closed_by FROM chat_rooms WHERE id = $1', [room.id]);
+    expect(rows[0].closed_at).not.toBeNull();
+    expect(rows[0].closed_by).toBe(me);
+    await expect(newRoom(me, HONG)).rejects.toThrow(/blocked/);
+    await expect(newRoom(HONG, me)).rejects.toThrow(/blocked/);
+  });
+
+  it('차단한 사이는 서로의 추천에 나오지 않는다', async () => {
+    const me = await newUser();
+    const other = await newUser('책 읽는 곰', 'bear');
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await newPersona(other, ['카페 탐방'], ['배려']);
+    await block(other, me);
+    const mine = (await db.query('SELECT user_id FROM recommend_profiles($1)', [me])).rows.map((r) => r.user_id);
+    const theirs = (await db.query('SELECT user_id FROM recommend_profiles($1)', [other])).rows.map((r) => r.user_id);
+    expect(mine).not.toContain(other);
+    expect(theirs).not.toContain(me);
+    expect(mine).toContain(YOUNGHEE);
+  });
+
+  it('자기 자신은 차단할 수 없다', async () => {
+    const me = await newUser();
+    await expect(block(me, me)).rejects.toThrow();
+  });
+
+  it('신고 사유는 정해진 것만, 계정을 지워도 신고 기록은 남는다', async () => {
+    const me = await newUser();
+    const other = await newUser('책 읽는 곰', 'bear');
+    const ins = (reason) =>
+      db.query('INSERT INTO reports (reporter_id, target_id, reason, detail) VALUES ($1, $2, $3, $4)', [me, other, reason, '불쾌한 말']);
+    await expect(ins('weird')).rejects.toThrow();
+    await ins('abuse');
+    await db.query('DELETE FROM users WHERE id = $1', [other]);
+    const { rows } = await db.query('SELECT reporter_id, target_id, status FROM reports');
+    expect(rows).toEqual([{ reporter_id: me, target_id: null, status: 'open' }]);
   });
 });

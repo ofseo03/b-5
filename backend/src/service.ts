@@ -1,11 +1,17 @@
 import { EventEmitter } from 'node:events';
-import { RuleError, type Answer, type Message, type Persona, type Room, type User } from './domain/model.js';
+import { RuleError, type Answer, type Message, type NewModerationFlag, type Room, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
-import type { AnimalId, MockProfile, Question } from './domain/types.js';
-import { canSee } from './domain/visibility.js';
-import { QUESTION_SECTION, type CardWriter, type Section, type SectionResult } from './persona/cardWriter.js';
+import { introFromCard } from './domain/intro.js';
+import { MAX_REFINE_TURNS, appendToCard, type Refinement } from './domain/refine.js';
+import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
+import { hasAssertiveLabel } from './domain/safety.js';
+import { GENDERS, type AnimalId, type Gender, type MockProfile, type Question } from './domain/types.js';
+import { canSee, canSeeRoom } from './domain/visibility.js';
+import { QUESTION_SECTION, type CardWriter, type RefineQuestion, type Section, type SectionResult } from './persona/cardWriter.js';
 import type { PersonaEngine } from './persona/engine.js';
+import { LoginLimiter } from './loginLimiter.js';
+import type { Moderator } from './moderation.js';
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './password.js';
 import type { OnboardingDraft, Store } from './store/store.js';
 
@@ -18,21 +24,51 @@ const emptyDraft = (): OnboardingDraft => ({
   followUpsUsed: 0,
 });
 
-/** 온보딩 답변 하나 제출 결과: 다음 질문 / 꼬리 질문 / 완성된 페르소나 */
+/** 온보딩 답변 하나 제출 결과: 다음 질문 / 꼬리 질문 / 완료 (완성된 카드는 본인에게 돌려주지 않는다) */
 export type OnboardingResult =
   | { step: 'question'; question: Question }
   | { step: 'followUp'; followUp: { questionId: string; text: string } }
-  | { step: 'done'; persona: Persona };
+  | { step: 'done' };
 
-/** 섹션 내용을 카드 초안에 반영한다 (배열 섹션은 병합, 문자열 섹션은 교체) */
-function applySection(card: OnboardingDraft['card'], section: Section, content: string[] | string): OnboardingDraft['card'] {
+/**
+ * 구체화 대화 진행 상태. 카드 내용은 담지 않는다 (결과 카드는 본인에게 보여 주지 않는다).
+ * turns: 답한 횟수, question: 지금 답할 질문 (없으면 null)
+ */
+export interface RefineState {
+  turns: number;
+  maxTurns: number;
+  question: { text: string } | null;
+}
+
+function refineState(list: Refinement[]): RefineState {
+  const pending = list.find((r) => r.answer === null);
+  return {
+    turns: list.filter((r) => r.answer !== null).length,
+    maxTurns: MAX_REFINE_TURNS,
+    question: pending ? { text: pending.question } : null,
+  };
+}
+
+/** 카드에서 배열로 저장하는 섹션 (PersonaCard 타입·DB 컬럼과 같음) */
+const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
+
+/** 가입 질문에서 목록 섹션에 담는 항목 수. 성격은 질문 두 개(Q2·Q5)가 1~2개씩 채우므로 4개까지 받는다 */
+const ONBOARDING_LIMITS: Partial<Record<Section, number>> = { hobbies: 5, personality: 4, values: 3 };
+
+/**
+ * 섹션 내용을 카드 초안에 반영한다.
+ * 작성기가 어떤 모양으로 돌려주든 카드 타입에 맞춘다: 목록 섹션은 합치고(중복 제거), 문장 섹션은 바꾼다.
+ * (성격은 Q2·Q5 두 답변에서 채워지므로 덮어쓰면 안 된다)
+ */
+export function applySection(card: OnboardingDraft['card'], section: Section, content: string[] | string): OnboardingDraft['card'] {
   const next = { ...card };
-  if (Array.isArray(content)) {
-    const prev = Array.isArray(next[section]) ? (next[section] as string[]) : [];
-    const limit = section === 'hobbies' ? 5 : 3;
-    (next[section] as string[]) = Array.from(new Set([...prev, ...content])).slice(0, limit);
+  if (LIST_SECTIONS.has(section)) {
+    const items = (Array.isArray(content) ? content : [content]).map((x) => String(x).trim()).filter(Boolean);
+    const prev = next[section] as string[];
+    const limit = ONBOARDING_LIMITS[section] ?? 3;
+    (next[section] as string[]) = Array.from(new Set([...prev, ...items])).slice(0, limit);
   } else {
-    (next[section] as string) = String(content);
+    (next[section] as string) = (Array.isArray(content) ? content.join(' ') : String(content)).trim();
   }
   return next;
 }
@@ -49,47 +85,134 @@ export class HttpError extends Error {
 
 export type ServiceEvent =
   | { type: 'message'; userId: string; roomId: string; message: Message }
-  | { type: 'room'; userId: string; room: Room };
+  | { type: 'room'; userId: string; room: Room }
+  /** 비밀번호가 바뀌어 세션 버전이 올랐다: 그보다 낮은 버전의 실시간 연결은 끊는다 */
+  | { type: 'session'; userId: string; version: number };
 
 const ANIMALS: AnimalId[] = ['cat', 'dog', 'rabbit', 'fox', 'bear', 'penguin', 'hamster', 'otter'];
 const TEXT_MAX = 200;
 const MESSAGE_MAX = 300;
+/** 페르소나 첫마디 길이 (DB personas.opener와 같음) */
+export const OPENER_MAX = 80;
+/** 첫마디를 아직 쓰지 않은 사람의 페르소나가 건네는 기본 인사 */
+export const DEFAULT_OPENER = '안녕하세요! 만나서 반가워요 🙂';
 
 export interface ServiceOptions {
   /** 가상 프로필 상대의 실제 대화 응답 지연 (데모). 0이면 요청 안에서 바로 답한다 */
   mockReplyDelayMs?: number;
+  /** 하루에 넘길 수 있는 프로필 수 (Yes·No 모두). 0이면 제한 없음 */
+  dailySwipeLimit?: number;
+  /** 현재 시각 (테스트용) */
+  now?: () => Date;
+  /** 위험·욕설 표현 검사기. 없으면 검사하지 않는다 */
+  moderator?: Moderator;
+  /** 로그인 시도 제한: window 안에 이만큼 틀리면 잠시 막는다 (기본 5번 / 15분) */
+  loginMaxAttempts?: number;
+  loginWindowMs?: number;
+}
+
+export interface DailyQuota {
+  limit: number;
+  used: number;
+  remaining: number;
+}
+
+/** 한국 시간 기준 날짜 (YYYY-MM-DD). 하루 제한은 자정(KST)에 다시 채워진다 */
+export function kstDay(date: Date): string {
+  return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 export class BFiveService {
   readonly events = new EventEmitter();
+  private loginLimiter: LoginLimiter;
+  /** 아직 끝나지 않은 조정 검사 */
+  private moderationJobs = new Set<Promise<void>>();
 
   constructor(
     readonly store: Store,
     private engine: PersonaEngine,
     private cardWriter: CardWriter,
     private options: ServiceOptions = {},
-  ) {}
+  ) {
+    this.loginLimiter = new LoginLimiter(
+      options.loginMaxAttempts ?? 5,
+      options.loginWindowMs ?? 15 * 60 * 1000,
+      () => options.now?.() ?? new Date(),
+    );
+  }
+
+  /** 너무 많이 틀렸으면 429 */
+  private checkAttempts(key: string) {
+    const wait = this.loginLimiter.retryAfterMs(key);
+    if (wait > 0) {
+      const minutes = Math.max(1, Math.ceil(wait / 60000));
+      throw new HttpError(429, 'too_many_attempts', `비밀번호를 여러 번 틀렸어요. ${minutes}분 뒤에 다시 시도해 주세요.`, {
+        retryAfterSeconds: Math.ceil(wait / 1000),
+      });
+    }
+  }
 
   // ---------------------------------------------------------------- users
-  async createUser(nickname: string, animal: string, password: string): Promise<User> {
+  async createUser(nickname: string, animal: string, password: string, gender: string): Promise<User> {
     const name = nickname.trim();
     if (name.length < 2 || name.length > 10) throw new HttpError(422, 'invalid_nickname', '닉네임은 2~10자로 정해 주세요.');
     if (!ANIMALS.includes(animal as AnimalId)) throw new HttpError(422, 'invalid_animal', '동물 캐릭터를 골라 주세요.');
+    if (!GENDERS.includes(gender as Gender)) throw new HttpError(422, 'invalid_gender', '성별을 골라 주세요.');
     const passwordError = validatePasswordPolicy(password);
     if (passwordError) throw new HttpError(422, 'invalid_password', passwordError);
     if (await this.store.getUserByNickname(name)) {
       throw new HttpError(409, 'nickname_taken', '이미 사용 중인 닉네임이에요. 다른 별명으로 가입해 주세요.');
     }
     const passwordHash = await hashPassword(password);
-    return this.store.createUser(name, animal as AnimalId, passwordHash);
+    try {
+      return await this.store.createUser(name, animal as AnimalId, passwordHash, gender as Gender);
+    } catch (err) {
+      // 가상 프로필이 쓰는 이름이거나, 같은 이름으로 동시에 가입한 경우 (닉네임 고유 제약)
+      if (err instanceof RuleError && /users_nickname_unique|nickname already taken/.test(err.message)) {
+        throw new HttpError(409, 'nickname_taken', '이미 사용 중인 닉네임이에요. 다른 별명으로 가입해 주세요.');
+      }
+      throw err;
+    }
   }
 
   /** 닉네임(ID) + 비밀번호 로그인 */
   async login(nickname: string, password: string): Promise<User> {
-    const credential = await this.store.getUserByNickname((nickname ?? '').trim());
+    const name = (nickname ?? '').trim();
+    // 없는 닉네임도 같은 방식으로 센다 (어떤 닉네임이 있는지 알 수 없게)
+    const key = `login:${name}`;
+    this.checkAttempts(key);
+    const credential = await this.store.getUserByNickname(name);
     const ok = credential ? await verifyPassword(password ?? '', credential.passwordHash) : false;
-    if (!ok) throw new HttpError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
+    if (!ok) {
+      this.loginLimiter.fail(key);
+      throw new HttpError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
+    }
+    this.loginLimiter.succeed(key);
     return credential!.user;
+  }
+
+  /** 비밀번호 바꾸기: 지금 비밀번호를 확인하고, 새 비밀번호는 가입과 같은 정책을 따른다 */
+  /**
+   * 비밀번호 바꾸기. 세션 버전이 올라가 다른 기기는 로그아웃된다.
+   * 새 세션 버전을 돌려준다 (지금 기기에는 새 토큰을 준다).
+   */
+  async changePassword(user: User, currentPassword: string, newPassword: string): Promise<number> {
+    const key = `password:${user.id}`;
+    this.checkAttempts(key);
+    const credential = await this.store.getUserByNickname(user.nickname);
+    const ok = credential?.user.id === user.id && (await verifyPassword(currentPassword, credential.passwordHash));
+    if (!ok) {
+      this.loginLimiter.fail(key);
+      // 401은 로그아웃으로 처리되므로 403으로 알린다
+      throw new HttpError(403, 'wrong_password', '지금 비밀번호가 맞지 않아요.');
+    }
+    this.loginLimiter.succeed(key);
+    const policyError = validatePasswordPolicy(newPassword);
+    if (policyError) throw new HttpError(422, 'invalid_password', policyError);
+    if (newPassword === currentPassword) throw new HttpError(422, 'same_password', '지금과 다른 비밀번호로 정해 주세요.');
+    const version = await this.store.setPasswordHash(user.id, await hashPassword(newPassword));
+    this.emit({ type: 'session', userId: user.id, version });
+    return version;
   }
 
   async requireUser(id: string): Promise<User> {
@@ -167,20 +290,152 @@ export class BFiveService {
       // 모든 질문 완료: 카드 확정 저장
       await this.store.savePersona(user.id, draft.answers, draft.card);
       await this.store.deleteOnboardingDraft(user.id);
-      return { step: 'done', persona: (await this.store.getPersona(user.id))! };
+      return { step: 'done' };
     }
     return { step: 'question', question: next };
   }
+
+  // ---------------------------------------------------------------- persona refine
+  private async requireCard(user: User) {
+    const persona = await this.store.getPersona(user.id);
+    if (!persona) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
+    // 카드만 돌려준다. 한 줄 소개·첫마디·플래그는 카드 작성기(LLM)에 넘기지도, 카드와 함께 다시 저장하지도 않는다
+    const { intro: _intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
+    return card;
+  }
+
+  /** 구체화 대화 진행 상태 */
+  async getRefine(user: User): Promise<RefineState> {
+    await this.requireCard(user);
+    return refineState(await this.store.listRefinements(user.id));
+  }
+
+  /**
+   * 구체화 대화의 다음 질문. 답하지 않은 질문이 있으면 그 질문을 그대로 돌려준다.
+   * 질문은 카드 작성기(LLM)가 지금 카드를 보고 정한다. 5회를 모두 썼으면 409.
+   */
+  async nextRefineQuestion(user: User): Promise<RefineState> {
+    const card = await this.requireCard(user);
+    const list = await this.store.listRefinements(user.id);
+    if (list.some((r) => r.answer === null)) return refineState(list);
+    if (list.length >= MAX_REFINE_TURNS) {
+      throw new HttpError(409, 'refine_limit', `추가 대화는 ${MAX_REFINE_TURNS}번까지 할 수 있어요.`);
+    }
+    let question: RefineQuestion;
+    try {
+      question = await this.cardWriter.askRefine({ card, asked: list });
+    } catch (err) {
+      throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '추가 질문을 만들지 못했어요.');
+    }
+    const text = question.text.trim().slice(0, TEXT_MAX);
+    if (!text) {
+      throw new HttpError(503, 'card_writer_failed', '추가 질문을 만들지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+    await this.store.addRefineQuestion(user.id, question.section, text);
+    return refineState(await this.store.listRefinements(user.id));
+  }
+
+  /**
+   * 구체화 대화 답변. 답변에서 새로 드러난 내용만 카드에 덧붙인다 (기존 내용은 그대로).
+   * 응답에는 진행 상태만 담는다.
+   */
+  async answerRefine(user: User, text: string): Promise<RefineState> {
+    const card = await this.requireCard(user);
+    const list = await this.store.listRefinements(user.id);
+    const pending = list.find((r) => r.answer === null);
+    if (!pending) throw new HttpError(409, 'refine_no_question', '먼저 질문을 받아 주세요.');
+    const answer: Answer = { questionId: `refine_${pending.turn}`, text };
+    this.validateAnswer(answer);
+
+    let result: SectionResult;
+    try {
+      result = await this.cardWriter.writeSection({
+        question: { id: answer.questionId, title: pending.question },
+        answer,
+        section: pending.section,
+        draft: card,
+        allowFollowUp: false,
+        mode: 'refine',
+      });
+    } catch (err) {
+      throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '페르소나 카드 작성에 실패했어요.');
+    }
+    // 단정 표현은 카드에 넣지 않는다
+    const added = (result.kind === 'section' ? [result.content].flat() : [])
+      .map((x) => String(x).trim())
+      .filter((x) => x && !hasAssertiveLabel(x));
+    await this.store.answerRefinement(user.id, pending.turn, text.trim(), appendToCard(card, pending.section, added));
+    return refineState(await this.store.listRefinements(user.id));
+  }
+
+  // ---------------------------------------------------------------- persona opener
+  /**
+   * 페르소나 첫마디: 상대가 내 프로필에 Yes를 누르면 내 AI 페르소나가 이 말로 대화를 시작한다.
+   * 주인이 직접 쓰며, 언제든 다시 쓸 수 있다 (이미 열린 방의 첫마디는 바뀌지 않는다).
+   */
+  async setOpener(user: User, text: string): Promise<void> {
+    await this.requireCard(user);
+    const opener = text.trim();
+    if (!opener || opener.length > OPENER_MAX) {
+      throw new HttpError(422, 'invalid_opener', `첫마디는 1~${OPENER_MAX}자로 적어 주세요.`);
+    }
+    await this.store.setOpener(user.id, opener);
+    this.moderate({ userId: user.id, source: 'opener' }, opener);
+  }
+
+  // ---------------------------------------------------------------- moderation
+  /**
+   * 사용자가 쓴 글을 조정 API로 검사한다. 응답을 기다리지 않으며 글을 막지도 않는다.
+   * 위험·욕설 표현으로 판정되면 DB에 플래그를 남기고, 그 사람의 페르소나에 표시된다.
+   */
+  private moderate(flag: Omit<NewModerationFlag, 'categories'>, text: string) {
+    const moderator = this.options.moderator;
+    if (!moderator) return;
+    const job: Promise<void> = moderator
+      .check(text)
+      .then(async (result) => {
+        if (result.flagged) await this.store.addModerationFlag({ ...flag, categories: result.categories });
+      })
+      .catch((err) => console.warn('[moderation] check failed:', err instanceof Error ? err.message : err))
+      .finally(() => this.moderationJobs.delete(job));
+    this.moderationJobs.add(job);
+  }
+
+  /** 진행 중인 조정 검사가 끝날 때까지 기다린다 (서버 종료·테스트용) */
+  async moderationIdle(): Promise<void> {
+    await Promise.all([...this.moderationJobs]);
+  }
+
   // ---------------------------------------------------------------- explore
+  /** 오늘 넘긴 수와 남은 수. 제한이 없으면 null */
+  async dailyQuota(user: User): Promise<DailyQuota | null> {
+    const limit = this.options.dailySwipeLimit ?? 0;
+    if (limit <= 0) return null;
+    const used = await this.store.getDailySwipes(user.id, kstDay(this.options.now?.() ?? new Date()));
+    return { limit, used, remaining: Math.max(0, limit - used) };
+  }
+
+  /** 추천 목록. 하루 제한이 있으면 오늘 남은 수만큼만 돌려준다 */
   async recommendations(user: User, limit = 20) {
     if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
-    return this.store.recommend(user.id, limit);
+    const daily = await this.dailyQuota(user);
+    const items = await this.store.recommend(user.id, daily ? Math.min(limit, daily.remaining) : limit);
+    return { items: daily?.remaining === 0 ? [] : items, daily };
   }
 
   async swipe(user: User, targetId: string, liked: boolean): Promise<Room | null> {
+    // 페르소나 없이 방을 열면 상대가 요청을 받았을 때 보여 줄 프로필이 없다
+    if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
     const target = await this.store.getUser(targetId);
     if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    // 차단한 사이라는 사실은 알리지 않는다
+    if (await this.store.isBlocked(user.id, target.id)) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    const daily = await this.dailyQuota(user);
+    if (daily && daily.remaining <= 0) {
+      throw new HttpError(429, 'daily_limit', '오늘 볼 수 있는 프로필을 모두 봤어요. 내일 새 프로필을 보여 드릴게요.', daily);
+    }
     await this.store.swipe(user.id, target.id, liked);
+    if (daily) await this.store.addDailySwipe(user.id, kstDay(this.options.now?.() ?? new Date()));
     if (!liked) return null;
     const existing = await this.store.findOpenRoom(user.id, target.id);
     if (existing) return existing;
@@ -191,8 +446,11 @@ export class BFiveService {
       phase: 'persona',
       kind: 'notice',
       audienceId: user.id,
-      body: '지금은 상대의 AI 페르소나와 대화 중이에요. AI 페르소나는 실제 상대와 다를 수 있어요. 이 대화는 실제 대화를 시작하기 전까지 나만 볼 수 있어요.',
+      body: "지금은 상대의 AI 페르소나와 대화 중이에요. AI 페르소나는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 나만 볼 수 있어요.",
     });
+    // 상대가 써 둔 첫마디로 AI 페르소나가 먼저 말을 건다 (모의 대화 횟수에는 들어가지 않는다)
+    const partnerPersona = await this.store.getPersona(target.id);
+    await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: partnerPersona?.opener || DEFAULT_OPENER });
     return (await this.store.getRoom(room.id))!;
   }
 
@@ -202,9 +460,9 @@ export class BFiveService {
     if (!room || (room.initiatorId !== user.id && room.partnerId !== user.id)) {
       throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
     }
-    // 실제 대화 전에는 partner에게 방의 존재도 알리지 않는다
-    if (room.partnerId === user.id && room.mode !== 'real') throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
-    if (room.closedAt) throw new HttpError(410, 'room_closed', '이미 나간 대화방이에요.');
+    // 실제 대화를 요청받기 전에는 partner에게 방의 존재도 알리지 않는다 (닫힌 방이어도)
+    if (!canSeeRoom({ ...room, closedAt: null }, user.id)) throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
+    if (room.closedAt) throw new HttpError(410, 'room_closed', '이 대화방은 닫혔어요.');
     return room;
   }
 
@@ -231,10 +489,11 @@ export class BFiveService {
       }));
       const turn = room.personaTurns;
 
-      created.push(await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'persona', body }));
+      const mine = await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'persona', body });
+      created.push(mine);
+      this.moderate({ userId: user.id, roomId: room.id, messageId: mine.id, source: 'message' }, body);
 
-      let reply: string;
-      reply = await this.engine.reply({ profile, history, userText: body, turn });
+      const reply = await this.engine.reply({ profile, history, userText: body, turn });
       created.push(await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: reply }));
 
       if (turn + 1 >= MAX_PERSONA_TURNS) {
@@ -249,29 +508,69 @@ export class BFiveService {
           }),
         );
       }
-      // 페르소나 단계 메시지는 본인에게만 전달
-      for (const m of created) this.emit({ type: 'message', userId: user.id, roomId: room.id, message: m });
+      // 요청 전에는 본인에게만, 요청한 뒤에는 상대(요청을 받은 사람)에게도 전달된다 (canSee)
+      await this.broadcast(room, created);
       return created;
     }
 
-    // 실제 대화
-    created.push(await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'real', body }));
+    const mine = await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'real', body });
+    created.push(mine);
+    this.moderate({ userId: user.id, roomId: room.id, messageId: mine.id, source: 'message' }, body);
     await this.broadcast(room, created);
     await this.maybeSimulatePartner(room, user, body);
     return created;
   }
 
-  async startRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+  /**
+   * '대화하기': initiator가 실제 대화를 요청한다. partner는 그동안의 페르소나 대화를 보고 수락·거절을 정한다.
+   * 같은 방에서 partner가 수락하면 시작된다.
+   * 가상 프로필은 바로 수락한다 (데모).
+   */
+  async requestRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
     const before = await this.requireRoom(user, roomId);
-    const room = await this.store.startRealChat(before.id, user.id);
-    if (before.mode === 'persona') {
-      for (const id of [room.initiatorId, room.partnerId]) this.emit({ type: 'room', userId: id, room });
-      const all = await this.store.visibleMessages(room.id, room.partnerId);
-      const transition = all.filter((m) => m.kind === 'transition');
-      await this.broadcast(room, transition);
-      await this.maybeSimulatePartner(room, user, '');
+    if (before.mode === 'real') return { room: before, messages: await this.store.visibleMessages(before.id, user.id) };
+    if (before.initiatorId !== user.id) {
+      throw new HttpError(403, 'not_initiator', '실제 대화 요청은 상대에게 관심을 보낸 사람만 할 수 있어요.');
     }
+    const requested = await this.store.requestRealChat(before.id, user.id);
+    const partner = await this.store.getUser(requested.partnerId);
+    if (partner?.isMock) {
+      await this.beginRealChat(requested, partner.id);
+      await this.maybeSimulatePartner((await this.store.getRoom(requested.id))!, user, '');
+    } else if (!before.realRequestedAt) {
+      // 상대 목록에 요청이 나타나도록 알린다 (이때부터 상대도 페르소나 대화를 볼 수 있다)
+      for (const id of [requested.initiatorId, requested.partnerId]) this.emit({ type: 'room', userId: id, room: requested });
+    }
+    const room = (await this.store.getRoom(requested.id))!;
     return { room, messages: await this.store.visibleMessages(room.id, user.id) };
+  }
+
+  /** partner가 요청을 수락: 같은 방에서 실제 대화가 시작된다 */
+  async acceptRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+    const before = await this.requireRoom(user, roomId);
+    if (before.mode === 'real') return { room: before, messages: await this.store.visibleMessages(before.id, user.id) };
+    if (before.partnerId !== user.id) throw new HttpError(403, 'not_partner', '요청을 받은 사람만 수락할 수 있어요.');
+    if (!before.realRequestedAt) throw new HttpError(409, 'real_not_requested', '아직 실제 대화 요청이 없어요.');
+    const room = await this.beginRealChat(before, user.id);
+    return { room, messages: await this.store.visibleMessages(room.id, user.id) };
+  }
+
+  /** partner가 요청을 거절: 방이 닫힌다. initiator에게는 방을 나간 것과 같게 보인다 */
+  async declineRealChat(user: User, roomId: string): Promise<void> {
+    const room = await this.requireRoom(user, roomId);
+    if (room.partnerId !== user.id) throw new HttpError(403, 'not_partner', '요청을 받은 사람만 거절할 수 있어요.');
+    if (room.mode === 'real') throw new HttpError(409, 'real_started', '이미 실제 대화가 시작됐어요. 방 나가기를 이용해 주세요.');
+    if (!room.realRequestedAt) throw new HttpError(409, 'real_not_requested', '아직 실제 대화 요청이 없어요.');
+    await this.store.closeRoom(room.id, user.id);
+    this.emitClosed(room, user.id);
+  }
+
+  private async beginRealChat(before: Room, partnerId: string): Promise<Room> {
+    const room = await this.store.startRealChat(before.id, partnerId);
+    for (const id of [room.initiatorId, room.partnerId]) this.emit({ type: 'room', userId: id, room });
+    const all = await this.store.visibleMessages(room.id, room.partnerId);
+    await this.broadcast(room, all.filter((m) => m.kind === 'transition'));
+    return room;
   }
 
   async leave(user: User, roomId: string) {
@@ -280,19 +579,92 @@ export class BFiveService {
       throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
     }
     await this.store.closeRoom(room.id, user.id);
+    this.emitClosed(room, user.id);
+  }
+
+  /** 방이 닫혔다고 상대에게 알린다. 상대가 아직 볼 수 없던 방(요청 전 페르소나 대화)은 알리지 않는다 */
+  private emitClosed(room: Room, closedBy: string) {
+    const otherId = room.initiatorId === closedBy ? room.partnerId : room.initiatorId;
+    if (!canSeeRoom(room, otherId)) return;
+    this.emit({ type: 'room', userId: otherId, room: { ...room, closedAt: new Date() } });
+  }
+
+  // ---------------------------------------------------------------- 신고 · 차단
+  /** 차단: 열린 방을 닫고, 이후 서로 추천에 나오지 않으며 새 방을 열 수 없다. 차단했다는 사실은 상대에게 알리지 않는다 */
+  async block(user: User, targetId: string): Promise<void> {
+    const target = await this.store.getUser(targetId);
+    if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '상대를 찾을 수 없어요.');
+    await this.blockAndClose(user.id, target.id);
+  }
+
+  /** 차단하면 열려 있던 방이 닫힌다. 상대 화면에는 방을 나간 것과 같게 보인다 */
+  private async blockAndClose(userId: string, targetId: string) {
+    const open = await this.store.findOpenRoom(userId, targetId);
+    await this.store.block(userId, targetId);
+    if (open) this.emitClosed(open, userId);
+  }
+
+  /** 내가 차단한 사람들 (닉네임·동물·소개만) */
+  async listBlocks(user: User) {
+    const blocks = await this.store.listBlocks(user.id);
+    const items = await Promise.all(
+      blocks.map(async (b) => {
+        const u = await this.store.getUser(b.userId);
+        if (!u) return null;
+        const persona = await this.store.getPersona(u.id);
+        return {
+          profile: { id: u.id, nickname: u.nickname, animal: u.animal, intro: persona ? persona.intro || introFromCard(persona) : '', isMock: u.isMock },
+          blockedAt: b.createdAt.getTime(),
+        };
+      }),
+    );
+    return items.filter((x) => x !== null);
+  }
+
+  /** 차단 풀기: 다시 추천에 나올 수 있다 (상대도 나를 차단했다면 그대로). 닫힌 대화방은 다시 열리지 않는다 */
+  async unblock(user: User, targetId: string): Promise<void> {
+    await this.store.unblock(user.id, targetId);
+  }
+
+  /** 신고: 기록을 남기고 차단도 함께 한다 */
+  async report(
+    user: User,
+    input: { targetId: string; roomId?: string | null; reason: string; detail?: string },
+  ): Promise<void> {
+    if (!isReportReason(input.reason)) throw new HttpError(422, 'invalid_reason', '신고 사유를 골라 주세요.');
+    const detail = (input.detail ?? '').trim();
+    if (detail.length > REPORT_DETAIL_MAX) {
+      throw new HttpError(422, 'invalid_detail', `내용은 ${REPORT_DETAIL_MAX}자 이내로 적어 주세요.`);
+    }
+    const target = await this.store.getUser(input.targetId);
+    if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '상대를 찾을 수 없어요.');
+    let roomId: string | null = null;
+    if (input.roomId) {
+      // 이미 나간(닫힌) 방이어도 두 사람의 방이면 근거로 남긴다
+      const room = await this.store.getRoom(input.roomId);
+      const members = room ? [room.initiatorId, room.partnerId] : [];
+      if (!members.includes(user.id) || !members.includes(target.id)) {
+        throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
+      }
+      roomId = room!.id;
+    }
+    await this.store.addReport({ reporterId: user.id, targetId: target.id, roomId, reason: input.reason, detail });
+    await this.blockAndClose(user.id, target.id);
   }
 
   async listRooms(user: User) {
     const rooms = await this.store.listRooms(user.id);
-    return rooms.filter((r) => r.initiatorId === user.id || r.mode === 'real');
+    return rooms.filter((r) => canSeeRoom(r, user.id));
   }
 
   // ---------------------------------------------------------------- helpers
   async profileOf(userId: string): Promise<MockProfile> {
     const [user, persona] = await Promise.all([this.store.getUser(userId), this.store.getPersona(userId)]);
     if (!user || !persona) throw new HttpError(404, 'not_found', '상대 프로필을 찾을 수 없어요.');
-    const { intro, ...card } = persona;
-    return { id: user.id, nickname: user.nickname, animal: user.animal, intro: intro ?? '', persona: card };
+    // 첫마디·플래그는 카드가 아니다 (프로필에 싣지 않는다)
+    const { intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
+    // 가입한 사람은 소개를 적지 않으므로 카드의 취미로 한 줄 소개를 만든다
+    return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, intro: intro || introFromCard(card), persona: card };
   }
 
   async publicProfile(userId: string) {

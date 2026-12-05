@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import { AnimalAvatar, Notice, Sheet, StarDust } from '../components/ui';
 import { getAnimal } from '../data/animals';
 import { markGuideSeen, shouldShowGuide } from '../lib/guide';
@@ -17,7 +18,7 @@ import {
   updateGestureVelocity,
   type GestureTrack,
 } from '../lib/motion';
-import type { PublicProfile, Recommendation, RoomView } from '../api';
+import type { Api, DailyQuota, PublicProfile, Recommendation, RoomView } from '../api';
 import type { AnimalId } from '../types';
 
 /** 세로 판정이 되려면 가로보다 이 배수 이상 우세해야 한다 (좌우 스와이프를 좁게 만들지 않기 위해) */
@@ -33,16 +34,27 @@ export function Explore({
   rooms,
   me,
   onSwipe,
+  onDefer,
   onResetPassed,
   hasPassed,
   onSwipeUp,
   onSwipeDown,
+  api,
+  onBlocked,
+  daily,
 }: {
+  api: Api;
+  /** 오늘 남은 프로필 수 (제한이 없으면 null) */
+  daily: DailyQuota | null;
+  /** 신고·차단한 프로필을 목록에서 빼고 알림을 띄운다 */
+  onBlocked: (profileId: string, message: string) => void;
   queue: Recommendation[];
   rooms: RoomView[];
   /** 내 프로필 (상하 스와이프 미리보기용) */
-  me: { nickname: string; animal: AnimalId; status: string } | null;
+  me: { nickname: string; animal: AnimalId } | null;
   onSwipe: (profileId: string, liked: boolean) => Promise<boolean> | boolean | void;
+  /** '조금 더 고민할게요': 넘긴 것으로 기록하지 않고 그 프로필을 맨 뒤로 보낸다 */
+  onDefer: (profileId: string) => void;
   onResetPassed: () => void;
   hasPassed: boolean;
   /** 위로 스와이프 → 내 카드 */
@@ -50,6 +62,7 @@ export function Explore({
   /** 아래로 스와이프 → 대화방 */
   onSwipeDown: () => void;
 }) {
+  const [safety, setSafety] = useState<null | 'menu' | 'report' | 'block'>(null);
   const top = queue[0];
   const profile = top?.profile;
   const targetId = profile?.id ?? EMPTY_TARGET_ID;
@@ -220,10 +233,23 @@ export function Explore({
       >
         <StarDust count={10} />
         <div className="empty">
-          <div className="empty__emoji">🐾</div>
-          <h2>지금은 더 볼 프로필이 없어요</h2>
-          <p className="muted">대화방에서 이야기를 이어가거나, 넘긴 프로필을 다시 볼 수 있어요.</p>
-          {hasPassed && (
+          {daily && daily.remaining === 0 ? (
+            <>
+              <div className="empty__emoji">🌙</div>
+              <h2>오늘의 프로필을 모두 봤어요</h2>
+              <p className="muted">
+                하루에 {daily.limit}명까지 천천히 만나요. 내일 새 프로필을 보여 드릴게요. 그동안 대화방에서 이야기를
+                이어가 보세요.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="empty__emoji">🐾</div>
+              <h2>지금은 더 볼 프로필이 없어요</h2>
+              <p className="muted">대화방에서 이야기를 이어가거나, 넘긴 프로필을 다시 볼 수 있어요.</p>
+            </>
+          )}
+          {hasPassed && !(daily && daily.remaining === 0) && (
             <button className="btn btn--primary" onClick={onResetPassed}>
               넘긴 프로필 다시 보기
             </button>
@@ -261,12 +287,12 @@ export function Explore({
   const glowStrength = leaving ? 1 : stampProgress;
   const navScale = leaving ? 1 : 1 - 0.03 * Math.min(1, revealPx / REVEAL_MAX);
   const animalColor = getAnimal(profile.animal).color;
+  // 방향별 빛: 색은 테마 토큰(--real-rgb / --danger-rgb)을, 기본 그림자는 유리 카드 토큰을 그대로 쓴다
+  const glowRgb = glowSide === 'yes' ? 'var(--real-rgb)' : 'var(--danger-rgb)';
   const cardShadow =
-    glowSide === 'yes' && glowStrength > 0
-      ? `inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 34px rgba(0, 0, 0, 0.45), 0 0 ${(24 * glowStrength).toFixed(1)}px rgba(47, 192, 140, ${(0.38 * glowStrength).toFixed(3)}), inset 0 0 0 1.5px rgba(47, 192, 140, ${(0.55 * glowStrength).toFixed(3)})`
-      : glowSide === 'no' && glowStrength > 0
-        ? `inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 34px rgba(0, 0, 0, 0.45), 0 0 ${(24 * glowStrength).toFixed(1)}px rgba(255, 107, 107, ${(0.38 * glowStrength).toFixed(3)}), inset 0 0 0 1.5px rgba(255, 107, 107, ${(0.55 * glowStrength).toFixed(3)})`
-        : undefined;
+    (glowSide === 'yes' || glowSide === 'no') && glowStrength > 0
+      ? `var(--glass-highlight), var(--glass-shadow), 0 0 ${(24 * glowStrength).toFixed(1)}px rgb(${glowRgb} / ${(0.38 * glowStrength).toFixed(3)}), inset 0 0 0 1.5px rgb(${glowRgb} / ${(0.55 * glowStrength).toFixed(3)})`
+      : undefined;
 
   const sortedRooms = [...rooms].sort(
     (a, b) => (b.lastMessage?.createdAt ?? b.createdAt) - (a.lastMessage?.createdAt ?? a.createdAt),
@@ -319,7 +345,6 @@ export function Explore({
               <div className="nav-preview__me">
                 <AnimalAvatar animal={me.animal} size={56} />
                 <strong className="nav-preview__name">{me.nickname}</strong>
-                {me.status && <span className="nav-preview__status">{me.status}</span>}
               </div>
             )}
           </div>
@@ -455,7 +480,23 @@ export function Explore({
             <p className="swipe-card__intro">{profile.intro}</p>
             {profile.isMock && <p className="test-label">테스트용 가상 프로필</p>}
           </div>
+          {/* 신고·차단은 카드에 붙어 있어 카드를 넘기면 함께 넘어간다. 누를 때 카드 드래그가 시작되지 않게 막는다 */}
+          <button
+            type="button"
+            className="link-btn small swipe-card__report"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => setSafety('menu')}
+          >
+            🚩 이 프로필 신고·차단
+          </button>
         </article>
+
+        {/* 오늘 남은 프로필 수는 카드 위쪽에 떠 있고, 카드를 넘겨도 제자리에 남는다 */}
+        {daily && (
+          <p className="deck__daily">
+            오늘 남은 프로필 {daily.remaining}/{daily.limit}
+          </p>
+        )}
 
         {/* 첫 진입 코치마크: 카드(deck) 영역에 정확히 맞춘다 — 위쪽 빈 공간과 무관하게 좌우 대칭 */}
         {showGuide && (
@@ -477,6 +518,27 @@ export function Explore({
         )}
       </div>
 
+      <Sheet open={safety === 'menu'} title={`${profile.nickname} 님 프로필`} onClose={() => setSafety(null)}>
+        <div className="menu-list">
+          <button className="menu-item menu-item--danger" onClick={() => setSafety('block')}>
+            🚫 차단하기
+          </button>
+          <button className="menu-item menu-item--danger" onClick={() => setSafety('report')}>
+            🚨 신고하기
+          </button>
+        </div>
+      </Sheet>
+      <ReportBlockSheets
+        api={api}
+        open={safety === 'report' || safety === 'block' ? safety : null}
+        profile={profile}
+        onClose={() => setSafety(null)}
+        onDone={(message) => {
+          setSafety(null);
+          onBlocked(profile.id, message);
+        }}
+      />
+
       <Sheet
         open={activePendingYes !== null}
         title={`${activePendingYes?.nickname ?? ''} 님의 AI 페르소나와 대화해 볼까요?`}
@@ -488,8 +550,8 @@ export function Explore({
               먼저 상대의 <b>AI 페르소나</b>와 최대 5번 이야기할 수 있어요.
             </li>
             <li>AI 페르소나는 실제 상대와 다를 수 있어요.</li>
-            <li>실제 대화를 시작하기 전까지 이 대화는 나만 볼 수 있어요.</li>
-            <li>AI 페르소나는 연애·심리 상담사가 아니에요.</li>
+            <li>상대가 써 둔 첫마디로 AI 페르소나가 먼저 말을 걸어요.</li>
+            <li>&lsquo;대화하기&rsquo;로 실제 대화를 요청하기 전까지 이 대화는 나만 볼 수 있어요.</li>
           </ul>
         </Notice>
         <div className="bottom-actions bottom-actions--stack">
@@ -513,7 +575,15 @@ export function Explore({
           >
             AI 페르소나와 대화 시작
           </button>
-          <button className="btn btn--ghost btn--block" onClick={cancelPendingYes}>
+          <button
+            className="btn btn--ghost btn--block"
+            onClick={() => {
+              const p = activePendingYes;
+              // 카드를 맨 뒤로 보내고 다음 프로필을 보여 준다 (프로필이 하나뿐이면 제자리로 돌아온다)
+              cancelPendingYes();
+              if (p) onDefer(p.id);
+            }}
+          >
             조금 더 고민할게요
           </button>
         </div>

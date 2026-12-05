@@ -1,13 +1,46 @@
 #!/usr/bin/env node
 // 사용법: DATABASE_URL=postgres://... node scripts/migrate.mjs [--seed] [--reset]
 //  --reset : public 스키마를 지우고 처음부터 (로컬·테스트 전용)
-//  --seed  : seeds/*.sql (테스트용 가상 프로필) 적용
+//  --seed  : seeds/mock_profiles.json (테스트용 가상 프로필) 적용. 다시 실행하면 내용을 최신으로 맞춘다
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** 가상 프로필 원본 (seeds/mock_profiles.json). 백엔드 메모리 저장소와 프론트엔드 데모도 같은 내용을 쓴다 */
+export function loadMockProfiles() {
+  return JSON.parse(readFileSync(join(root, 'seeds', 'mock_profiles.json'), 'utf8'));
+}
+
+/** 가상 프로필을 넣거나, 이미 있으면 JSON 내용으로 맞춘다 */
+async function seedMockProfiles(client) {
+  const profiles = loadMockProfiles();
+  await client.query('BEGIN');
+  try {
+    for (const p of profiles) {
+      await client.query(
+        `INSERT INTO users (id, nickname, animal, gender, is_mock) VALUES ($1, $2, $3, $4, true)
+         ON CONFLICT (id) DO UPDATE SET nickname = EXCLUDED.nickname, animal = EXCLUDED.animal, gender = EXCLUDED.gender`,
+        [p.id, p.nickname, p.animal, p.gender],
+      );
+      await client.query(
+        `INSERT INTO personas (user_id, personality, tone, hobbies, "values", ideal, intro, opener)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (user_id) DO UPDATE SET personality = EXCLUDED.personality, tone = EXCLUDED.tone,
+           hobbies = EXCLUDED.hobbies, "values" = EXCLUDED."values", ideal = EXCLUDED.ideal,
+           intro = EXCLUDED.intro, opener = EXCLUDED.opener, updated_at = now()`,
+        [p.id, p.persona.personality, p.persona.tone, p.persona.hobbies, p.persona.values, p.persona.ideal, p.intro, p.opener],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw new Error(`mock_profiles.json: ${err.message}`);
+  }
+  return profiles.length;
+}
 
 export async function migrate(databaseUrl, { seed = false, reset = false, log = console.log } = {}) {
   const client = new pg.Client({ connectionString: databaseUrl });
@@ -37,10 +70,8 @@ export async function migrate(databaseUrl, { seed = false, reset = false, log = 
     }
 
     if (seed) {
-      for (const file of readdirSync(join(root, 'seeds')).filter((f) => f.endsWith('.sql')).sort()) {
-        await client.query(readFileSync(join(root, 'seeds', file), 'utf8'));
-        log(`seeded: ${file}`);
-      }
+      const count = await seedMockProfiles(client);
+      log(`seeded: mock_profiles.json (${count})`);
     }
   } finally {
     await client.end();

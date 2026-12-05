@@ -1,10 +1,12 @@
-import type { AnimalId, Answer, ChatMessage, PersonaCard } from '../types';
+import type { ReportReason } from '../data/reportReasons';
+import type { AnimalId, Answer, ChatMessage, Gender } from '../types';
 
 /** 백엔드 API(backend/README.md)와 같은 모양의 데이터 */
 export interface Me {
   id: string;
   nickname: string;
   animal: AnimalId;
+  gender?: Gender | null;
 }
 
 export interface PublicProfile {
@@ -15,11 +17,28 @@ export interface PublicProfile {
   isMock?: boolean;
 }
 
+export interface BlockedProfile {
+  profile: PublicProfile;
+  blockedAt: number;
+}
+
 export interface Recommendation {
   profile: PublicProfile;
   score: number;
   common: string[];
   different: string[];
+}
+
+/** 하루 프로필 제한 (서버 설정, 제한이 없으면 null) */
+export interface DailyQuota {
+  limit: number;
+  used: number;
+  remaining: number;
+}
+
+export interface RecommendationPage {
+  items: Recommendation[];
+  daily: DailyQuota | null;
 }
 
 export interface RoomView {
@@ -31,13 +50,28 @@ export interface RoomView {
   personaTurns: number;
   maxPersonaTurns: number;
   createdAt: number;
+  /** '대화하기'로 실제 대화를 요청한 시각. 상대(partner)는 그동안의 대화를 보고 수락·거절을 정한다 */
+  realRequestedAt?: number | null;
   realStartedAt: number | null;
   lastMessage?: ChatMessage | null;
 }
 
 export interface Session {
   user: Me;
-  persona: PersonaCard | null;
+  /** 페르소나 카드를 만들었는지. 카드 내용은 본인에게 보여 주지 않는다 */
+  hasPersona: boolean;
+  /** 내 페르소나가 건넬 첫마디를 썼는지 */
+  hasOpener: boolean;
+}
+
+/**
+ * 페르소나 구체화 대화 진행 상태 (카드 내용은 담기지 않는다).
+ * turns: 답한 횟수, question: 지금 답할 질문 (없으면 null)
+ */
+export interface RefineState {
+  turns: number;
+  maxTurns: number;
+  question: { text: string } | null;
 }
 
 export type ApiEvent =
@@ -78,7 +112,7 @@ export interface FollowUpPrompt {
 
 /** GET /api/me/onboarding 응답 */
 export interface OnboardingState {
-  draft: { card: unknown; answered: string[]; followUpsUsed: number } | null;
+  draft: { answered: string[]; followUpsUsed: number } | null;
   followUp?: FollowUpPrompt;
   nextQuestion?: OnboardingQuestion;
 }
@@ -87,28 +121,49 @@ export interface OnboardingState {
 export type OnboardingResult =
   | { step: 'followUp'; followUp: FollowUpPrompt }
   | { step: 'question'; nextQuestion: OnboardingQuestion }
-  | { step: 'done'; persona: PersonaCard };
+  | { step: 'done' };
 
 export interface Api {
   readonly mode: 'local' | 'remote';
   restore(): Promise<Session | null>;
-  signUp(nickname: string, animal: AnimalId, password: string): Promise<Me>;
+  signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me>;
   login(nickname: string, password: string): Promise<Session>;
-  /** 내 상태 메시지 (한 줄 소개) */
-  getStatus(): Promise<string>;
-  setStatus(text: string): Promise<void>;
   /** 온보딩 진행 상태: 대기 중 꼬리 질문 또는 다음 질문 */
   getOnboarding(): Promise<OnboardingState>;
   /** 온보딩 답변 하나를 제출 — 꼬리 질문/다음 질문/완료를 응답으로 받는다 */
   answerOnboarding(answer: Answer): Promise<OnboardingResult>;
-  recommendations(): Promise<Recommendation[]>;
+  /** 구체화 대화 진행 상태 */
+  getRefine(): Promise<RefineState>;
+  /** 구체화 대화의 다음 질문 (답하지 않은 질문이 있으면 그 질문). 5회를 모두 썼으면 refine_limit */
+  nextRefineQuestion(): Promise<RefineState>;
+  /** 구체화 대화 답변: 새로 드러난 내용이 페르소나에 덧붙는다 */
+  answerRefine(text: string): Promise<RefineState>;
+  /** 추천 목록과 오늘 남은 프로필 수 (하루 제한이 있으면 남은 수만큼만) */
+  recommendations(): Promise<RecommendationPage>;
+  /** 내 페르소나가 상대에게 건넬 첫마디를 저장한다 (1~80자) */
+  setOpener(text: string): Promise<void>;
   swipe(targetId: string, liked: boolean): Promise<RoomView | null>;
   resetPassed(): Promise<void>;
   listRooms(): Promise<RoomView[]>;
   getRoom(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
-  send(roomId: string, text: string, confirmPersonalInfo?: boolean): Promise<{ room: RoomView; messages: ChatMessage[] }>;
+  send(roomId: string, text: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
+  /** '대화하기': 실제 대화 요청 (가상 프로필 상대는 곧바로 실제 대화가 시작된다) */
   switchToReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
+  /** 요청을 받은 사람(partner)이 수락한다 */
+  acceptReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
+  /** 요청을 받은 사람(partner)이 거절한다. 방이 닫힌다 */
+  declineReal(roomId: string): Promise<void>;
   leave(roomId: string): Promise<void>;
+  /** 비밀번호 바꾸기. 서버 모드에서는 다른 기기가 로그아웃된다 */
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
+  /** 차단: 열린 방이 닫히고, 서로 추천에 나오지 않는다. 상대에게 알리지 않는다 */
+  block(targetId: string): Promise<void>;
+  /** 신고: 기록을 남기고 차단도 함께 한다 */
+  report(input: { targetId: string; roomId?: string; reason: ReportReason; detail?: string }): Promise<void>;
+  /** 내가 차단한 사람 목록 */
+  listBlocks(): Promise<BlockedProfile[]>;
+  /** 차단 풀기 (닫힌 대화방은 다시 열리지 않는다) */
+  unblock(targetId: string): Promise<void>;
   deleteAll(): Promise<void>;
   subscribe(listener: (e: ApiEvent) => void): () => void;
 }

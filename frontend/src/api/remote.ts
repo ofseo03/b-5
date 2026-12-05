@@ -1,12 +1,16 @@
-import type { Answer, AnimalId, ChatMessage } from '../types';
+import type { Answer, AnimalId, ChatMessage, Gender } from '../types';
 import {
   ApiError,
   type Api,
   type ApiEvent,
+  type BlockedProfile,
+  type DailyQuota,
+  type RecommendationPage,
   type Me,
   type OnboardingResult,
   type OnboardingState,
   type Recommendation,
+  type RefineState,
   type RoomView,
   type Session,
 } from './types';
@@ -70,23 +74,20 @@ export class RemoteApi implements Api {
       if (err instanceof ApiError && err.status === 401) {
         this.token = null;
         writeToken(null);
+        // 다른 기기에서 비밀번호를 바꿔 로그아웃된 경우에는 이유를 화면에 알린다
+        if (err.code === 'session_expired') throw err;
         return null;
       }
       throw err;
     }
   }
 
-  async signUp(nickname: string, animal: AnimalId, password: string): Promise<Me> {
-    const { user, token } = await this.req<{ user: Me; token: string }>('POST', '/api/users', { nickname, animal, password });
+  async signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me> {
+    const { user, token } = await this.req<{ user: Me; token: string }>('POST', '/api/users', { nickname, animal, password, gender });
     this.token = token;
     writeToken(token);
     this.connect();
     return user;
-  }
-
-  async getStatus(): Promise<string> {
-    // 서버에 상태 메시지 엔드포인트가 아직 없다
-    return '';
   }
 
   async getOnboarding(): Promise<OnboardingState> {
@@ -97,8 +98,27 @@ export class RemoteApi implements Api {
     return this.req<OnboardingResult>('POST', '/api/me/onboarding/answer', { answer });
   }
 
-  async setStatus(_text: string): Promise<void> {
-    throw new ApiError(501, 'status_unsupported', '상태 메시지는 아직 서버에서 지원하지 않아요.');
+  getRefine(): Promise<RefineState> {
+    return this.req<RefineState>('GET', '/api/me/refine');
+  }
+
+  nextRefineQuestion(): Promise<RefineState> {
+    return this.req<RefineState>('POST', '/api/me/refine/question');
+  }
+
+  answerRefine(text: string): Promise<RefineState> {
+    return this.req<RefineState>('POST', '/api/me/refine/answer', { text });
+  }
+
+  async changePassword(currentPassword: string, newPassword: string) {
+    // 다른 기기는 로그아웃되고, 지금 기기는 새 토큰으로 이어간다
+    const { token } = await this.req<{ token: string }>('PUT', '/api/me/password', { currentPassword, newPassword });
+    this.token = token;
+    writeToken(token);
+    const old = this.ws;
+    this.ws = null;
+    old?.close();
+    this.connect();
   }
 
   async login(nickname: string, password: string): Promise<Session> {
@@ -109,8 +129,13 @@ export class RemoteApi implements Api {
     return this.req<Session>('GET', '/api/me');
   }
 
-  async recommendations(): Promise<Recommendation[]> {
-    return (await this.req<{ items: Recommendation[] }>('GET', '/api/recommendations')).items;
+  async recommendations(): Promise<RecommendationPage> {
+    const res = await this.req<{ items: Recommendation[]; daily?: DailyQuota | null }>('GET', '/api/recommendations');
+    return { items: res.items, daily: res.daily ?? null };
+  }
+
+  async setOpener(text: string): Promise<void> {
+    await this.req('PUT', '/api/me/opener', { text });
   }
 
   async swipe(targetId: string, liked: boolean): Promise<RoomView | null> {
@@ -129,15 +154,36 @@ export class RemoteApi implements Api {
     return this.req<{ room: RoomView; messages: ChatMessage[] }>('GET', `/api/rooms/${roomId}`);
   }
 
-  send(roomId: string, text: string, confirmPersonalInfo = false) {
-    return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/messages`, {
-      text,
-      confirmPersonalInfo,
-    });
+  send(roomId: string, text: string) {
+    return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/messages`, { text });
   }
 
   switchToReal(roomId: string) {
     return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/switch`);
+  }
+
+  acceptReal(roomId: string) {
+    return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/accept`);
+  }
+
+  async declineReal(roomId: string) {
+    await this.req('POST', `/api/rooms/${roomId}/decline`);
+  }
+
+  async block(targetId: string) {
+    await this.req('POST', '/api/blocks', { targetId });
+  }
+
+  async report(input: { targetId: string; roomId?: string; reason: string; detail?: string }) {
+    await this.req('POST', '/api/reports', input);
+  }
+
+  async listBlocks(): Promise<BlockedProfile[]> {
+    return (await this.req<{ items: BlockedProfile[] }>('GET', '/api/blocks')).items;
+  }
+
+  async unblock(targetId: string) {
+    await this.req('DELETE', `/api/blocks/${targetId}`);
   }
 
   async leave(roomId: string) {
@@ -178,6 +224,8 @@ export class RemoteApi implements Api {
       }
     };
     ws.onclose = (ev) => {
+      // 새 토큰으로 바꿔 연결한 뒤 닫힌 예전 연결은 무시한다
+      if (this.ws !== ws) return;
       this.ws = null;
       if (ev.code === 4401 || !this.token) return;
       const delay = Math.min(30_000, 1000 * 2 ** this.retry++);
