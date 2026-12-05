@@ -60,6 +60,31 @@ export function buildSystemPrompt(profile: MockProfile): string {
 }
 
 /**
+ * 대화 기록을 Claude 요청 모양으로 바꾼다.
+ * 방이 열릴 때 페르소나가 첫마디를 먼저 건네므로 기록은 페르소나 말로 시작하는데,
+ * messages는 user 차례로 시작해야 한다. 그래서 맨 앞의 페르소나 말은 messages에서 빼고
+ * "이미 건넨 말"로 시스템 프롬프트에 따로 싣는다 (카드 프롬프트 뒤에 붙여 캐시는 그대로 쓴다).
+ */
+export function buildMessages(input: Pick<PersonaReplyInput, 'history' | 'userText'>): {
+  opening: string | null;
+  messages: Anthropic.Beta.BetaMessageParam[];
+} {
+  const first = input.history.findIndex((t) => t.from === 'user');
+  const lead = first === -1 ? input.history : input.history.slice(0, first);
+  const rest = first === -1 ? [] : input.history.slice(first);
+  const opening = lead.length
+    ? ['## 이미 건넨 첫마디', '대화방이 열릴 때 당신이 상대에게 먼저 이렇게 말을 걸었습니다. 같은 말을 되풀이하지 말고 이어서 답합니다.', ...lead.map((t) => `- ${t.text}`)].join('\n')
+    : null;
+  return {
+    opening,
+    messages: [
+      ...rest.map((t) => ({ role: t.from === 'user' ? ('user' as const) : ('assistant' as const), content: t.text })),
+      { role: 'user', content: input.userText },
+    ],
+  };
+}
+
+/**
  * Claude API 엔진. ANTHROPIC_API_KEY(또는 SDK가 읽는 다른 자격 증명)가 있을 때 사용한다.
  * 실패하거나 응답을 거절하면 목업 엔진으로 대신 답한다.
  */
@@ -73,13 +98,7 @@ export class ClaudePersonaEngine implements PersonaEngine {
   ) {}
 
   async reply(input: PersonaReplyInput): Promise<string> {
-    const messages: Anthropic.Beta.BetaMessageParam[] = [
-      ...input.history.map((t) => ({
-        role: t.from === 'user' ? ('user' as const) : ('assistant' as const),
-        content: t.text,
-      })),
-      { role: 'user', content: input.userText },
-    ];
+    const { opening, messages } = buildMessages(input);
 
     try {
       const response = await this.client.beta.messages.create({
@@ -88,7 +107,10 @@ export class ClaudePersonaEngine implements PersonaEngine {
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
         output_config: { effort: 'low' },
-        system: [{ type: 'text', text: buildSystemPrompt(input.profile), cache_control: { type: 'ephemeral' } }],
+        system: [
+          { type: 'text', text: buildSystemPrompt(input.profile), cache_control: { type: 'ephemeral' } },
+          ...(opening ? [{ type: 'text' as const, text: opening }] : []),
+        ],
         messages,
       });
       if (response.stop_reason === 'refusal') return this.fallback.reply(input);

@@ -77,6 +77,11 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const res = await request(app).post('/api/users').send({ nickname: '고유닉네임', animal: 'cat', password: '123456', gender: 'male' }).expect(409);
       expect(res.body.error.code).toBe('nickname_taken');
     });
+
+    it('가상 프로필이 쓰는 닉네임으로 가입해도 같은 안내가 나온다 (DB 오류 원문을 내보내지 않는다)', async () => {
+      const res = await request(app).post('/api/users').send({ nickname: '홍길동', animal: 'cat', password: '123456', gender: 'male' }).expect(409);
+      expect(res.body.error).toEqual({ code: 'nickname_taken', message: '이미 사용 중인 닉네임이에요. 다른 별명으로 가입해 주세요.' });
+    });
   });
 
   describe('로그인', () => {
@@ -501,10 +506,31 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(all.at(-1).sender).toBe('partner');
     });
 
+    it('페르소나를 만들지 않은 계정은 Yes/No를 보낼 수 없다', async () => {
+      const noPersona = await signUp(app, '카드 없는 곰');
+      const res = await request(app).post('/api/swipes').set(noPersona.auth).send({ targetId: HONG, liked: true }).expect(409);
+      expect(res.body.error.code).toBe('persona_required');
+    });
+
+    it('프로필 없는 상대의 방이 하나 있어도 대화방 목록은 열린다', async () => {
+      const me = await onboard(app, '산책하는 수달');
+      const other = await onboard(app, '책 읽는 곰', 'female');
+      const ok = (await request(app).post('/api/swipes').set(other.auth).send({ targetId: me.user.id, liked: true })).body.room;
+      await request(app).post(`/api/rooms/${ok.id}/switch`).set(other.auth).expect(200);
+      // 예전 데이터처럼 페르소나 없는 계정이 연 방을 저장소에 직접 만든다
+      const noPersona = await signUp(app, '카드 없는 곰');
+      const broken = await store.createRoom(noPersona.user.id, me.user.id);
+      await store.requestRealChat(broken.id, noPersona.user.id);
+      const list = await request(app).get('/api/rooms').set(me.auth).expect(200);
+      expect(list.body.items.map((r: { id: string }) => r.id)).toEqual([ok.id]);
+    });
+
     it('방을 나가면 다시 열 수 없고, 추천에 다시 나온다', async () => {
       const { me, roomId } = await openRoom();
       await request(app).post(`/api/rooms/${roomId}/leave`).set(me.auth).expect(204);
-      await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(410);
+      const closed = await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(410);
+      // 거절당한 사람에게도 같은 문구가 보이므로 '나간'이라고 하지 않는다
+      expect(closed.body.error.message).toBe('이 대화방은 닫혔어요.');
       await send(me.auth, roomId, '안녕').expect(410);
       expect((await request(app).get('/api/rooms').set(me.auth)).body.items).toEqual([]);
     });

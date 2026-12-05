@@ -52,6 +52,9 @@ function refineState(list: Refinement[]): RefineState {
 /** 카드에서 배열로 저장하는 섹션 (PersonaCard 타입·DB 컬럼과 같음) */
 const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
 
+/** 가입 질문에서 목록 섹션에 담는 항목 수. 성격은 질문 두 개(Q2·Q5)가 1~2개씩 채우므로 4개까지 받는다 */
+const ONBOARDING_LIMITS: Partial<Record<Section, number>> = { hobbies: 5, personality: 4, values: 3 };
+
 /**
  * 섹션 내용을 카드 초안에 반영한다.
  * 작성기가 어떤 모양으로 돌려주든 카드 타입에 맞춘다: 목록 섹션은 합치고(중복 제거), 문장 섹션은 바꾼다.
@@ -62,7 +65,7 @@ export function applySection(card: OnboardingDraft['card'], section: Section, co
   if (LIST_SECTIONS.has(section)) {
     const items = (Array.isArray(content) ? content : [content]).map((x) => String(x).trim()).filter(Boolean);
     const prev = next[section] as string[];
-    const limit = section === 'hobbies' ? 5 : 3;
+    const limit = ONBOARDING_LIMITS[section] ?? 3;
     (next[section] as string[]) = Array.from(new Set([...prev, ...items])).slice(0, limit);
   } else {
     (next[section] as string) = (Array.isArray(content) ? content.join(' ') : String(content)).trim();
@@ -161,7 +164,15 @@ export class BFiveService {
       throw new HttpError(409, 'nickname_taken', '이미 사용 중인 닉네임이에요. 다른 별명으로 가입해 주세요.');
     }
     const passwordHash = await hashPassword(password);
-    return this.store.createUser(name, animal as AnimalId, passwordHash, gender as Gender);
+    try {
+      return await this.store.createUser(name, animal as AnimalId, passwordHash, gender as Gender);
+    } catch (err) {
+      // 가상 프로필이 쓰는 이름이거나, 같은 이름으로 동시에 가입한 경우 (닉네임 고유 제약)
+      if (err instanceof RuleError && /users_nickname_unique|nickname already taken/.test(err.message)) {
+        throw new HttpError(409, 'nickname_taken', '이미 사용 중인 닉네임이에요. 다른 별명으로 가입해 주세요.');
+      }
+      throw err;
+    }
   }
 
   /** 닉네임(ID) + 비밀번호 로그인 */
@@ -413,6 +424,8 @@ export class BFiveService {
   }
 
   async swipe(user: User, targetId: string, liked: boolean): Promise<Room | null> {
+    // 페르소나 없이 방을 열면 상대가 요청을 받았을 때 보여 줄 프로필이 없다
+    if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
     const target = await this.store.getUser(targetId);
     if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
     // 차단한 사이라는 사실은 알리지 않는다
@@ -449,7 +462,7 @@ export class BFiveService {
     }
     // 실제 대화를 요청받기 전에는 partner에게 방의 존재도 알리지 않는다 (닫힌 방이어도)
     if (!canSeeRoom({ ...room, closedAt: null }, user.id)) throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
-    if (room.closedAt) throw new HttpError(410, 'room_closed', '이미 나간 대화방이에요.');
+    if (room.closedAt) throw new HttpError(410, 'room_closed', '이 대화방은 닫혔어요.');
     return room;
   }
 
@@ -549,7 +562,7 @@ export class BFiveService {
     if (room.mode === 'real') throw new HttpError(409, 'real_started', '이미 실제 대화가 시작됐어요. 방 나가기를 이용해 주세요.');
     if (!room.realRequestedAt) throw new HttpError(409, 'real_not_requested', '아직 실제 대화 요청이 없어요.');
     await this.store.closeRoom(room.id, user.id);
-    this.emit({ type: 'room', userId: room.initiatorId, room: { ...room, closedAt: new Date() } });
+    this.emitClosed(room, user.id);
   }
 
   private async beginRealChat(before: Room, partnerId: string): Promise<Room> {
@@ -566,14 +579,29 @@ export class BFiveService {
       throw new HttpError(404, 'not_found', '대화방을 찾을 수 없어요.');
     }
     await this.store.closeRoom(room.id, user.id);
+    this.emitClosed(room, user.id);
+  }
+
+  /** 방이 닫혔다고 상대에게 알린다. 상대가 아직 볼 수 없던 방(요청 전 페르소나 대화)은 알리지 않는다 */
+  private emitClosed(room: Room, closedBy: string) {
+    const otherId = room.initiatorId === closedBy ? room.partnerId : room.initiatorId;
+    if (!canSeeRoom(room, otherId)) return;
+    this.emit({ type: 'room', userId: otherId, room: { ...room, closedAt: new Date() } });
   }
 
   // ---------------------------------------------------------------- 신고 · 차단
-  /** 차단: 열린 방을 닫고, 이후 서로 추천에 나오지 않으며 새 방을 열 수 없다. 상대에게 알리지 않는다 */
+  /** 차단: 열린 방을 닫고, 이후 서로 추천에 나오지 않으며 새 방을 열 수 없다. 차단했다는 사실은 상대에게 알리지 않는다 */
   async block(user: User, targetId: string): Promise<void> {
     const target = await this.store.getUser(targetId);
     if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '상대를 찾을 수 없어요.');
-    await this.store.block(user.id, target.id);
+    await this.blockAndClose(user.id, target.id);
+  }
+
+  /** 차단하면 열려 있던 방이 닫힌다. 상대 화면에는 방을 나간 것과 같게 보인다 */
+  private async blockAndClose(userId: string, targetId: string) {
+    const open = await this.store.findOpenRoom(userId, targetId);
+    await this.store.block(userId, targetId);
+    if (open) this.emitClosed(open, userId);
   }
 
   /** 내가 차단한 사람들 (닉네임·동물·소개만) */
@@ -621,7 +649,7 @@ export class BFiveService {
       roomId = room!.id;
     }
     await this.store.addReport({ reporterId: user.id, targetId: target.id, roomId, reason: input.reason, detail });
-    await this.store.block(user.id, target.id);
+    await this.blockAndClose(user.id, target.id);
   }
 
   async listRooms(user: User) {

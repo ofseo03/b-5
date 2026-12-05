@@ -7,6 +7,12 @@ export interface ServerConfig {
   mockReplyDelayMs: number;
 }
 
+/** 숫자가 아닌 값(오타 등)이 들어오면 기본값을 쓴다 */
+function numberOr(value: string | undefined, fallback: number): number {
+  const n = Number(value?.trim() || NaN);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export function loadConfig(env: Record<string, string | undefined> = process.env): ServerConfig {
   return {
     port: Number(env.PORT ?? 8787),
@@ -14,7 +20,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       .split(',')
       .map((o) => o.trim().replace(/\/$/, ''))
       .filter(Boolean),
-    dailySwipeLimit: Number(env.DAILY_SWIPE_LIMIT ?? 10),
-    mockReplyDelayMs: Number(env.MOCK_REPLY_DELAY_MS ?? 1200),
+    dailySwipeLimit: numberOr(env.DAILY_SWIPE_LIMIT, 10),
+    mockReplyDelayMs: numberOr(env.MOCK_REPLY_DELAY_MS, 1200),
   };
 }

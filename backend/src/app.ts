@@ -242,14 +242,20 @@ export function createApp(
       const rooms = await service.listRooms(req.user);
       const items = await Promise.all(
         rooms.map(async (r) => {
+          // 상대 프로필이 없는 방(페르소나를 만들지 않은 계정 등) 하나 때문에 목록 전체가 막히지 않게 건너뛴다
+          const partner = await partnerOf(r, req.user.id).catch((err) => {
+            if (err instanceof HttpError && err.code === 'not_found') return null;
+            throw err;
+          });
+          if (!partner) return null;
           const last = (await service.store.visibleMessages(r.id, req.user.id)).filter((m) => m.senderType !== 'system').at(-1);
           return {
-            ...roomDto(r, req.user.id, await partnerOf(r, req.user.id)),
+            ...roomDto(r, req.user.id, partner),
             lastMessage: last ? messageDto(last, req.user.id) : null,
           };
         }),
       );
-      res.json({ items });
+      res.json({ items: items.filter((x) => x !== null) });
     }),
   );
 

@@ -79,6 +79,9 @@ export function buildSectionPrompt(input: SectionInput): string {
   ].join('\n');
 }
 
+/** 카드에서 배열로 저장하는 섹션 */
+const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
+
 const SECTION_SPEC: Record<Section, string> = {
   hobbies: '취미 목록 (문자열 배열, 최대 5개). 답변에서 드러난 취미를 한국어 라벨로 쓴다',
   // 틀 문장을 쓰라고 하지 않는다: 모든 카드에 같은 꼴로 들어가면 일치도(글자 n-gram)를 부풀린다. 카드는 본인에게 보여 주지 않는다
@@ -115,10 +118,12 @@ export function sectionSystemPrompt(input: SectionInput): string {
           '- 목록 섹션은 새 항목만 최대 2개, 문장 섹션은 덧붙일 한 문장만 쓴다.',
           '- 새로 드러난 내용이 없으면 빈 값으로 답한다 (목록은 [], 문장은 "").',
         ]
-      : [`- 지금까지의 ${input.section} 초안이 있다면 그 내용과 합쳐 중복 없이 정리한다.`]),
+      : LIST_SECTIONS.has(input.section)
+        ? [`- 지금까지의 ${input.section} 초안에 있는 항목은 다시 쓰거나 다듬지 않는다. 이번 답변에서 새로 드러난 항목만 쓴다 (기존 항목 뒤에 덧붙여진다).`]
+        : [`- 지금까지의 ${input.section} 초안이 있다면 그 내용과 합쳐 중복 없이 정리한다.`]),
     followUpRule,
     '',
-    input.section === 'hobbies' || input.section === 'values' || input.section === 'personality'
+    LIST_SECTIONS.has(input.section)
       ? '작성할 때는 다음 JSON 형식으로만 답한다 (다른 텍스트 없이): {"content": ["..."]}'
       : '작성할 때는 다음 JSON 형식으로만 답한다 (다른 텍스트 없이): {"content": "..."}',
   ].join('\n');

@@ -51,7 +51,8 @@ export class MemoryStore implements Store {
   }
 
   async createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender): Promise<User> {
-    if (await this.getUserByNickname(nickname)) throw new RuleError('invalid', 'nickname already taken');
+    // DB의 users_nickname_unique와 같이 가상 프로필 이름도 겹칠 수 없다
+    if ([...this.users.values()].some((u) => u.nickname.trim() === nickname.trim())) throw new RuleError('invalid', 'nickname already taken');
     const user: User = { id: randomUUID(), nickname, animal, gender, isMock: false, sessionVersion: 0, createdAt: new Date() };
     this.users.set(user.id, user);
     this.passwordHashes.set(user.id, passwordHash);

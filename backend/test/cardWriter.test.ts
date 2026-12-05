@@ -24,6 +24,12 @@ describe('카드 초안 반영 (applySection)', () => {
     expect(card.hobbies).toHaveLength(5);
   });
 
+  it('성격은 Q2·Q5가 두 개씩 써도 네 개 모두 남는다', () => {
+    let card = applySection(EMPTY, 'personality', ['천천히 친해져요', '낯을 가려요']);
+    card = applySection(card, 'personality', ['의견이 다르면 먼저 들어요', '시간을 두고 이야기해요']);
+    expect(card.personality).toEqual(['천천히 친해져요', '낯을 가려요', '의견이 다르면 먼저 들어요', '시간을 두고 이야기해요']);
+  });
+
   it('Claude가 성격을 문자열 하나로 줘도 Q2·Q5 답변이 모두 카드에 남는다', async () => {
     const create = async (req: { system?: string; messages?: { content: string }[] }) => {
       const section = /이번에 작성할 섹션: (\w+)/.exec(req.system ?? '')?.[1];
@@ -61,5 +67,19 @@ describe('카드 작성 프롬프트', () => {
     expect(prompt).not.toMatch(/경향이 보여요'처럼 단정하지 않는 한국어 문장으로/);
     // 유형으로 단정하지 않는다는 규칙은 그대로
     expect(prompt).toContain('단정');
+  });
+
+  it('가입 질문에서도 목록 섹션은 새 항목만 쓰게 한다 (기존 항목을 다듬어 돌려주면 뒤 답변이 잘린다)', () => {
+    const input = {
+      question: { id: 'conflict', title: '의견이 다를 때 어떻게 하나요?' },
+      answer: { questionId: 'conflict', text: '먼저 들어 보는 편이에요' },
+      draft: { personality: ['천천히 친해져요'] },
+      allowFollowUp: false,
+    };
+    const list = sectionSystemPrompt({ ...input, section: 'personality' });
+    expect(list).toContain('새로 드러난 항목만 쓴다');
+    expect(list).not.toContain('합쳐 중복 없이 정리한다');
+    // 문장 섹션은 통째로 바꾸므로 합쳐서 다시 쓴다
+    expect(sectionSystemPrompt({ ...input, section: 'tone' })).toContain('합쳐 중복 없이 정리한다');
   });
 });

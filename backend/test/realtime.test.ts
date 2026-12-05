@@ -78,6 +78,52 @@ describe('실시간 전달 (WebSocket)', () => {
     b.ws.close();
   });
 
+  it('방이 닫히면(나가기·차단·거절) 그 방을 볼 수 있던 상대에게 방 알림이 간다', async () => {
+    const signer = new TokenSigner('test');
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 });
+    const app = createApp(service, signer);
+    server = createServer(app);
+    rt = attachRealtime(server, service, signer);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+
+    const me = await onboard(app, '산책하는 수달');
+    const other = await onboard(app, '책 읽는 곰');
+    const a = await connect(port, me.token);
+    const b = await connect(port, other.token);
+    const roomEvents = (c: typeof a) => c.events.filter((e) => e.type === 'room').length;
+    const open = async () =>
+      (await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true })).body.room.id as string;
+
+    // 요청 전에 나가면: 상대는 그 방이 있는 줄도 모르므로 알리지 않는다
+    let roomId = await open();
+    await request(app).post(`/api/rooms/${roomId}/leave`).set(me.auth).expect(204);
+    await tick();
+    expect(roomEvents(b)).toBe(0);
+
+    // 요청을 받은 사람이 나가면: 기다리던 요청자에게 알린다
+    roomId = await open();
+    await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+    await tick();
+    const before = roomEvents(a);
+    await request(app).post(`/api/rooms/${roomId}/leave`).set(other.auth).expect(204);
+    await tick();
+    expect(roomEvents(a)).toBe(before + 1);
+    await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(410);
+
+    // 요청을 받은 사람이 차단하면: 방이 닫히고 요청자에게 알린다
+    roomId = await open();
+    await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+    await tick();
+    const beforeBlock = roomEvents(a);
+    await request(app).post('/api/blocks').set(other.auth).send({ targetId: me.user.id }).expect(204);
+    await tick();
+    expect(roomEvents(a)).toBe(beforeBlock + 1);
+
+    a.ws.close();
+    b.ws.close();
+  });
+
   it('비밀번호를 바꾸면 예전 토큰으로 연결된 기기는 끊긴다', async () => {
     const signer = new TokenSigner('test');
     const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter());

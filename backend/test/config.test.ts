@@ -13,6 +13,12 @@ describe('서버 설정', () => {
     expect(loadConfig({})).toEqual({ port: 8787, corsOrigins: ['*'], dailySwipeLimit: 10, mockReplyDelayMs: 1200 });
   });
 
+  it('숫자가 아닌 값이 들어오면 기본값을 쓴다 (추천이 빈 목록이 되지 않게)', () => {
+    expect(loadConfig({ DAILY_SWIPE_LIMIT: 'ten', MOCK_REPLY_DELAY_MS: '' })).toMatchObject({ dailySwipeLimit: 10, mockReplyDelayMs: 1200 });
+    expect(loadConfig({ DAILY_SWIPE_LIMIT: '0' }).dailySwipeLimit).toBe(0);
+    expect(loadConfig({ DAILY_SWIPE_LIMIT: ' 3 ' }).dailySwipeLimit).toBe(3);
+  });
+
   it('프론트엔드 주소는 쉼표로 여러 개 쓸 수 있다', () => {
     expect(loadConfig({ CORS_ORIGIN: 'https://a.example/, https://b.example' }).corsOrigins).toEqual(['https://a.example', 'https://b.example']);
   });
