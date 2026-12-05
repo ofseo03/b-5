@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from '../scripts/migrate.mjs';
@@ -96,6 +97,20 @@ describe('스키마 가드레일', () => {
     await db.query("INSERT INTO users (nickname, animal, gender) VALUES ('성별수달', 'otter', 'female')");
     const { rows } = await db.query('SELECT gender, count(*)::int AS n FROM users WHERE is_mock GROUP BY gender ORDER BY gender');
     expect(rows).toEqual([{ gender: 'female', n: 15 }, { gender: 'male', n: 15 }]);
+  });
+
+  it('성별 없는 이전 가입자는 014에서 임의로 채우고, 이미 있는 성별과 가상 프로필은 그대로 둔다', async () => {
+    for (let i = 0; i < 6; i++) await newUser(`이전가입자${i}`);
+    await db.query("INSERT INTO users (nickname, animal, gender) VALUES ('성별수달', 'otter', 'female')");
+    const mockBefore = (await db.query('SELECT id, gender FROM users WHERE is_mock ORDER BY id')).rows;
+
+    await db.query(readFileSync(new URL('../migrations/014_backfill_gender.sql', import.meta.url), 'utf8'));
+
+    const { rows } = await db.query('SELECT nickname, gender FROM users WHERE NOT is_mock');
+    expect(rows).toHaveLength(7);
+    expect(rows.every((r) => r.gender === 'male' || r.gender === 'female')).toBe(true);
+    expect(rows.find((r) => r.nickname === '성별수달').gender).toBe('female');
+    expect((await db.query('SELECT id, gender FROM users WHERE is_mock ORDER BY id')).rows).toEqual(mockBefore);
   });
 
   it('닉네임은 고유하다 (로그인 ID)', async () => {

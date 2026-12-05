@@ -5,7 +5,7 @@ export interface User {
   id: string;
   nickname: string;
   animal: AnimalId;
-  /** 가입할 때 받은 성별. 가상 프로필·이전 가입자는 null */
+  /** 가입할 때 받은 성별. 성별 없이 가입한 이전 사용자는 DB 마이그레이션 014에서 임의로 채웠다 */
   gender?: Gender | null;
   isMock: boolean;
   /** 비밀번호를 바꿀 때마다 1씩 오른다. 토큰에 담긴 버전과 다르면 로그아웃된 것으로 본다 */
