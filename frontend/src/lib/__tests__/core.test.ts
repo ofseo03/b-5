@@ -3,7 +3,8 @@ import { MOCK_PROFILES } from '../../data/mockProfiles';
 import { QUESTIONS } from '../../data/questions';
 import type { Answer } from '../../types';
 import { addMessages, canTalkToPersona, createRoom, makeMessage, requestRealChat, startRealChat, visibleMessages } from '../chatRoom';
-import { cardLabels, keywordMatch, rankProfiles } from '../matching';
+import { isSentence } from '../josa';
+import { buildIdf, keywordMatch, rankProfiles } from '../matching';
 import { buildPersona } from '../persona';
 import { MAX_PERSONA_TURNS, replyAsPersona } from '../personaChat';
 import { deferProfile, orderWithDeferred } from '../queue';
@@ -64,19 +65,29 @@ describe('페르소나 카드', () => {
   });
 });
 
-describe('카드 일치도 (글자 n-gram TF-IDF + 라벨 비교)', () => {
+describe('카드 일치도 (글자 n-gram TF-IDF)', () => {
   const me = buildPersona(sampleAnswers);
 
-  it('취미·가치관 라벨을 나눠서 꺼낸다 ("전시·공연" → "전시", "공연")', () => {
-    expect(cardLabels(me)).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시', '공연']));
-  });
-
-  it('0~100 범위이며 공통점/차이점을 돌려준다', () => {
+  it('0~100 범위의 점수만 돌려준다 (카드 문장을 꺼내 보여 주지 않는다)', () => {
     const m = keywordMatch(me, MOCK_PROFILES[2].persona); // 이영희: 카페·독서·전시
     expect(m.score).toBeGreaterThan(0);
     expect(m.score).toBeLessThanOrEqual(100);
-    // 공통점은 취미·가치관 라벨끼리 비교한다 ("전시·공연"은 "전시", "공연"으로 나눈다)
-    expect(m.common).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시']));
+    expect(Object.keys(m)).toEqual(['score']);
+  });
+
+  it('문장으로 쓴 카드끼리도 겹치는 말이 많을수록 점수가 높다', () => {
+    const card = (hobby: string) => ({
+      hobbies: [hobby],
+      personality: ['처음에는 조용하지만 친해지면 말이 많아져요.'],
+      tone: '편안한 말투를 좋아해요.',
+      values: ['솔직하게 말해 주는 걸 중요하게 생각해요.'],
+      ideal: '같이 걷다가 맛있는 걸 먹는 하루',
+    });
+    const mine = card('조용한 카페에서 책 읽는 시간을 즐겨요.');
+    const near = card('카페에서 책을 읽으며 쉬는 걸 좋아해요.');
+    const far = card('주말마다 한강에서 러닝을 해요.');
+    const idf = buildIdf([mine, near, far, ...MOCK_PROFILES.map((p) => p.persona)]);
+    expect(keywordMatch(mine, near, idf).score).toBeGreaterThan(keywordMatch(mine, far, idf).score);
   });
 
   it('일치도 높은 순으로 정렬하고 넘긴 프로필은 제외한다', () => {
@@ -169,11 +180,25 @@ describe('페르소나 구체화 대화', () => {
     expect(appendToCard(card, 'tone', []).tone).toBe('다정한 말투');
   });
 
-  it('한도를 넘는 내용은 덧붙이지 않는다', () => {
+  it('한도를 넘는 내용은 덧붙이지 않는다 (취미·성격 6문장, 가치관 5문장)', () => {
     const many = appendToCard(card, 'hobbies', ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']);
-    expect(many.hobbies).toHaveLength(8);
-    expect(many.hobbies[0]).toBe('카페 탐방');
+    expect(many.hobbies).toEqual(['카페 탐방', 'a', 'b', 'c', 'd', 'e']);
+    expect(appendToCard(card, 'values', ['a', 'b', 'c', 'd', 'e', 'f']).values).toHaveLength(5);
     expect(appendToCard(card, 'tone', '가'.repeat(200)).tone).toBe('다정한 말투');
+  });
+
+  it('이미 한도보다 긴 예전 카드도 줄이지 않는다 (덧붙이지만 않는다)', () => {
+    const old = { ...card, hobbies: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] };
+    expect(appendToCard(old, 'hobbies', ['등산']).hobbies).toEqual(old.hobbies);
+  });
+});
+
+describe('문장 판별', () => {
+  it('"~요"나 문장부호로 끝나면 문장, 낱말·라벨이면 아니다', () => {
+    expect(isSentence('조용한 카페를 찾아다니는 걸 좋아해요.')).toBe(true);
+    expect(isSentence('산책을 주로 해요')).toBe(true);
+    expect(isSentence('카페 탐방')).toBe(false);
+    expect(isSentence('전시·공연')).toBe(false);
   });
 });
 

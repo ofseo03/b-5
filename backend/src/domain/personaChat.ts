@@ -1,5 +1,5 @@
 import type { MockProfile } from './types.js';
-import { josa } from './josa.js';
+import { isSentence, josa } from './josa.js';
 
 /** 상대 AI 페르소나와의 모의 대화 최대 횟수 */
 export const MAX_PERSONA_TURNS = 5;
@@ -64,12 +64,17 @@ export function replyAsPersona(profile: MockProfile, userText: string, turn: num
 
   if (/[?？]|(뭐|어떤|어때|왜|언제)/.test(userText)) {
     const value = profile.persona.values[turn % Math.max(1, profile.persona.values.length)];
+    // 카드 항목이 문장이면 그대로 말하고, 예전 라벨이면 문장으로 만든다
+    if (value && isSentence(value)) return { text: `음, ${value} ${style.ask}` };
     return { text: `음, 저는 관계에서 ${josa(value ?? '편안함', '을', '를')} 중요하게 생각하는 편이에요. ${style.ask}` };
   }
 
+  const hobby = profile.persona.hobbies[0];
   const fallbacks = [
     `${style.react} 조금 더 이야기해 줄래요?`,
-    `그렇구나! 저는 ${profile.persona.hobbies[0] ?? '쉬는 것'} 하면서 시간 보내는 걸 좋아해요. ${style.ask}`,
+    hobby && isSentence(hobby)
+      ? `그렇구나! ${hobby} ${style.ask}`
+      : `그렇구나! 저는 ${hobby ?? '쉬는 것'} 하면서 시간 보내는 걸 좋아해요. ${style.ask}`,
     `${style.react} 이야기하다 보니 더 궁금해지네요.`,
   ];
   return { text: fallbacks[turn % fallbacks.length] };

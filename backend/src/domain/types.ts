@@ -109,6 +109,4 @@ export interface ChatRoom {
 export interface Match {
   profileId: string;
   score: number;
-  common: string[];
-  different: string[];
 }

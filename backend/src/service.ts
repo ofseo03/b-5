@@ -52,8 +52,11 @@ function refineState(list: Refinement[]): RefineState {
 /** 카드에서 배열로 저장하는 섹션 (PersonaCard 타입·DB 컬럼과 같음) */
 const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
 
-/** 가입 질문에서 목록 섹션에 담는 항목 수. 성격은 질문 두 개(Q2·Q5)가 1~2개씩 채우므로 4개까지 받는다 */
-const ONBOARDING_LIMITS: Partial<Record<Section, number>> = { hobbies: 5, personality: 4, values: 3 };
+/**
+ * 가입 질문에서 목록 섹션에 담는 문장 수. 성격은 질문 두 개(Q2·Q5)가 1~2개씩 채우므로 4개까지 받는다.
+ * 구체화 대화로 더 덧붙일 수 있다 (전체 한도는 domain/refine.ts의 REFINE_LIMITS).
+ */
+const ONBOARDING_LIMITS: Partial<Record<Section, number>> = { hobbies: 4, personality: 4, values: 3 };
 
 /**
  * 섹션 내용을 카드 초안에 반영한다.

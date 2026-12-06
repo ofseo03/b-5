@@ -12,7 +12,7 @@ import type { Match, MockProfile, PersonaCard } from './types.js';
  *   - IDF는 서비스에 있는 모든 카드(가상 프로필 + 실제 사용자)로 계산한다: ln(N / df).
  *     모든 카드에 나오는 글자 조각은 0이 되어 점수에 영향을 주지 않는다.
  *
- * 공통점·차이점: 취미·가치관 라벨끼리 비교한다 ("운동·산책"은 "운동", "산책"으로 나눈다).
+ * 카드 항목은 문장이라 '같은 라벨 찾기'(공통점·차이점)는 하지 않는다. 점수만 낸다.
  */
 
 /** 코사인 유사도 (0~1) */
@@ -34,7 +34,7 @@ export function cosineSimilarity(a: Map<string, number>, b: Map<string, number>)
 
 /**
  * 카드 문장의 틀. 모든 카드에 같은 꼴로 들어가서 일치도를 부풀리므로 벡터화 전에 지운다.
- * (가상 프로필과 예전에 만든 카드가 쓰는 표현. 카드 작성기는 이제 이 틀을 쓰라고 하지 않지만, 남아 있는 카드를 위해 계속 지운다)
+ * (가상 프로필과 예전에 만든 카드가 쓰는 표현. 카드 작성기는 이 틀을 쓰지 않는다. 가상 프로필 내용을 새로 채우면 이 목록도 지운다)
  */
 const TEMPLATE_PATTERNS: RegExp[] = [
   /답변을 보면/g,
@@ -127,21 +127,6 @@ function textSimilarity(a: Map<string, number>[], other: PersonaCard, table: Idf
   return a.reduce((sum, v, k) => sum + cosineSimilarity(v, b[k]), 0) / a.length;
 }
 
-// ---------------------------------------------------------------- 공통점·차이점: 라벨 비교
-
-/** 복합 라벨("운동·산책")을 낱개 라벨로 나눈다 */
-export function splitLabel(label: string): string[] {
-  return label
-    .split(/[·,/]/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-}
-
-/** 취미·가치관 라벨. 복합 라벨("운동·산책")은 나눈다 */
-export function cardLabels(card: PersonaCard): string[] {
-  return [...new Set([...card.hobbies, ...card.values].flatMap(splitLabel))];
-}
-
 /**
  * 카드 일치도 (0~100). 참고용 · 키워드가 겹치는 정도일 뿐, 관계의 결과를 예측하지 않는다.
  * idf: 서비스에 있는 모든 카드로 만든 IDF (buildIdf). 추천에서는 항상 넘긴다.
@@ -149,16 +134,11 @@ export function cardLabels(card: PersonaCard): string[] {
  */
 export function keywordMatch(me: PersonaCard, other: PersonaCard, idf?: IdfTable): Omit<Match, 'profileId'> {
   const table = idf ?? buildIdf([me, other]);
-  return matchWith(me, tfidfVectors(me, table), other, table);
+  return matchWith(tfidfVectors(me, table), other, table);
 }
 
-function matchWith(me: PersonaCard, myVectors: Map<string, number>[], other: PersonaCard, table: IdfTable): Omit<Match, 'profileId'> {
-  const score = Math.round(textSimilarity(myVectors, other, table) * 100);
-  const mine = new Set(cardLabels(me));
-  const theirs = cardLabels(other);
-  const common = theirs.filter((l) => mine.has(l));
-  const different = theirs.filter((l) => !mine.has(l));
-  return { score, common, different };
+function matchWith(myVectors: Map<string, number>[], other: PersonaCard, table: IdfTable): Omit<Match, 'profileId'> {
+  return { score: Math.round(textSimilarity(myVectors, other, table) * 100) };
 }
 
 /** 일치도 높은 순으로 정렬한 추천 목록 (이미 넘긴 프로필 제외). IDF는 나 + 모든 프로필로 계산한다 */
@@ -172,6 +152,6 @@ export function rankProfiles(
   const exclude = new Set(excludeIds);
   return profiles
     .filter((p) => !exclude.has(p.id))
-    .map((p) => ({ ...matchWith(me, myVectors, p.persona, idf), profileId: p.id }))
-    .sort((x, y) => y.score - x.score || y.common.length - x.common.length);
+    .map((p) => ({ ...matchWith(myVectors, p.persona, idf), profileId: p.id }))
+    .sort((x, y) => y.score - x.score);
 }

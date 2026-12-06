@@ -10,7 +10,7 @@ import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 import { PgStore } from '../src/store/pgStore.js';
 import type { Store } from '../src/store/store.js';
-import { ANSWERS, HONG, REFINE_QUESTION, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
+import { ANSWERS, CARD, HONG, REFINE_QUESTION, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
 
 /**
  * 같은 API 시나리오를 두 저장소에서 돌린다.
@@ -180,9 +180,9 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
           // 완성된 카드는 본인에게 돌려주지 않는다
           expect(res.body).toEqual({ step: 'done' });
           const p = (await store.getPersona(user.id))!;
-          expect(p.hobbies).toEqual(expect.arrayContaining(['카페 탐방', '독서', '전시·공연']));
-          expect(p.tone).toBe('다정하고 부드러운 말투');
-          expect(p.values).toEqual(['배려', '대화가 잘 통하는 것', '취향 공유']);
+          expect(p.hobbies).toEqual(CARD.hobbies);
+          expect(p.tone).toBe(CARD.tone);
+          expect(p.values).toEqual(CARD.values);
           expect(p.ideal).toContain('전시');
           expect(p.personality.length).toBeGreaterThan(0);
           expect(hasAssertiveLabel([...p.personality, p.tone].join(' '))).toBe(false);
@@ -250,7 +250,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
 
       const after = (await store.getPersona(user.id))!;
       // 기존 취미는 그대로 앞에 남고, 새 취미가 뒤에 붙는다. 다른 섹션은 바뀌지 않는다
-      expect(after.hobbies).toEqual([...before.hobbies, '등산']);
+      expect(after.hobbies).toEqual([...before.hobbies, '등산 요즘 주말마다 가요']);
       expect({ ...after, hobbies: before.hobbies }).toEqual(before);
     });
 
@@ -262,8 +262,8 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       }
       expect((await refine(auth).expect(200)).body).toEqual({ turns: 5, maxTurns: 5, question: null });
       expect((await ask(auth).expect(409)).body.error.code).toBe('refine_limit');
-      // 덧붙인 뒤에도 취미는 8개를 넘지 않는다
-      expect((await store.getPersona(user.id))!.hobbies).toEqual(['카페 탐방', '독서', '전시·공연', '등산', '요리', '러닝', '보드게임', '여행']);
+      // 덧붙인 뒤에도 취미는 6문장을 넘지 않는다 (가입 때 3문장 + 구체화 대화 3문장)
+      expect((await store.getPersona(user.id))!.hobbies).toEqual([...CARD.hobbies, '등산 좋아해요', '요리 좋아해요', '러닝 좋아해요']);
     });
 
     it('질문 없이 답하거나 빈 답변은 거절하고 카드도 그대로다', async () => {
@@ -289,7 +289,8 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const b = await onboard(app, '구경하는 여우', 'female');
       const list = await request(app).get('/api/recommendations').set(b.auth).expect(200);
       const seen = list.body.items.find((r: { profile: { id: string } }) => r.profile.id === a.user.id);
-      expect(seen.profile.intro).toBe('카페 탐방이랑 독서를 좋아해요.');
+      // 취미가 문장이면 첫 번째 취미 문장이 그대로 소개가 된다
+      expect(seen.profile.intro).toBe(CARD.hobbies[0]);
     });
   });
 
@@ -346,13 +347,14 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
   });
 
   describe('추천 · 스와이프', () => {
-    it('일치도 순, 참고용 문구, 공통점/차이점 포함', async () => {
+    it('일치도 순, 참고용 문구 포함. 상대 카드 문장은 담지 않는다', async () => {
       const { auth } = await onboard(app);
       const { body } = await request(app).get('/api/recommendations').set(auth).expect(200);
       expect(body.items[0].profile.id).toBe(YOUNGHEE);
       expect(body.items[0].scoreNote).toMatch('참고용');
       for (let i = 1; i < body.items.length; i++) expect(body.items[i - 1].score).toBeGreaterThanOrEqual(body.items[i].score);
-      for (const item of body.items) expect(Array.isArray(item.different)).toBe(true);
+      // 카드는 아무에게도 보여 주지 않는다: 추천 응답에는 프로필·점수·참고용 문구만 있다
+      for (const item of body.items) expect(Object.keys(item).sort()).toEqual(['profile', 'score', 'scoreNote']);
     });
 
     it('남성에게는 여성, 여성에게는 남성만 추천한다', async () => {

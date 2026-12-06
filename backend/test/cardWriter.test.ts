@@ -21,7 +21,7 @@ describe('카드 초안 반영 (applySection)', () => {
     expect(card.tone).toBe('다정하고 부드러운 말투');
 
     card = applySection(card, 'hobbies', ['카페', '독서', '전시', '여행', '요리', '게임']);
-    expect(card.hobbies).toHaveLength(5);
+    expect(card.hobbies).toHaveLength(4);
   });
 
   it('성격은 Q2·Q5가 두 개씩 써도 네 개 모두 남는다', () => {
@@ -77,7 +77,7 @@ describe('카드 작성 프롬프트', () => {
       allowFollowUp: false,
     };
     const list = sectionSystemPrompt({ ...input, section: 'personality' });
-    expect(list).toContain('새로 드러난 항목만 쓴다');
+    expect(list).toContain('새로 드러난 내용만 새 문장으로 쓴다');
     expect(list).not.toContain('합쳐 중복 없이 정리한다');
     // 문장 섹션은 통째로 바꾸므로 합쳐서 다시 쓴다
     expect(sectionSystemPrompt({ ...input, section: 'tone' })).toContain('합쳐 중복 없이 정리한다');

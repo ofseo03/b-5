@@ -221,7 +221,7 @@ export class PgStore implements Store {
           ...m,
         };
       })
-      .sort((a, b) => b.score - a.score || b.common.length - a.common.length || +a.user.createdAt - +b.user.createdAt)
+      .sort((a, b) => b.score - a.score || +a.user.createdAt - +b.user.createdAt)
       .slice(0, limit);
   }
 

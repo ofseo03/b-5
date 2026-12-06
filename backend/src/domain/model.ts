@@ -57,8 +57,6 @@ export interface Recommendation {
   user: User;
   intro: string | null;
   score: number;
-  common: string[];
-  different: string[];
 }
 
 export type { Answer };

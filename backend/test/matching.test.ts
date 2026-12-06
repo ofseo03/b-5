@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildIdf, cardLabels, cardText, keywordMatch, rankProfiles } from '../src/domain/matching.js';
+import { buildIdf, cardText, keywordMatch, rankProfiles } from '../src/domain/matching.js';
 import { loadSeedProfiles } from '../src/store/seedProfiles.js';
 
 const MOCK_PROFILES = loadSeedProfiles();
@@ -70,22 +70,6 @@ describe('글자 n-gram TF-IDF 점수', () => {
       expect(s).toBeLessThanOrEqual(100);
     }
     expect(score(MOCKS[2], MOCKS[2])).toBe(100);
-  });
-});
-
-describe('공통점·차이점: 라벨 비교', () => {
-  it('복합 라벨은 나누고, 상대 라벨 중 겹치는 것과 아닌 것을 돌려준다', () => {
-    expect(cardLabels(card({ hobbies: ['운동·산책', '여행'], values: ['배려'] }))).toEqual(['운동', '산책', '여행', '배려']);
-    const m = keywordMatch(card({ hobbies: ['산책', '독서'], values: ['배려'] }), card({ hobbies: ['운동·산책', '여행'], values: ['배려'] }));
-    expect(m.common).toEqual(['산책', '배려']);
-    expect(m.different).toEqual(['운동', '여행']);
-  });
-
-  it('문장에서 새어 나온 조각("말을", "받는" 등)은 공통 키워드가 되지 않는다', () => {
-    const a = MOCK_PROFILES.find((p) => p.nickname === '이영희')!.persona;
-    const b = MOCK_PROFILES.find((p) => p.nickname === '흥부')!.persona;
-    const { common } = keywordMatch(a, b);
-    for (const k of common) expect(cardLabels(b)).toContain(k);
   });
 });
 

@@ -10,8 +10,6 @@ export function recommendationDto(r: Recommendation) {
     profile: { ...userDto(r.user), intro: r.intro ?? '', isMock: r.user.isMock },
     score: r.score,
     scoreNote: '참고용 · 키워드가 겹치는 정도일 뿐, 관계를 예측하지 않아요',
-    common: r.common,
-    different: r.different,
   };
 }
 
