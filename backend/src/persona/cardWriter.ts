@@ -82,15 +82,29 @@ export function buildSectionPrompt(input: SectionInput): string {
 /** 카드에서 배열로 저장하는 섹션 */
 const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
 
-const SECTION_SPEC: Record<Section, string> = {
-  hobbies:
-    '취미·여가 (문자열 배열, 1~3개). 답변에서 드러난 취미마다 한 문장씩 쓴다. 무엇을 좋아하는지와 함께, 답변에 나온 만큼 어떻게·왜 즐기는지를 담는다',
-  personality:
-    "성격 (문자열 배열, 1~2개). 답변에서 드러난 성향마다 한 문장씩 쓴다. '○○형'처럼 유형으로 단정하지 않는다",
-  tone: '편한 말투 (문자열 하나). 어떤 말투와 대화 방식을 편하게 느끼는지 한 문장으로 쓴다',
-  values: '관계에서 소중히 여기는 것 (문자열 배열, 1~3개). 답변에서 드러난 가치관마다 한 문장씩 쓴다',
-  ideal: '마음 맞는 사람과 보내고 싶은 하루 (문자열 하나). 사용자의 서술을 다듬어 한 문장으로 쓴다',
+/**
+ * 한 번의 답변으로 쓰는 분량 (글자 수). 모든 섹션을 글자 수로 정한다.
+ * 목록 섹션은 문장들의 글자 수를 더한 값이고, 섹션 전체 한도는 domain/refine.ts가 지킨다
+ * (성격은 질문 두 개가 나눠 채우므로 가입 한도 320자의 절반씩).
+ */
+const ANSWER_CHARS: Record<Section, number> = { hobbies: 240, personality: 160, values: 240, tone: 80, ideal: 80 };
+/** 구체화 대화에서 한 번에 덧붙이는 분량 (글자 수) */
+const REFINE_ANSWER_CHARS: Record<Section, number> = { hobbies: 160, personality: 160, values: 160, tone: 80, ideal: 80 };
+
+const SECTION_GUIDE: Record<Section, string> = {
+  hobbies: '취미·여가. 답변에서 드러난 취미마다 한 문장씩 쓴다. 무엇을 좋아하는지와 함께, 답변에 나온 만큼 어떻게·왜 즐기는지를 담는다',
+  personality: "성격. 답변에서 드러난 성향마다 한 문장씩 쓴다. '○○형'처럼 유형으로 단정하지 않는다",
+  tone: '편한 말투. 어떤 말투와 대화 방식을 편하게 느끼는지 한 문장으로 쓴다',
+  values: '관계에서 소중히 여기는 것. 답변에서 드러난 가치관마다 한 문장씩 쓴다',
+  ideal: '마음 맞는 사람과 보내고 싶은 하루. 사용자의 서술을 다듬어 한 문장으로 쓴다',
 };
+
+/** 섹션 설명: 형식(문자열 배열 / 문자열 하나)과 이번에 쓸 분량(글자 수) */
+function sectionSpec(section: Section, mode?: 'refine'): string {
+  const chars = (mode === 'refine' ? REFINE_ANSWER_CHARS : ANSWER_CHARS)[section];
+  const form = LIST_SECTIONS.has(section) ? `문자열 배열, 문장들을 합쳐 ${chars}자 이내` : `문자열 하나, ${chars}자 이내`;
+  return `${SECTION_GUIDE[section]} (${form}).`;
+}
 
 /**
  * 문장 쓰는 법 (모든 섹션 공통). 카드는 라벨이 아니라 문장으로 쓴다: 일치도(글자 n-gram)와 AI 페르소나가 쓸 재료가 된다.
@@ -118,7 +132,7 @@ export function sectionSystemPrompt(input: SectionInput): string {
     '답변이 명확하지 않아 추가적인 질문이 필요한 경우 꼬리 질문을 수행하여 더 많은 내용을 확보한다.',
     '',
     `## 이번에 작성할 섹션: ${input.section}`,
-    SECTION_SPEC[input.section],
+    sectionSpec(input.section, input.mode),
     '',
     '## 작성 규칙',
     '- 답변에 없는 사실(직업, 나이, 사는 곳, 외모 등)을 지어내지 않는다.',
@@ -127,7 +141,7 @@ export function sectionSystemPrompt(input: SectionInput): string {
     ...(input.mode === 'refine'
       ? [
           '- 기존 카드 내용은 다시 쓰거나 고치지 않는다. 이번 답변에서 새로 드러난 내용만 쓴다.',
-          '- 목록 섹션은 새 문장만 최대 2개, 말투·하루는 덧붙일 한 문장만 쓴다.',
+          '- 목록 섹션은 새 문장만, 말투·하루는 덧붙일 한 문장만 쓴다.',
           '- 새로 드러난 내용이 없으면 빈 값으로 답한다 (목록은 [], 문장은 "").',
         ]
       : LIST_SECTIONS.has(input.section)

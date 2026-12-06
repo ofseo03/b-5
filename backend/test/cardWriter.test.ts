@@ -84,4 +84,16 @@ describe('카드 작성 프롬프트', () => {
     // 문장 섹션은 통째로 바꾸므로 합쳐서 다시 쓴다
     expect(sectionSystemPrompt({ ...input, section: 'tone' })).toContain('합쳐 중복 없이 정리한다');
   });
+
+  it('섹션 분량은 개수가 아니라 글자 수로 알려 준다 (목록은 문자열 배열, 말투·하루는 문자열 하나)', () => {
+    const base = { question: { id: 'q', title: '질문' }, answer: { questionId: 'q', text: '답변' }, draft: {}, allowFollowUp: false } as unknown as Parameters<typeof sectionSystemPrompt>[0];
+    const of = (section: string, mode?: 'refine') => sectionSystemPrompt({ ...base, section, mode } as Parameters<typeof sectionSystemPrompt>[0]);
+    expect(of('hobbies')).toContain('(문자열 배열, 문장들을 합쳐 240자 이내)');
+    expect(of('personality')).toContain('(문자열 배열, 문장들을 합쳐 160자 이내)');
+    expect(of('values')).toContain('(문자열 배열, 문장들을 합쳐 240자 이내)');
+    expect(of('tone')).toContain('(문자열 하나, 80자 이내)');
+    expect(of('ideal')).toContain('(문자열 하나, 80자 이내)');
+    expect(of('hobbies', 'refine')).toContain('(문자열 배열, 문장들을 합쳐 160자 이내)');
+    for (const section of ['hobbies', 'personality', 'values', 'tone', 'ideal']) expect(of(section)).not.toMatch(/\d+~\d+개|최대 \d+개/);
+  });
 });
