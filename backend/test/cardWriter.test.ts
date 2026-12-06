@@ -20,8 +20,10 @@ describe('카드 초안 반영 (applySection)', () => {
     card = applySection(card, 'tone', ['다정하고', '부드러운 말투']);
     expect(card.tone).toBe('다정하고 부드러운 말투');
 
-    card = applySection(card, 'hobbies', ['카페', '독서', '전시', '여행', '요리', '게임']);
-    expect(card.hobbies).toHaveLength(4);
+    // 가입 질문에서 취미는 320자까지: 80자 문장 다섯 개 가운데 네 개만 담는다
+    const long = ['가', '나', '다', '라', '마'].map((mark) => `${mark.repeat(78)}요.`);
+    card = applySection(card, 'hobbies', long);
+    expect(card.hobbies).toEqual(long.slice(0, 4));
   });
 
   it('성격은 Q2·Q5가 두 개씩 써도 네 개 모두 남는다', () => {

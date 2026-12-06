@@ -91,7 +91,7 @@ describe('스키마 가드레일', () => {
     ).rejects.toThrow(/personas_no_assertive_label/);
   });
 
-  it('카드 문장: 성격은 6문장까지, 취미·가치관은 문장으로 담을 수 있다', async () => {
+  it('카드 문장: 성격·취미·가치관을 문장 목록으로 담는다 (개수는 막지 않고, 성격은 한 문장 이상)', async () => {
     const sentences = (n) => Array.from({ length: n }, (_, i) => `처음에는 조용하지만 친해지면 말이 많아져요 ${i + 1}.`);
     const insert = async (count) => {
       const id = await newUser(`문장 수달 ${count}`);
@@ -100,8 +100,8 @@ describe('스키마 가드레일', () => {
         [id, sentences(count), '편안한 말투를 좋아해요.', ['조용한 카페를 찾아다니는 걸 좋아해요.'], ['솔직하게 말해 주는 걸 중요하게 생각해요.'], '같이 걷다가 맛있는 걸 먹는 하루'],
       );
     };
-    await expect(insert(6)).resolves.toBeTruthy();
-    await expect(insert(7)).rejects.toThrow(/personas_personality_check/);
+    // 섹션 한도는 글자 수로 세고 서버가 지킨다. DB는 문장 개수를 막지 않는다
+    await expect(insert(8)).resolves.toBeTruthy();
     await expect(insert(0)).rejects.toThrow(/personas_personality_check/);
   });
 

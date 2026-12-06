@@ -8,7 +8,7 @@ import { buildIdf, keywordMatch, rankProfiles } from '../matching';
 import { buildPersona } from '../persona';
 import { MAX_PERSONA_TURNS, replyAsPersona } from '../personaChat';
 import { deferProfile, orderWithDeferred } from '../queue';
-import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, appendToCard } from '../refine';
+import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, REFINE_LIMITS, appendToCard } from '../refine';
 import { SAFETY_TIPS, hasAssertiveLabel } from '../safety';
 
 const sampleAnswers: Answer[] = [
@@ -180,15 +180,20 @@ describe('페르소나 구체화 대화', () => {
     expect(appendToCard(card, 'tone', []).tone).toBe('다정한 말투');
   });
 
-  it('한도를 넘는 내용은 덧붙이지 않는다 (취미·성격 6문장, 가치관 5문장)', () => {
-    const many = appendToCard(card, 'hobbies', ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']);
-    expect(many.hobbies).toEqual(['카페 탐방', 'a', 'b', 'c', 'd', 'e']);
-    expect(appendToCard(card, 'values', ['a', 'b', 'c', 'd', 'e', 'f']).values).toHaveLength(5);
+  it('모든 섹션의 한도는 글자 수다: 넘기는 내용부터는 덧붙이지 않는다', () => {
+    expect(REFINE_LIMITS).toEqual({ hobbies: 480, personality: 480, values: 400, tone: 200, ideal: 300 });
+    const long = ['가', '나', '다', '라', '마', '바', '사'].map((mark) => `${mark.repeat(78)}요.`);
+    // 취미 480자: 기존 '카페 탐방'(5자)에 80자 문장 다섯 개까지 (405자)
+    expect(appendToCard(card, 'hobbies', long).hobbies).toEqual(['카페 탐방', ...long.slice(0, 5)]);
+    // 가치관 400자: 기존 '배려'(2자)에 80자 문장 네 개까지 (322자)
+    expect(appendToCard(card, 'values', long).values).toEqual(['배려', ...long.slice(0, 4)]);
+    // 짧은 문장은 개수와 상관없이 글자 수 안이면 들어간다
+    expect(appendToCard(card, 'hobbies', ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']).hobbies).toHaveLength(10);
     expect(appendToCard(card, 'tone', '가'.repeat(200)).tone).toBe('다정한 말투');
   });
 
   it('이미 한도보다 긴 예전 카드도 줄이지 않는다 (덧붙이지만 않는다)', () => {
-    const old = { ...card, hobbies: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] };
+    const old = { ...card, hobbies: ['가'.repeat(250), '나'.repeat(250)] };
     expect(appendToCard(old, 'hobbies', ['등산']).hobbies).toEqual(old.hobbies);
   });
 });

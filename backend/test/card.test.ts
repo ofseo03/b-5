@@ -3,7 +3,7 @@ import { introFromCard } from '../src/domain/intro.js';
 import { isSentence } from '../src/domain/josa.js';
 import { buildIdf, keywordMatch } from '../src/domain/matching.js';
 import { replyAsPersona } from '../src/domain/personaChat.js';
-import { REFINE_LIMITS, appendToCard } from '../src/domain/refine.js';
+import { ONBOARDING_LIMITS, REFINE_LIMITS, appendToCard, appendWithin } from '../src/domain/refine.js';
 import type { MockProfile, PersonaCard } from '../src/domain/types.js';
 import { buildSystemPrompt } from '../src/persona/engine.js';
 import { loadSeedProfiles } from '../src/store/seedProfiles.js';
@@ -50,11 +50,22 @@ describe('한 줄 소개', () => {
 });
 
 describe('카드에 덧붙이기', () => {
-  it('목록은 취미·성격 6문장, 가치관 5문장까지 덧붙인다', () => {
-    expect(REFINE_LIMITS).toMatchObject({ hobbies: 6, personality: 6, values: 5 });
-    const more = ['등산을 좋아해요.', '요리를 즐겨요.', '러닝을 해요.', '여행을 좋아해요.'];
-    expect(appendToCard(sentenceCard, 'hobbies', more).hobbies).toEqual([...CARD.hobbies, ...more.slice(0, 3)]);
-    expect(appendToCard(sentenceCard, 'values', more).values).toEqual([...CARD.values, ...more.slice(0, 2)]);
+  /** n글자짜리 문장 */
+  const sentence = (n: number, mark: string) => `${mark.repeat(n - 2)}요.`;
+
+  it('모든 섹션의 한도는 글자 수다 (목록은 문장들의 글자 수를 더해서 센다)', () => {
+    expect(REFINE_LIMITS).toEqual({ hobbies: 480, personality: 480, values: 400, tone: 200, ideal: 300 });
+    expect(ONBOARDING_LIMITS).toEqual({ hobbies: 320, personality: 320, values: 240 });
+    const card = { ...sentenceCard, hobbies: [sentence(80, '가')] };
+    // 80자 문장 6개(480자)까지 들어가고, 한도를 넘기는 문장부터는 덧붙이지 않는다
+    const more = ['나', '다', '라', '마', '바', '사'].map((mark) => sentence(80, mark));
+    const next = appendToCard(card, 'hobbies', more);
+    expect(next.hobbies).toEqual([card.hobbies[0], ...more.slice(0, 5)]);
+    expect(next.hobbies.join('')).toHaveLength(480);
+    // 짧은 문장은 여섯 개를 넘어도 글자 수 안이면 들어간다
+    const short = ['등산을 좋아해요.', '요리를 즐겨요.', '러닝을 해요.', '여행을 좋아해요.', '캠핑을 가요.'];
+    expect(appendToCard(sentenceCard, 'hobbies', short).hobbies).toEqual([...CARD.hobbies, ...short]);
+    expect(appendToCard(sentenceCard, 'tone', sentence(200, '가')).tone).toBe(CARD.tone);
   });
 
   it('이미 있는 문장은 다시 넣지 않고, 기존 문장은 그대로 둔다', () => {
@@ -63,8 +74,15 @@ describe('카드에 덧붙이기', () => {
   });
 
   it('이미 한도보다 긴 예전 카드도 줄이지 않는다 (덧붙이지만 않는다)', () => {
-    const old = { ...labelCard, hobbies: ['카페 탐방', '독서', '전시·공연', '등산', '요리', '러닝', '보드게임', '여행'] };
+    const old = { ...labelCard, hobbies: [sentence(250, '가'), sentence(250, '나')] };
     expect(appendToCard(old, 'hobbies', ['캠핑을 좋아해요.']).hobbies).toEqual(old.hobbies);
+  });
+
+  it('가입 질문 한도(appendWithin): 한도 안에서만 뒤에 덧붙인다', () => {
+    const first = [sentence(80, '가'), sentence(80, '나')];
+    const second = [sentence(80, '다'), sentence(80, '라'), sentence(80, '마')];
+    expect(appendWithin(first, second, ONBOARDING_LIMITS.personality)).toEqual([...first, ...second.slice(0, 2)]);
+    expect(appendWithin(first, [first[0]], ONBOARDING_LIMITS.personality)).toEqual(first);
   });
 });
 

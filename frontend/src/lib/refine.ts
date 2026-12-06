@@ -11,14 +11,36 @@ export const MAX_REFINE_TURNS = 5;
 
 export type CardSection = 'hobbies' | 'personality' | 'tone' | 'values' | 'ideal';
 
-/** 덧붙인 뒤의 섹션별 한도: 목록(취미·성격·가치관)은 문장 수, 말투·하루는 글자 수 */
+/**
+ * 섹션별 글자 수 한도 (모든 섹션을 글자 수로 센다).
+ * 목록 섹션(취미·성격·가치관)은 문장들의 글자 수를 더해서 센다. 한 문장은 80자 이내로 쓴다.
+ *  - ONBOARDING_LIMITS: 가입 질문으로 채우는 목록 섹션의 한도 (취미 4·성격 4·가치관 3문장 분량)
+ *  - REFINE_LIMITS: 구체화 대화로 덧붙인 뒤의 한도 (취미 6·성격 6·가치관 5문장 분량)
+ */
+export const ONBOARDING_LIMITS = { hobbies: 320, personality: 320, values: 240 } as const;
 export const REFINE_LIMITS: Record<CardSection, number> = {
-  hobbies: 6,
-  personality: 6,
-  values: 5,
+  hobbies: 480,
+  personality: 480,
+  values: 400,
   tone: 200,
   ideal: 300,
 };
+
+/**
+ * 목록 섹션에 새 문장을 덧붙인다. 글자 수 한도를 넘기는 문장부터는 덧붙이지 않는다.
+ * 기존 문장은 고치거나 자르지 않는다 (이미 한도를 넘긴 예전 카드도 그대로 둔다).
+ */
+export function appendWithin(list: string[], items: string[], limit: number): string[] {
+  const next = [...list];
+  let used = next.reduce((sum, item) => sum + item.length, 0);
+  for (const item of items) {
+    if (next.includes(item)) continue;
+    if (used + item.length > limit) break;
+    next.push(item);
+    used += item.length;
+  }
+  return next;
+}
 
 /** 추가 대화 한 회: 질문과 답변 (answer가 null이면 아직 답하지 않은 질문) */
 export interface Refinement {
@@ -30,15 +52,13 @@ export interface Refinement {
 
 /**
  * 새 내용을 카드 섹션에 덧붙인다. 기존 내용은 그대로 앞에 남는다.
- * 목록 섹션은 새 문장을 중복 없이 뒤에 붙이고, 말투·하루는 한도 안에서 문장을 이어 붙인다.
+ * 목록 섹션은 새 문장을 중복 없이 뒤에 붙이고, 말투·하루는 문장을 이어 붙인다. 모두 글자 수 한도 안에서만 덧붙인다.
  */
 export function appendToCard(card: PersonaCard, section: CardSection, content: string[] | string): PersonaCard {
   const items = (Array.isArray(content) ? content : [content]).map((x) => String(x).trim()).filter(Boolean);
   const limit = REFINE_LIMITS[section];
   if (section === 'hobbies' || section === 'personality' || section === 'values') {
-    // 이미 한도를 넘긴 예전 카드도 있다 (라벨 8개 등). 기존 항목은 자르지 않고, 남은 자리만큼만 덧붙인다
-    const fresh = Array.from(new Set(items)).filter((item) => !card[section].includes(item));
-    return { ...card, [section]: [...card[section], ...fresh.slice(0, Math.max(0, limit - card[section].length))] };
+    return { ...card, [section]: appendWithin(card[section], items, limit) };
   }
   let text = card[section].trim();
   for (const item of items) {

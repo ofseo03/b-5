@@ -262,8 +262,10 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       }
       expect((await refine(auth).expect(200)).body).toEqual({ turns: 5, maxTurns: 5, question: null });
       expect((await ask(auth).expect(409)).body.error.code).toBe('refine_limit');
-      // 덧붙인 뒤에도 취미는 6문장을 넘지 않는다 (가입 때 3문장 + 구체화 대화 3문장)
-      expect((await store.getPersona(user.id))!.hobbies).toEqual([...CARD.hobbies, '등산 좋아해요', '요리 좋아해요', '러닝 좋아해요']);
+      // 다섯 번의 답변이 모두 기존 취미 뒤에 붙는다 (취미 한도 480자 안)
+      const hobbies = (await store.getPersona(user.id))!.hobbies;
+      expect(hobbies).toEqual([...CARD.hobbies, '등산 좋아해요', '요리 좋아해요', '러닝 좋아해요', '보드게임 좋아해요', '여행 좋아해요']);
+      expect(hobbies.join('').length).toBeLessThanOrEqual(480);
     });
 
     it('질문 없이 답하거나 빈 답변은 거절하고 카드도 그대로다', async () => {
