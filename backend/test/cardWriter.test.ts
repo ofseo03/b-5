@@ -20,8 +20,10 @@ describe('카드 초안 반영 (applySection)', () => {
     card = applySection(card, 'tone', ['다정하고', '부드러운 말투']);
     expect(card.tone).toBe('다정하고 부드러운 말투');
 
-    card = applySection(card, 'hobbies', ['카페', '독서', '전시', '여행', '요리', '게임']);
-    expect(card.hobbies).toHaveLength(5);
+    // 가입 질문에서 취미는 320자까지: 80자 문장 다섯 개 가운데 네 개만 담는다
+    const long = ['가', '나', '다', '라', '마'].map((mark) => `${mark.repeat(78)}요.`);
+    card = applySection(card, 'hobbies', long);
+    expect(card.hobbies).toEqual(long.slice(0, 4));
   });
 
   it('성격은 Q2·Q5가 두 개씩 써도 네 개 모두 남는다', () => {
@@ -77,9 +79,21 @@ describe('카드 작성 프롬프트', () => {
       allowFollowUp: false,
     };
     const list = sectionSystemPrompt({ ...input, section: 'personality' });
-    expect(list).toContain('새로 드러난 항목만 쓴다');
+    expect(list).toContain('새로 드러난 내용만 새 문장으로 쓴다');
     expect(list).not.toContain('합쳐 중복 없이 정리한다');
     // 문장 섹션은 통째로 바꾸므로 합쳐서 다시 쓴다
     expect(sectionSystemPrompt({ ...input, section: 'tone' })).toContain('합쳐 중복 없이 정리한다');
+  });
+
+  it('섹션 분량은 개수가 아니라 글자 수로 알려 준다 (목록은 문자열 배열, 말투·하루는 문자열 하나)', () => {
+    const base = { question: { id: 'q', title: '질문' }, answer: { questionId: 'q', text: '답변' }, draft: {}, allowFollowUp: false } as unknown as Parameters<typeof sectionSystemPrompt>[0];
+    const of = (section: string, mode?: 'refine') => sectionSystemPrompt({ ...base, section, mode } as Parameters<typeof sectionSystemPrompt>[0]);
+    expect(of('hobbies')).toContain('(문자열 배열, 문장들을 합쳐 240자 이내)');
+    expect(of('personality')).toContain('(문자열 배열, 문장들을 합쳐 160자 이내)');
+    expect(of('values')).toContain('(문자열 배열, 문장들을 합쳐 240자 이내)');
+    expect(of('tone')).toContain('(문자열 하나, 80자 이내)');
+    expect(of('ideal')).toContain('(문자열 하나, 80자 이내)');
+    expect(of('hobbies', 'refine')).toContain('(문자열 배열, 문장들을 합쳐 160자 이내)');
+    for (const section of ['hobbies', 'personality', 'values', 'tone', 'ideal']) expect(of(section)).not.toMatch(/\d+~\d+개|최대 \d+개/);
   });
 });

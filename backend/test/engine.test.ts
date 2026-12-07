@@ -27,7 +27,7 @@ describe('Claude 페르소나 엔진', () => {
     });
     expect(text).toBe('반가워요!');
     const req = create.mock.calls[0][0];
-    expect(req.model).toBe('claude-opus-5-5');
+    expect(req.model).toBe('claude-sonnet-5-5');
     expect(req.fallbacks).toBe('default');
     expect(req.messages).toEqual([
       { role: 'user', content: '안녕하세요' },

@@ -3,6 +3,7 @@ import { REPORT_DETAIL_MAX, REPORT_REASONS } from '../data/reportReasons';
 import { QUESTIONS } from '../data/questions';
 import { addMessages, createRoom, makeMessage, requestRealChat, startRealChat, visibleMessages } from '../lib/chatRoom';
 import { uid } from '../lib/id';
+import { isSentence } from '../lib/josa';
 import { rankProfiles } from '../lib/matching';
 import { buildPersona } from '../lib/persona';
 import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, refineCard } from '../lib/refine';
@@ -246,7 +247,10 @@ export class LocalApi implements Api {
     const now = Date.now();
     const mine = asProfile(user);
     const lines = [
-      `프로필 보고 궁금해서 말 걸어요! 저는 ${from.persona.hobbies[0]} 좋아하는데, 주말엔 보통 뭐 하세요?`,
+      // 가상 프로필의 취미가 문장이면 그대로 말하고, 라벨이면 문장으로 만든다
+      isSentence(from.persona.hobbies[0])
+        ? `프로필 보고 궁금해서 말 걸어요! ${from.persona.hobbies[0]} 주말엔 보통 뭐 하세요?`
+        : `프로필 보고 궁금해서 말 걸어요! 저는 ${from.persona.hobbies[0]} 좋아하는데, 주말엔 보통 뭐 하세요?`,
       '오, 저랑 통하는 데가 있네요 ㅎㅎ 직접 이야기해 보고 싶어요!',
     ];
     const messages: ChatMessage[] = [makeMessage('persona', user.opener || DEFAULT_OPENER, 'persona', { createdAt: now - 5000 })];
@@ -280,8 +284,6 @@ export class LocalApi implements Api {
       return {
         profile: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
         score: m.score,
-        common: m.common,
-        different: m.different,
       };
     });
   }

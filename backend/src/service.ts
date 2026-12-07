@@ -3,7 +3,7 @@ import { RuleError, type Answer, type Message, type NewModerationFlag, type Room
 import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { introFromCard } from './domain/intro.js';
-import { MAX_REFINE_TURNS, appendToCard, type Refinement } from './domain/refine.js';
+import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendToCard, appendWithin, type Refinement } from './domain/refine.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import { hasAssertiveLabel } from './domain/safety.js';
 import { GENDERS, type AnimalId, type Gender, type MockProfile, type Question } from './domain/types.js';
@@ -52,9 +52,6 @@ function refineState(list: Refinement[]): RefineState {
 /** 카드에서 배열로 저장하는 섹션 (PersonaCard 타입·DB 컬럼과 같음) */
 const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
 
-/** 가입 질문에서 목록 섹션에 담는 항목 수. 성격은 질문 두 개(Q2·Q5)가 1~2개씩 채우므로 4개까지 받는다 */
-const ONBOARDING_LIMITS: Partial<Record<Section, number>> = { hobbies: 5, personality: 4, values: 3 };
-
 /**
  * 섹션 내용을 카드 초안에 반영한다.
  * 작성기가 어떤 모양으로 돌려주든 카드 타입에 맞춘다: 목록 섹션은 합치고(중복 제거), 문장 섹션은 바꾼다.
@@ -64,9 +61,9 @@ export function applySection(card: OnboardingDraft['card'], section: Section, co
   const next = { ...card };
   if (LIST_SECTIONS.has(section)) {
     const items = (Array.isArray(content) ? content : [content]).map((x) => String(x).trim()).filter(Boolean);
-    const prev = next[section] as string[];
-    const limit = ONBOARDING_LIMITS[section] ?? 3;
-    (next[section] as string[]) = Array.from(new Set([...prev, ...items])).slice(0, limit);
+    // 가입 질문의 한도(글자 수)까지만 담는다. 구체화 대화로 더 덧붙일 수 있다 (domain/refine.ts)
+    const limit = ONBOARDING_LIMITS[section as keyof typeof ONBOARDING_LIMITS];
+    (next[section] as string[]) = appendWithin(next[section] as string[], items, limit);
   } else {
     (next[section] as string) = (Array.isArray(content) ? content.join(' ') : String(content)).trim();
   }

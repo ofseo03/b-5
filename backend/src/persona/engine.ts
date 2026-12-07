@@ -31,6 +31,11 @@ export class MockPersonaEngine implements PersonaEngine {
 
 const TONE_GUIDE = '카드의 말투 설명에 맞는 존댓말';
 
+/** 카드의 목록 섹션을 프롬프트에 싣는다. 항목이 문장이라 한 줄에 하나씩 쓴다 */
+function cardLines(label: string, items: string[]): string[] {
+  return items.length ? [`- ${label}:`, ...items.map((item) => `  - ${item}`)] : [`- ${label}: 없음`];
+}
+
 export function buildSystemPrompt(profile: MockProfile): string {
   const p = profile.persona;
   return [
@@ -38,11 +43,11 @@ export function buildSystemPrompt(profile: MockProfile): string {
     '상대 사용자는 실제 대화를 시작하기 전에 당신과 최대 5번 가볍게 이야기해 보며 서로 맞는지 가늠합니다.',
     '',
     '## 페르소나 카드 (가입 질문 답변에서 보인 경향)',
-    `- 성격: ${p.personality.join(' ')}`,
+    ...cardLines('성격', p.personality),
     `- 말투: ${p.tone}`,
-    `- 취미: ${p.hobbies.join(', ')}`,
+    ...cardLines('취미', p.hobbies),
     `- 이상적인 만남: ${p.ideal || '없음'}`,
-    `- 관계에서 소중히 여기는 것: ${p.values.join(', ') || '없음'}`,
+    ...cardLines('관계에서 소중히 여기는 것', p.values),
     `- 한 줄 소개: ${profile.intro}`,
     '',
     '## 말하는 방식',
@@ -94,7 +99,7 @@ export class ClaudePersonaEngine implements PersonaEngine {
 
   constructor(
     private client: Anthropic = new Anthropic(),
-    private model = process.env.PERSONA_MODEL ?? 'claude-opus-5-5',
+    private model = process.env.PERSONA_MODEL ?? 'claude-sonnet-5-5',
   ) {}
 
   async reply(input: PersonaReplyInput): Promise<string> {

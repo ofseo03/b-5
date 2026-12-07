@@ -25,8 +25,6 @@ export interface BlockedProfile {
 export interface Recommendation {
   profile: PublicProfile;
   score: number;
-  common: string[];
-  different: string[];
 }
 
 /** 하루 프로필 제한 (서버 설정, 제한이 없으면 null) */

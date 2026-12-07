@@ -41,7 +41,7 @@ erDiagram
 | --- | --- |
 | `users` | 닉네임(2~10자), 동물 캐릭터, 성별(`male`/`female`, 추천용 — 마이그레이션 `009`·`010`), 가상 프로필 여부. 실명·연락처·위치 컬럼 없음 |
 | `persona_answers` | 반구조화 가입 질문 답변 (선택지 + 자유 서술 200자). 꼬리 질문 최대 2개 |
-| `personas` | 고정 형식 카드: 성격·말투·취미 + 매칭용 관심사·가치관 키워드. 상대에게 건넬 첫마디 `opener`(1~80자, 마이그레이션 `011`), 위험·욕설 표현 표시 `flag_count`·`flagged_at`(마이그레이션 `012`) |
+| `personas` | 고정 형식 카드: 성격·말투·취미·가치관·하루. 취미·성격·가치관은 문장 목록(`text[]`), 말투·하루는 문장 하나. 섹션 한도는 글자 수로 세고 서버가 지킨다. DB는 성격이 한 문장 이상인지만 확인한다(마이그레이션 `014`). 상대에게 건넬 첫마디 `opener`(1~80자, 마이그레이션 `011`), 위험·욕설 표현 표시 `flag_count`·`flagged_at`(마이그레이션 `012`) |
 | `persona_refinements` | 카드 완성 뒤의 구체화 대화: 질문·답변(200자) 한 쌍이 1회, 어느 섹션에 덧붙였는지. 마이그레이션 `008` |
 | `swipes` | Yes/No 기록 |
 | `chat_rooms` | **1:1 고정**(두 사용자 컬럼만, 멤버 테이블 없음), `persona` → `real` 모드, 모의 대화 횟수 |
@@ -66,7 +66,7 @@ erDiagram
 | 페르소나 첫마디 1~80자 | `personas.opener` CHECK |
 | 위험·욕설 플래그가 생기면 그 사람의 페르소나에 표시 | `moderation_flags_mark_persona` 트리거 → `personas.flag_count` + 1, `flagged_at` |
 | 1:1만, 같은 두 사람 사이 열린 방 하나 | 컬럼 구조 + `chat_rooms_one_open_pair` 유니크 인덱스 |
-| 키워드 일치도(참고용) 순 추천 | `keyword_match_score()`, `recommend_profiles()` |
+| 키워드 일치도(참고용) 순 추천 | `keyword_match_score()`, `recommend_profiles()` — 취미·가치관 항목이 똑같이 겹치는 수로 세는 예전(라벨) 방식. 서버는 이 점수를 쓰지 않고 카드 문장으로 직접 계산한다 (`backend/src/domain/matching.ts`) |
 | 차단하면 열린 방이 닫힌다 | `blocks_close_rooms` 트리거 |
 | 차단한 사이에는 새 방을 열 수 없고, 서로 추천에 나오지 않는다 | `chat_rooms_forbid_when_blocked` 트리거, `is_blocked()`, `recommend_profiles()` |
 
