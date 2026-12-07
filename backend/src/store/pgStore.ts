@@ -182,7 +182,7 @@ export class PgStore implements Store {
     // 남성에게는 여성, 여성에게는 남성만 추천한다 (내 성별 정보가 없으면 거르지 않음)
     const wanted = oppositeGender((await this.getUser(userId))?.gender);
     const { rows } = await this.q(
-      `SELECT u.id, u.nickname, u.animal, u.gender, u.is_mock, u.session_version, u.created_at,
+      `SELECT u.id, u.nickname, u.animal, u.gender, u.photo, u.is_mock, u.session_version, u.created_at,
               p.personality, p.tone, p.hobbies, p."values", p.ideal, p.intro
        FROM users u
        JOIN personas p ON p.user_id = u.id
@@ -379,6 +379,7 @@ function toUser(r: any): User {
     nickname: r.nickname,
     animal: r.animal,
     gender: r.gender ?? null,
+    photo: r.photo ?? null,
     isMock: r.is_mock,
     sessionVersion: r.session_version ?? 0,
     createdAt: r.created_at,

@@ -7,6 +7,8 @@ export interface User {
   animal: AnimalId;
   /** 가입할 때 받은 성별. 가상 프로필·이전 가입자는 null */
   gender?: Gender | null;
+  /** 프로필 사진 (사람 캐릭터 이미지 경로, 예: /profiles/M01.webp). 없으면 동물 캐릭터를 보여 준다 */
+  photo?: string | null;
   isMock: boolean;
   /** 비밀번호를 바꿀 때마다 1씩 오른다. 토큰에 담긴 버전과 다르면 로그아웃된 것으로 본다 */
   sessionVersion: number;

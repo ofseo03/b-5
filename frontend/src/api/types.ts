@@ -13,6 +13,8 @@ export interface PublicProfile {
   id: string;
   nickname: string;
   animal: AnimalId;
+  /** 프로필 사진 (사람 캐릭터 이미지 경로, 예: /profiles/M01.webp). 없으면 동물 캐릭터 */
+  photo?: string | null;
   intro: string;
   isMock?: boolean;
 }

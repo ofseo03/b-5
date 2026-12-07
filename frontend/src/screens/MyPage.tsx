@@ -214,6 +214,7 @@ export function MyPage({
             <ExplorePeek
               nickname={exploreProfile.nickname}
               animal={exploreProfile.animal}
+              photo={exploreProfile.photo}
               intro={exploreProfile.intro}
             />
           )}
@@ -290,7 +291,7 @@ export function MyPage({
             <ul className="blocked-list">
               {blocks.map((b) => (
                 <li key={b.profile.id} className="blocked-item">
-                  <AnimalAvatar animal={b.profile.animal} size={40} />
+                  <AnimalAvatar animal={b.profile.animal} photo={b.profile.photo} size={40} />
                   <div className="blocked-item__body">
                     <strong>{b.profile.nickname}</strong>
                     {b.profile.intro && <p className="muted small">{b.profile.intro}</p>}

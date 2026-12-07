@@ -18,8 +18,26 @@ import type { AnimalId } from '../types';
 
 const SHEET_DISMISS_THRESHOLD = 88;
 
-export function AnimalAvatar({ animal, size = 48 }: { animal: AnimalId; size?: number }) {
+/** 프로필 사진 경로(/profiles/M01.webp)를 앱이 배포된 위치 기준으로 바꾼다 (vite base가 './'라서) */
+export function photoSrc(photo: string): string {
+  return photo.startsWith('/') ? `${import.meta.env.BASE_URL}${photo.slice(1)}` : photo;
+}
+
+/**
+ * 프로필 아바타. 사람 캐릭터 사진(photo)이 있으면 원형으로 잘라 보여 주고,
+ * 없거나 불러오지 못하면 동물 캐릭터를 보여 준다.
+ */
+export function AnimalAvatar({ animal, photo, size = 48 }: { animal: AnimalId; photo?: string | null; size?: number }) {
   const a = getAnimal(animal);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [photo]);
+  if (photo && !failed) {
+    return (
+      <span className="avatar avatar--photo" style={{ width: size, height: size, background: a.color }} role="img" aria-label="프로필 사진">
+        <img src={photoSrc(photo)} alt="" width={size} height={size} decoding="async" draggable={false} onError={() => setFailed(true)} />
+      </span>
+    );
+  }
   return (
     <span
       className="avatar"
@@ -300,10 +318,10 @@ export function StarDust({ count = 12 }: { count?: number }) {
 }
 
 /** 둘러보기 미리보기: 상하 스와이프로 둘러보기로 돌아갈 때 점점 드러나는 내용 */
-export function ExplorePeek({ nickname, animal, intro }: { nickname: string; animal: AnimalId; intro: string }) {
+export function ExplorePeek({ nickname, animal, photo, intro }: { nickname: string; animal: AnimalId; photo?: string | null; intro: string }) {
   return (
     <div className="nav-preview__me">
-      <AnimalAvatar animal={animal} size={56} />
+      <AnimalAvatar animal={animal} photo={photo} size={56} />
       <strong className="nav-preview__name">{nickname}</strong>
       <span className="nav-preview__status">{intro}</span>
     </div>

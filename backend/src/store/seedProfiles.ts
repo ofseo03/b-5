@@ -14,6 +14,8 @@ export interface SeedProfile {
   nickname: string;
   animal: AnimalId;
   gender: Gender;
+  /** 프로필 사진 경로 (예: /profiles/M01.webp). 없으면 동물 캐릭터 */
+  photo?: string | null;
   intro: string;
   /** 페르소나가 상대에게 건넬 첫마디 */
   opener: string;

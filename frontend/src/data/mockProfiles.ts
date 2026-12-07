@@ -10,6 +10,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '홍길동',
     gender: 'male',
     animal: 'fox',
+    photo: '/profiles/M01.webp',
     intro: '주말엔 산책하고 전시 보는 걸 좋아해요.',
     opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
     persona: {
@@ -25,6 +26,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '김철수',
     gender: 'male',
     animal: 'bear',
+    photo: '/profiles/M02.webp',
     intro: '요리하고 영화 보는 조용한 주말이 좋아요.',
     opener: '반가워요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
     persona: {
@@ -40,6 +42,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '이영희',
     gender: 'female',
     animal: 'rabbit',
+    photo: '/profiles/F01.webp',
     intro: '카페 탐방이랑 책 읽는 게 취미예요.',
     opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
     persona: {
@@ -55,6 +58,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '성춘향',
     gender: 'female',
     animal: 'cat',
+    photo: '/profiles/F02.webp',
     intro: '음악 듣고 여행 계획 세우는 걸 좋아해요.',
     opener: '안녕하세요! 요즘 자주 듣는 노래 있어요? 🎧',
     persona: {

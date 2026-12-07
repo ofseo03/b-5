@@ -610,7 +610,7 @@ export class BFiveService {
         if (!u) return null;
         const persona = await this.store.getPersona(u.id);
         return {
-          profile: { id: u.id, nickname: u.nickname, animal: u.animal, intro: persona ? persona.intro || introFromCard(persona) : '', isMock: u.isMock },
+          profile: { id: u.id, nickname: u.nickname, animal: u.animal, photo: u.photo ?? null, intro: persona ? persona.intro || introFromCard(persona) : '', isMock: u.isMock },
           blockedAt: b.createdAt.getTime(),
         };
       }),
@@ -661,12 +661,12 @@ export class BFiveService {
     // 첫마디·플래그는 카드가 아니다 (프로필에 싣지 않는다)
     const { intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
     // 가입한 사람은 소개를 적지 않으므로 카드의 취미로 한 줄 소개를 만든다
-    return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, intro: intro || introFromCard(card), persona: card };
+    return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, photo: user.photo ?? null, intro: intro || introFromCard(card), persona: card };
   }
 
   async publicProfile(userId: string) {
     const p = await this.profileOf(userId);
-    return { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro };
+    return { id: p.id, nickname: p.nickname, animal: p.animal, photo: p.photo ?? null, intro: p.intro };
   }
 
   private emit(e: ServiceEvent) {

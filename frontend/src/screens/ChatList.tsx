@@ -228,7 +228,7 @@ export function ChatList({
           >
             <span className="nav-preview__title">둘러보기</span>
             {exploreProfile && (
-              <ExplorePeek nickname={exploreProfile.nickname} animal={exploreProfile.animal} intro={exploreProfile.intro} />
+              <ExplorePeek nickname={exploreProfile.nickname} animal={exploreProfile.animal} photo={exploreProfile.photo} intro={exploreProfile.intro} />
             )}
           </div>
         )}
@@ -267,7 +267,7 @@ export function ChatList({
         >
           <span className="nav-preview__title">둘러보기</span>
           {exploreProfile && (
-            <ExplorePeek nickname={exploreProfile.nickname} animal={exploreProfile.animal} intro={exploreProfile.intro} />
+            <ExplorePeek nickname={exploreProfile.nickname} animal={exploreProfile.animal} photo={exploreProfile.photo} intro={exploreProfile.intro} />
           )}
         </div>
       )}
@@ -296,7 +296,7 @@ export function ChatList({
                   onClick={() => onOpen(r.id)}
                 >
                   <StarDust count={8} />
-                  <AnimalAvatar animal={p.animal} size={48} />
+                  <AnimalAvatar animal={p.animal} photo={p.photo} size={48} />
                   <div className="room-item__body">
                     <div className="room-item__top">
                       <strong>{p.nickname}</strong>

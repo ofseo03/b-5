@@ -97,7 +97,7 @@ export class LocalApi implements Api {
     const last = [...room.messages].reverse().find((m) => m.sender !== 'system') ?? null;
     return {
       id: room.id,
-      partner: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
+      partner: { id: p.id, nickname: p.nickname, animal: p.animal, photo: p.photo ?? null, intro: p.intro, isMock: true },
       role: room.role ?? 'initiator',
       mode: room.mode,
       personaTurns: room.personaTurns,
@@ -282,7 +282,7 @@ export class LocalApi implements Api {
     return rankProfiles(user.persona, candidates, exclude).map((m) => {
       const p = getMockProfile(m.profileId)!;
       return {
-        profile: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
+        profile: { id: p.id, nickname: p.nickname, animal: p.animal, photo: p.photo ?? null, intro: p.intro, isMock: true },
         score: m.score,
       };
     });
@@ -468,7 +468,7 @@ export class LocalApi implements Api {
       .map((id) => getMockProfile(id))
       .filter((p) => p !== undefined)
       .map((p) => ({
-        profile: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
+        profile: { id: p.id, nickname: p.nickname, animal: p.animal, photo: p.photo ?? null, intro: p.intro, isMock: true },
         blockedAt: 0,
       }));
   }

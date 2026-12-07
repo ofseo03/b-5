@@ -49,7 +49,9 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
   describe('익명 온보딩', () => {
     it('닉네임·동물 캐릭터·성별로 시작한다', async () => {
       const { user } = await signUp(app);
-      expect(Object.keys(user).sort()).toEqual(['animal', 'gender', 'id', 'nickname']);
+      expect(Object.keys(user).sort()).toEqual(['animal', 'gender', 'id', 'nickname', 'photo']);
+      // 가입자는 동물 캐릭터를 쓴다 (사람 캐릭터 사진은 가상 프로필에만 있다)
+      expect((user as { photo?: string | null }).photo).toBeNull();
       expect((user as { gender?: string }).gender).toBe('female');
     });
 
@@ -359,6 +361,16 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       for (const item of body.items) expect(Object.keys(item).sort()).toEqual(['profile', 'score', 'scoreNote']);
     });
 
+    it('사람 캐릭터 사진이 있는 가상 프로필은 추천·대화방에 사진 경로가 담기고, 없으면 null이다', async () => {
+      const { auth } = await onboard(app);
+      const items = (await request(app).get('/api/recommendations').set(auth)).body.items as { profile: { id: string; photo: string | null } }[];
+      const younghee = items.find((x) => x.profile.id === YOUNGHEE);
+      expect(younghee?.profile.photo).toBe('/profiles/F01.webp');
+      expect(items.some((x) => x.profile.photo === null)).toBe(true);
+      const { body } = await request(app).post('/api/swipes').set(auth).send({ targetId: YOUNGHEE, liked: true }).expect(201);
+      expect(body.room.partner.photo).toBe('/profiles/F01.webp');
+    });
+
     it('남성에게는 여성, 여성에게는 남성만 추천한다', async () => {
       const male = await onboard(app, '남성수달', 'male');
       const forMale = (await request(app).get('/api/recommendations').set(male.auth)).body.items;
@@ -591,7 +603,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await request(app).post('/api/blocks').set(me.auth).send({ targetId: HONG }).expect(204);
       const list = await request(app).get('/api/blocks').set(me.auth).expect(200);
       expect(list.body.items).toMatchObject([{ profile: { id: HONG, nickname: '홍길동' }, blockedAt: expect.any(Number) }]);
-      expect(Object.keys(list.body.items[0].profile).sort()).toEqual(['animal', 'id', 'intro', 'isMock', 'nickname']);
+      expect(Object.keys(list.body.items[0].profile).sort()).toEqual(['animal', 'id', 'intro', 'isMock', 'nickname', 'photo']);
 
       // 차단 중에는 다시 이어질 수 없다
       await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true }).expect(404);

@@ -17,15 +17,17 @@ describe('가상 프로필: 데모 사본과 DB 시드', () => {
       nickname: p.nickname,
       animal: p.animal,
       gender: p.gender,
+      photo: p.photo ?? null,
       intro: p.intro,
       opener: p.opener,
       persona: p.persona,
     }));
-    const fromSeed = seed.map(({ key, nickname, animal, gender, intro, opener, persona }) => ({
+    const fromSeed = seed.map(({ key, nickname, animal, gender, photo, intro, opener, persona }) => ({
       key,
       nickname,
       animal,
       gender,
+      photo: photo ?? null,
       intro,
       opener,
       persona,

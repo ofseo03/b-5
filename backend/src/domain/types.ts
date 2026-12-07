@@ -76,6 +76,8 @@ export interface MockProfile {
   nickname: string;
   animal: AnimalId;
   gender?: Gender | null;
+  /** 프로필 사진 경로 (없으면 동물 캐릭터) */
+  photo?: string | null;
   intro: string;
   persona: PersonaCard;
 }

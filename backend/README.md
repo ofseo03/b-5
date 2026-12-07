@@ -74,7 +74,7 @@ src/
 | `GET /api/me/refine` | 페르소나 구체화 대화 진행 상태 `{ turns, maxTurns: 5, question: { text } \| null }`. 카드가 없으면 409 `persona_required` |
 | `POST /api/me/refine/question` | 다음 추가 질문 → 진행 상태. 질문은 카드 작성기(LLM)가 지금 카드를 보고 정한다. 답하지 않은 질문이 있으면 그 질문을 다시 준다. 5회를 모두 썼으면 409 `refine_limit` |
 | `POST /api/me/refine/answer` | `{ text }` → 진행 상태. 답변에서 새로 드러난 내용만 카드에 덧붙인다(기존 내용은 그대로). 응답에 카드는 없다. 질문 없이 답하면 409 `refine_no_question` |
-| `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote }], daily: { limit, used, remaining } \| null }`. 하루 제한이 있으면 남은 수만큼만 |
+| `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote }], daily: { limit, used, remaining } \| null }`. 하루 제한이 있으면 남은 수만큼만. `profile.photo`는 사람 캐릭터 사진 경로(예: `/profiles/M01.webp`), 없으면 `null`(동물 캐릭터를 보여 준다) |
 | `POST /api/swipes` | `{ targetId, liked }`. Yes면 페르소나 대화방 `{ room }` 생성. 방에는 본인 전용 안내와, 상대의 AI 페르소나가 건네는 첫마디(상대가 써 둔 말, 없으면 기본 인사)가 먼저 들어간다. 오늘 한도를 다 쓰면 429 `daily_limit` |
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
 | `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화를 요청받았거나 시작된 방만 보임) |

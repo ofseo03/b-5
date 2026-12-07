@@ -112,6 +112,18 @@ describe('스키마 가드레일', () => {
     expect(rows).toEqual([{ gender: 'female', n: 15 }, { gender: 'male', n: 15 }]);
   });
 
+  it('프로필 사진은 시드에 적힌 가상 프로필에만 들어가고, 없으면 NULL(동물 캐릭터)이다', async () => {
+    const { rows } = await db.query('SELECT nickname, photo FROM users WHERE is_mock AND photo IS NOT NULL ORDER BY photo');
+    expect(rows).toEqual([
+      { nickname: '이영희', photo: '/profiles/F01.webp' },
+      { nickname: '성춘향', photo: '/profiles/F02.webp' },
+      { nickname: '홍길동', photo: '/profiles/M01.webp' },
+      { nickname: '김철수', photo: '/profiles/M02.webp' },
+    ]);
+    const { rows: fresh } = await db.query("INSERT INTO users (nickname, animal) VALUES ('사진없는수달', 'otter') RETURNING photo");
+    expect(fresh[0].photo).toBeNull();
+  });
+
   it('닉네임은 고유하다 (로그인 ID)', async () => {
     await newUser('고유닉네임');
     await expect(newUser('고유닉네임')).rejects.toThrow();

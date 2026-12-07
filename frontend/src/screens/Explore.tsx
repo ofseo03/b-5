@@ -362,7 +362,7 @@ export function Explore({
               <ul className="nav-preview__rooms">
                 {sortedRooms.slice(0, 5).map((r) => (
                   <li key={r.id}>
-                    <AnimalAvatar animal={r.partner.animal} size={32} />
+                    <AnimalAvatar animal={r.partner.animal} photo={r.partner.photo} size={32} />
                     <strong>{r.partner.nickname}</strong>
                     <span>{r.lastMessage?.text ?? '대화를 시작해 보세요'}</span>
                   </li>
@@ -475,7 +475,7 @@ export function Explore({
             </div>
           )}
           <div className="swipe-card__top">
-            <AnimalAvatar animal={profile.animal} size={88} />
+            <AnimalAvatar animal={profile.animal} photo={profile.photo} size={88} />
             <h2 className="swipe-card__name">{profile.nickname}</h2>
             <p className="swipe-card__intro">{profile.intro}</p>
             {profile.isMock && <p className="test-label">테스트용 가상 프로필</p>}

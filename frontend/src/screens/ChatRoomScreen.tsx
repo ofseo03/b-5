@@ -251,7 +251,7 @@ export function ChatRoomScreen({
         <button className="btn btn--ghost btn--sm" onClick={onBack} aria-label="뒤로">
           ←
         </button>
-        <AnimalAvatar animal={profile.animal} size={36} />
+        <AnimalAvatar animal={profile.animal} photo={profile.photo} size={36} />
         <div className="chat__who">
           <strong>{profile.nickname}</strong>
           <span className="small muted">
