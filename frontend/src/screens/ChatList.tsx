@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { GuideTour } from '../components/GuideTour';
+import { CHATS_STEPS } from '../components/guideSteps';
 import { AnimalAvatar, ExplorePeek, StarDust } from '../components/ui';
+import { markGuideSeen, shouldShowGuide } from '../lib/guide';
 import { getAnimal } from '../data/animals';
 import {
   DRAG_SLOP,
@@ -38,6 +41,19 @@ export function ChatList({
   const [dy, setDy] = useState(0);
   const [snapping, setSnapping] = useState(false);
   const [scrollable, setScrollable] = useState(false);
+  /** 처음 들어올 때 한 번: 대화방 목록 사용법 */
+  const [showGuide, setShowGuide] = useState(() => shouldShowGuide('chats'));
+  const guide = (
+    <GuideTour
+      open={showGuide}
+      steps={CHATS_STEPS}
+      label="대화방 목록 사용법"
+      onClose={() => {
+        markGuideSeen('chats');
+        setShowGuide(false);
+      }}
+    />
+  );
 
   const sorted = [...rooms].sort(
     (a, b) => (b.lastMessage?.createdAt ?? b.createdAt) - (a.lastMessage?.createdAt ?? a.createdAt),
@@ -218,6 +234,8 @@ export function ChatList({
 
   if (rooms.length === 0) {
     return (
+      <>
+      {guide}
       <section ref={sectionRef} className="tab-body tab-body--center tab-body--vnav" {...nav}>
         <StarDust count={10} />
         {dragging && (
@@ -250,10 +268,13 @@ export function ChatList({
           </div>
         </div>
       </section>
+      </>
     );
   }
 
   return (
+    <>
+    {guide}
     <section
       ref={sectionRef}
       className={`tab-body${scrollable ? '' : ' tab-body--vnav'}`}
@@ -276,7 +297,7 @@ export function ChatList({
         style={{ transform: `translateY(${offsetY}px)` }}
       >
         <h1 className="screen__title">대화방</h1>
-        <ul className="room-list">
+        <ul className="room-list" data-tour="chats-list">
           {sorted.map((r, index) => {
             const p = r.partner;
             const last = r.lastMessage;
@@ -317,5 +338,6 @@ export function ChatList({
         </ul>
       </div>
     </section>
+    </>
   );
 }

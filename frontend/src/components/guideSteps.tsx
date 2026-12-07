@@ -1,0 +1,207 @@
+import type { TourStep } from './GuideTour';
+
+/**
+ * 화면별 사용법 가이드 내용.
+ * target 은 각 화면의 data-tour 값과 맞춘다. optional 단계는 그 요소가 지금 없으면 건너뛴다.
+ */
+
+/** 둘러보기: 가입 후 처음 들어올 때. 연습 카드로 네 방향 스와이프를 직접 따라 해 본다 */
+export const EXPLORE_STEPS: TourStep[] = [
+  {
+    id: 'welcome',
+    title: '🐾 B-Five 사용법을 알려 드릴게요',
+    body: (
+      <>
+        <p>B-Five는 버튼 대신 카드를 <b>밀어서</b> 움직여요.</p>
+        <p className="muted">연습 카드로 같이 해 봐요. 연습은 기록에 남지 않아요.</p>
+      </>
+    ),
+    nextLabel: '시작하기',
+  },
+  {
+    id: 'yes',
+    title: '마음에 들면 오른쪽으로 → YES',
+    body: (
+      <p>
+        상대의 <b>AI 페르소나</b>와 먼저 대화해 볼 수 있어요. 확인 창에서 &lsquo;조금 더 고민할게요&rsquo;를 누르면 그 프로필은 맨
+        뒤로 가요.
+      </p>
+    ),
+    practice: 'right',
+  },
+  {
+    id: 'no',
+    title: '아니면 왼쪽으로 ← NO',
+    body: <p>넘긴 프로필은 프로필을 다 본 뒤 &lsquo;넘긴 프로필 다시 보기&rsquo;로 다시 볼 수 있어요.</p>,
+    practice: 'left',
+  },
+  {
+    id: 'chats',
+    title: '아래로 밀면 💬 대화방',
+    body: <p>AI 페르소나·실제 상대와 나눈 대화가 모여 있어요. 대화방에서 위로 밀면 둘러보기로 돌아와요.</p>,
+    practice: 'down',
+  },
+  {
+    id: 'me',
+    title: '위로 밀면 🐾 내 카드',
+    body: <p>화면 테마, 페르소나와 더 이야기하기, 사용법 다시 보기가 있어요. 내 카드에서 아래로 밀면 돌아와요.</p>,
+    practice: 'up',
+  },
+  {
+    id: 'report',
+    title: '🚩 신고·차단',
+    body: <p>불편한 프로필은 카드 아래쪽 이 버튼으로 신고하거나 차단할 수 있어요.</p>,
+    target: 'explore-report',
+    optional: true,
+  },
+  {
+    id: 'daily',
+    title: '오늘 남은 프로필',
+    body: <p>하루에 볼 수 있는 프로필 수예요. 다 보면 내일 새 프로필이 와요.</p>,
+    target: 'explore-daily',
+    optional: true,
+  },
+  {
+    id: 'help',
+    title: '❓ 사용법 다시 보기',
+    body: <p>헷갈리면 언제든 이 버튼을 눌러 이 가이드를 다시 볼 수 있어요.</p>,
+    target: 'explore-help',
+    optional: true,
+  },
+  {
+    id: 'done',
+    title: '준비 끝! 🎉',
+    body: (
+      <p>
+        처음 들어가는 화면마다 어디에 무슨 버튼이 있는지 한 번씩 더 알려 드릴게요. 이제 진짜 프로필을 둘러봐요.
+      </p>
+    ),
+    nextLabel: '둘러보기 시작',
+  },
+];
+
+/** 대화방 목록 */
+export const CHATS_STEPS: TourStep[] = [
+  {
+    id: 'list',
+    title: '💬 대화방 목록',
+    body: (
+      <p>
+        Yes를 누른 상대와의 대화방이 여기 모여요. 이름 옆에 점이 있으면 읽지 않은 메시지가 있다는 뜻이에요. 💌 표시는 실제 대화
+        요청이에요.
+      </p>
+    ),
+    target: 'chats-list',
+    optional: true,
+  },
+  {
+    id: 'back',
+    title: '위로 밀면 둘러보기',
+    body: <p>화면을 위로 밀면 프로필 둘러보기로 돌아가요.</p>,
+    gesture: 'up',
+  },
+];
+
+/** AI 페르소나 대화방 (내가 Yes를 누른 쪽) */
+export const CHAT_PERSONA_STEPS: TourStep[] = [
+  {
+    id: 'badge',
+    title: '🤖 AI 페르소나 배지',
+    body: (
+      <p>
+        지금 대화하는 건 상대가 아니라 상대의 <b>AI 페르소나</b>예요. 실제 상대와 다를 수 있어요. &lsquo;대화하기&rsquo;를 누르기
+        전까지 이 대화는 나만 봐요.
+      </p>
+    ),
+    target: 'chat-badge',
+    optional: true,
+  },
+  {
+    id: 'composer',
+    title: '말 걸기',
+    body: <p>여기에 쓰고 &lsquo;전송&rsquo;을 눌러요. AI 페르소나와는 최대 5번 이야기할 수 있어요.</p>,
+    target: 'chat-composer',
+    optional: true,
+  },
+  {
+    id: 'talk',
+    title: '💬 대화하기',
+    body: (
+      <p>
+        마음이 맞으면 눌러서 실제 대화를 요청해요. 상대가 수락하면 <b>이 채팅방</b>에서 실제 상대와 대화가 이어져요.
+      </p>
+    ),
+    target: 'chat-talk',
+    optional: true,
+  },
+  {
+    id: 'menu',
+    title: '⋯ 메뉴',
+    body: <p>방 나가기, 차단하기, 신고하기는 여기에 있어요.</p>,
+    target: 'chat-menu',
+    optional: true,
+  },
+  {
+    id: 'back',
+    title: '← 뒤로',
+    body: <p>대화방 목록으로 돌아가요. 대화는 그대로 남아 있어요.</p>,
+    target: 'chat-back',
+    optional: true,
+  },
+];
+
+/** 실제 대화 요청을 받은 대화방 */
+export const CHAT_REQUEST_STEPS: TourStep[] = [
+  {
+    id: 'card',
+    title: '💌 실제 대화 요청을 받았어요',
+    body: (
+      <p>
+        상대가 내 <b>AI 페르소나</b>와 나눈 대화예요. 읽어 보고 <b>오른쪽으로 밀면 수락</b>, <b>왼쪽으로 밀면 거절</b>이에요.
+        둘러보기의 Yes/No와 같은 방향이에요.
+      </p>
+    ),
+    target: 'request-card',
+    gesture: 'right',
+  },
+  {
+    id: 'buttons',
+    title: '버튼으로도 정할 수 있어요',
+    body: <p>밀기 어렵다면 아래 &lsquo;← 거절&rsquo;, &lsquo;수락 →&rsquo; 버튼을 눌러도 돼요.</p>,
+    target: 'request-bar',
+    optional: true,
+  },
+];
+
+/** 내 카드(마이) */
+export const ME_STEPS: TourStep[] = [
+  {
+    id: 'refine',
+    title: '🐾 페르소나와 더 이야기하기',
+    body: <p>질문에 더 답할수록 내 AI 페르소나가 나다워져요. 최대 5번까지 이야기할 수 있어요.</p>,
+    target: 'me-refine',
+    optional: true,
+  },
+  {
+    id: 'theme',
+    title: '화면 테마',
+    body: <p>기기 설정·라이트·다크 중에서 골라요.</p>,
+    target: 'me-theme',
+    optional: true,
+  },
+  {
+    id: 'replay',
+    title: '📖 사용법 다시 보기',
+    body: <p>처음 본 가이드를 언제든 다시 볼 수 있어요. 누르면 둘러보기에서 연습 카드부터 다시 시작해요.</p>,
+    target: 'me-guide',
+    optional: true,
+  },
+  {
+    id: 'close',
+    title: '돌아가기',
+    body: <p>✕를 누르거나 화면을 아래로 밀면 프로필 둘러보기로 돌아가요.</p>,
+    target: 'me-close',
+    optional: true,
+    gesture: 'down',
+  },
+];

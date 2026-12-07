@@ -4,7 +4,7 @@ import { Notice } from './components/ui';
 import { ScreenTransition, type TrDir } from './components/Transition';
 import { ChatList } from './screens/ChatList';
 import { ChatRoomScreen } from './screens/ChatRoomScreen';
-import { resetExploreGuide } from './lib/guide';
+import { resetGuides } from './lib/guide';
 import { deferProfile, orderWithDeferred } from './lib/queue';
 import { clearReadRooms } from './lib/unread';
 import { Explore } from './screens/Explore';
@@ -127,6 +127,7 @@ export default function App() {
 
   const handleSignUp = async (nickname: string, animal: AnimalId, password: string, gender: Gender) => {
     const user = await api.signUp(nickname, animal, password, gender);
+    resetGuides(); // 새로 가입하면 사용법 가이드를 처음부터 보여 준다
     setHasPassed(false);
     deferredIds.current = [];
     setSession({ user, hasPersona: false, hasOpener: false });
@@ -180,7 +181,7 @@ export default function App() {
     } catch (err) {
       fail(err);
     }
-    resetExploreGuide(); // 새로 시작하면 둘러보기 가이드도 다시 보여준다
+    resetGuides(); // 새로 시작하면 사용법 가이드도 다시 보여 준다
     clearReadRooms();
     deferredIds.current = [];
     setSession(null);
@@ -302,6 +303,11 @@ export default function App() {
               onBack={() => setView({ name: 'main', tab: 'explore' })}
               onReset={handleReset}
               onRefine={() => setView({ name: 'refine' })}
+              onReplayGuide={() => {
+                // 모든 화면 가이드를 다시 켜고, 둘러보기에서 연습 카드부터 시작한다
+                resetGuides();
+                setView({ name: 'main', tab: 'explore' });
+              }}
               accounts={api.mode === 'remote'}
               onChangePassword={(current, next) => api.changePassword(current, next)}
               loadBlocks={() => api.listBlocks()}

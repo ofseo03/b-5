@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type RoomView } from '../api';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
+import { GuideTour } from '../components/GuideTour';
+import { CHAT_PERSONA_STEPS, CHAT_REQUEST_STEPS } from '../components/guideSteps';
 import { AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
+import { markGuideSeen, shouldShowGuide, type GuideId } from '../lib/guide';
 import { SWIPE_THRESHOLD, haptic, prefersReducedMotion } from '../lib/motion';
 import { markRoomRead } from '../lib/unread';
 import type { ChatMessage } from '../types';
@@ -97,6 +100,14 @@ export function ChatRoomScreen({
     const latestTs = all[all.length - 1]?.createdAt ?? 0;
     markRoomRead(roomId, Math.max(Date.now(), latestTs));
   }, [roomId, room, all]);
+
+  /** 처음 들어온 대화방 종류마다 한 번: 버튼 위치 안내 (페르소나 대화방 / 요청받은 대화방) */
+  const guideKind: GuideId | null =
+    room?.mode !== 'persona' ? null : room.role === 'initiator' ? 'chat-persona' : 'chat-request';
+  const [guideOpen, setGuideOpen] = useState<GuideId | null>(null);
+  useEffect(() => {
+    if (guideKind && shouldShowGuide(guideKind)) setGuideOpen(guideKind);
+  }, [guideKind]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -247,8 +258,17 @@ export function ChatRoomScreen({
 
   return (
     <div className="chat">
+      <GuideTour
+        open={guideOpen !== null}
+        steps={guideOpen === 'chat-request' ? CHAT_REQUEST_STEPS : CHAT_PERSONA_STEPS}
+        label="대화방 사용법"
+        onClose={() => {
+          if (guideOpen) markGuideSeen(guideOpen);
+          setGuideOpen(null);
+        }}
+      />
       <header className="chat__header">
-        <button className="btn btn--ghost btn--sm" onClick={onBack} aria-label="뒤로">
+        <button className="btn btn--ghost btn--sm" data-tour="chat-back" onClick={onBack} aria-label="뒤로">
           ←
         </button>
         <AnimalAvatar animal={profile.animal} size={36} />
@@ -258,14 +278,14 @@ export function ChatRoomScreen({
             {requestReceived ? '실제 대화 요청' : isPersona ? '상대의 AI 페르소나' : '실제 상대'}
           </span>
         </div>
-        <button className="btn btn--ghost btn--sm" onClick={() => setSheet('menu')} aria-label="메뉴">
+        <button className="btn btn--ghost btn--sm" data-tour="chat-menu" onClick={() => setSheet('menu')} aria-label="메뉴">
           ⋯
         </button>
       </header>
 
       {/* CLAUDE.md: 페르소나 대화 중 "AI 페르소나" 배지를 화면에 고정 노출 */}
       {isPersona && !requestReceived && (
-        <div className="chat__status chat__status--ai" role="status">
+        <div className="chat__status chat__status--ai" role="status" data-tour="chat-badge">
           <span className="pill pill--ai">🤖 AI 페르소나</span>
           <span>
             모의 대화 {room.personaTurns}/{room.maxPersonaTurns} ·{' '}
@@ -289,6 +309,7 @@ export function ChatRoomScreen({
           {/* 대화를 보고 정한다: 오른쪽으로 밀면 수락, 왼쪽으로 밀면 거절 (둘러보기의 Yes/No와 같은 방향) */}
           <div
             className={`request-card${dragging ? ' is-dragging' : ''}`}
+            data-tour="request-card"
             style={{ transform: `translateX(${dragX}px) rotate(${dragX / 40}deg)` }}
             onPointerDown={(e) => {
               if (pending || sheet) return;
@@ -392,17 +413,18 @@ export function ChatRoomScreen({
       <footer className="chat__footer">
         {isPersona &&
           (requestSent ? (
-            <button className="btn btn--talk btn--block" onClick={() => setSheet('requested')}>
+            <button className="btn btn--talk btn--block" data-tour="chat-talk" onClick={() => setSheet('requested')}>
               💌 요청 보냄 · 상대의 수락을 기다리는 중
             </button>
           ) : (
-            <button className="btn btn--talk btn--block" onClick={() => setSheet('switch')}>
+            <button className="btn btn--talk btn--block" data-tour="chat-talk" onClick={() => setSheet('switch')}>
               💬 대화하기
             </button>
           ))}
         {error && <p className="field__help field__help--error">{error}</p>}
         <form
           className="composer"
+          data-tour="chat-composer"
           onSubmit={(e) => {
             e.preventDefault();
             send();
@@ -437,7 +459,7 @@ export function ChatRoomScreen({
         <footer className="chat__footer">
           {error && <p className="field__help field__help--error">{error}</p>}
           <p className="request-bar__hint">대화를 읽어 보고, 옆으로 밀어서 정해 주세요</p>
-          <div className="request-bar">
+          <div className="request-bar" data-tour="request-bar">
             <button className="btn btn--ghost request-bar__btn" onClick={() => openDecision('decline')} disabled={pending}>
               ← 거절
             </button>
