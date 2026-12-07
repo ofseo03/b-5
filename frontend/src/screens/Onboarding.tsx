@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import { ANIMALS, getAnimal } from '../data/animals';
-import { AnimalAvatar, StarDust } from '../components/ui';
+import { AnimalAvatar, StarDust, ThemeToggle } from '../components/ui';
 import {
   DRAG_SLOP,
   REVEAL_MAX,
@@ -13,7 +13,7 @@ import {
   updateGestureVelocity,
   type GestureTrack,
 } from '../lib/motion';
-import type { AnimalId } from '../types';
+import type { AnimalId, Gender } from '../types';
 
 const NICK_MIN = 2;
 const NICK_MAX = 10;
@@ -21,21 +21,40 @@ const PASSWORD_MIN = 6;
 const PASSWORD_MAX = 64;
 const VERT_DEAD = 24;
 
+/** 회원가입 성별 선택지 */
+const GENDER_OPTIONS: { id: Gender; label: string }[] = [
+  { id: 'male', label: '남성' },
+  { id: 'female', label: '여성' },
+];
+
 function onlyDigits(value: string): string {
   return value.replace(/\D+/g, '').slice(0, PASSWORD_MAX);
+}
+
+/** 비밀번호 보기 버튼 아이콘: 숨김 상태면 눈, 보이는 상태면 빗금 친 눈 (누르면 바뀔 상태를 보여 준다) */
+function EyeIcon({ off }: { off: boolean }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+      {off && <line x1="3" y1="3" x2="21" y2="21" />}
+    </svg>
+  );
 }
 
 export function Onboarding({
   onSignUp,
   onLogin,
 }: {
-  onSignUp: (nickname: string, animal: AnimalId, password: string) => Promise<void> | void;
+  onSignUp: (nickname: string, animal: AnimalId, password: string, gender: Gender) => Promise<void> | void;
   onLogin: (nickname: string, password: string) => Promise<void> | void;
 }) {
   const [step, setStep] = useState<'intro' | 'signup' | 'login'>('intro');
   const [nickname, setNickname] = useState('');
   const [animal, setAnimal] = useState<AnimalId | null>(null);
+  const [gender, setGender] = useState<Gender | null>(null);
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [navDx, setNavDx] = useState(0);
@@ -73,7 +92,7 @@ export function Onboarding({
   const trimmed = nickname.trim();
   const lengthOk = trimmed.length >= NICK_MIN && trimmed.length <= NICK_MAX;
   const passwordOk = password.length >= PASSWORD_MIN;
-  const canSignUp = lengthOk && animal !== null && passwordOk;
+  const canSignUp = lengthOk && animal !== null && gender !== null && passwordOk;
   const canLogin = lengthOk && passwordOk;
 
   const run = (fn: () => Promise<void> | void) => {
@@ -90,9 +109,13 @@ export function Onboarding({
         텍스트 이동 진행률과 패널 오픈을 동기화 — 텍스트가 끝에 닿으면 패널도 정확히 다 열린다 */
     const heroMax = Math.max(1, heroMaxShift.current);
     const progress = Math.min(Math.abs(navDx), heroMax) / heroMax; // 0 → 1
-    const signupReveal = navDx > VERT_DEAD ? progress * REVEAL_MAX : 0; // 오른쪽으로 밀기 → 왼쪽에서 회원가입 패널
-    const loginReveal = navDx < -VERT_DEAD ? progress * REVEAL_MAX : 0; // 왼쪽으로 밀기 → 오른쪽에서 로그인 패널
-    const revealOpacity = (px: number) => Math.min(1, px / 100);
+    /** 회원가입·로그인 글자: 미는 쪽 반대편 가장자리에서 밀려 들어오며 커지고 선명해진다 (0 → 1) */
+    const signupProgress = navDx > VERT_DEAD ? progress : 0; // 오른쪽으로 밀기 → 왼쪽에서 '회원가입'
+    const loginProgress = navDx < -VERT_DEAD ? progress : 0; // 왼쪽으로 밀기 → 오른쪽에서 '로그인'
+    const wordStyle = (p: number, side: 'left' | 'right'): CSSProperties => ({
+      opacity: p,
+      transform: `translateY(-50%) translateX(${((side === 'left' ? -1 : 1) * (1 - p) * 48).toFixed(1)}px) scale(${(0.7 + 0.3 * p).toFixed(3)})`,
+    });
     /** 한계선을 넘으면 러버밴드로 부드럽게 감쇠 */
     const heroDx = rubberBand(navDx, heroMaxShift.current, 10);
     const navReady = Math.abs(navDx) >= SWIPE_THRESHOLD;
@@ -167,24 +190,18 @@ export function Onboarding({
       >
         <StarDust />
         <div
-          className={`nav-preview nav-preview--right${navReady && navDx < 0 ? ' is-ready' : ''}`}
-          style={{
-            clipPath: `inset(0 0 0 calc(100% - ${loginReveal}px))`,
-            opacity: revealOpacity(loginReveal),
-          }}
+          className={`intro-word intro-word--right${snapping ? ' intro-word--snap' : ''}${navReady && navDx < 0 ? ' is-ready' : ''}`}
+          style={wordStyle(loginProgress, 'right')}
           aria-hidden
         >
-          <span className="nav-preview__title">로그인</span>
+          <span className="intro-word__text">로그인</span>
         </div>
         <div
-          className={`nav-preview nav-preview--left${navReady && navDx > 0 ? ' is-ready' : ''}`}
-          style={{
-            clipPath: `inset(0 calc(100% - ${signupReveal}px) 0 0)`,
-            opacity: revealOpacity(signupReveal),
-          }}
+          className={`intro-word intro-word--left${snapping ? ' intro-word--snap' : ''}${navReady && navDx > 0 ? ' is-ready' : ''}`}
+          style={wordStyle(signupProgress, 'left')}
           aria-hidden
         >
-          <span className="nav-preview__title">회원가입</span>
+          <span className="intro-word__text">회원가입</span>
         </div>
         <div
           className={`hero__orbit${snapping ? ' nav-content--snap' : ''}`}
@@ -224,6 +241,7 @@ export function Onboarding({
           >
             오른쪽으로 밀어 회원가입 · 왼쪽으로 밀어 로그인
           </p>
+          <ThemeToggle />
         </div>
       </main>
     );
@@ -271,15 +289,26 @@ export function Onboarding({
 
           <label className="field">
             <span className="field__label">비밀번호</span>
-            <input
-              className="input"
-              type="password"
-              inputMode="numeric"
-              value={password}
-              placeholder="숫자만 입력"
-              onChange={(e) => setPassword(onlyDigits(e.target.value))}
-              autoComplete="current-password"
-            />
+            <div className="password-wrap">
+              <input
+                className="input"
+                type={showPassword ? 'text' : 'password'}
+                inputMode="numeric"
+                value={password}
+                placeholder="숫자만 입력"
+                onChange={(e) => setPassword(onlyDigits(e.target.value))}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
+                aria-pressed={showPassword}
+              >
+                <EyeIcon off={showPassword} />
+              </button>
+            </div>
             <span className="field__help">숫자 {PASSWORD_MIN}자 이상</span>
           </label>
 
@@ -310,24 +339,49 @@ export function Onboarding({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!canSignUp || !animal || busy) return;
-          run(() => onSignUp(trimmed, animal, password));
+          if (!canSignUp || !animal || !gender || busy) return;
+          run(() => onSignUp(trimmed, animal, password, gender));
         }}
       >
         <label className="field">
           <span className="field__label">닉네임</span>
-          <input
-            className="input"
-            value={nickname}
-            maxLength={NICK_MAX}
-            placeholder="예: 산책하는 수달"
-            onChange={(e) => setNickname(e.target.value)}
-            autoComplete="off"
-          />
-          <span className="field__help">
-            별명으로 {NICK_MIN}~{NICK_MAX}자 ({trimmed.length}/{NICK_MAX})
+          {/* 길이 안내는 입력창 안 오른쪽 글자 수로 (회원가입 화면을 덜 빽빽하게) */}
+          <span className="input-wrap">
+            <input
+              className="input input--count"
+              value={nickname}
+              maxLength={NICK_MAX}
+              placeholder="예: 산책하는 수달"
+              onChange={(e) => setNickname(e.target.value)}
+              autoComplete="off"
+              aria-describedby="nick-rule"
+            />
+            <span className={`input-count${trimmed.length > 0 && !lengthOk ? ' is-bad' : ''}`} aria-hidden>
+              {trimmed.length}/{NICK_MAX}
+            </span>
+          </span>
+          <span id="nick-rule" className="sr-only">
+            별명으로 {NICK_MIN}~{NICK_MAX}자, 지금 {trimmed.length}자
           </span>
         </label>
+
+        <fieldset className="field">
+          <legend className="field__label">성별</legend>
+          <div className="gender-toggle" role="radiogroup" aria-label="성별 선택">
+            {GENDER_OPTIONS.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                role="radio"
+                aria-checked={gender === g.id}
+                className={`gender-toggle__btn${gender === g.id ? ' is-selected' : ''}`}
+                onClick={() => setGender(g.id)}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
 
         <fieldset className="field">
           <legend className="field__label">동물 캐릭터</legend>
@@ -372,16 +426,34 @@ export function Onboarding({
 
         <label className="field">
           <span className="field__label">비밀번호</span>
-          <input
-            className="input"
-            type="password"
-            inputMode="numeric"
-            value={password}
-            placeholder="숫자만 입력"
-            onChange={(e) => setPassword(onlyDigits(e.target.value))}
-            autoComplete="new-password"
-          />
-          <span className="field__help">숫자 {PASSWORD_MIN}자 이상 ({password.length}자)</span>
+          <div className="password-wrap">
+            <input
+              className="input input--pw-count"
+              type={showPassword ? 'text' : 'password'}
+              inputMode="numeric"
+              value={password}
+              placeholder={`숫자 ${PASSWORD_MIN}자 이상`}
+              onChange={(e) => setPassword(onlyDigits(e.target.value))}
+              autoComplete="new-password"
+              aria-describedby="pw-rule"
+            />
+            {/* 글자 수는 보기 버튼 바로 왼쪽 */}
+            <span className={`input-count input-count--pw${password.length > 0 && !passwordOk ? ' is-bad' : ''}`} aria-hidden>
+              {password.length}자
+            </span>
+            <button
+              type="button"
+              className="password-toggle"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
+              aria-pressed={showPassword}
+            >
+              <EyeIcon off={showPassword} />
+            </button>
+          </div>
+          <span id="pw-rule" className="sr-only">
+            숫자 {PASSWORD_MIN}자 이상, 지금 {password.length}자
+          </span>
         </label>
 
         {serverError && <p className="field__help field__help--error">{serverError}</p>}

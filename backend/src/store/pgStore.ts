@@ -1,8 +1,10 @@
 import pg from 'pg';
-import { RuleError, type Answer, type Message, type NewMessage, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
+import { RuleError, type Answer, type Message, type NewMessage, type NewModerationFlag, type NewReport, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
+import { introFromCard } from '../domain/intro.js';
 import { QUESTIONS } from '../domain/questions.js';
-import { keywordMatch } from '../domain/matching.js';
-import type { AnimalId, PersonaCard } from '../domain/types.js';
+import { buildIdf, keywordMatch } from '../domain/matching.js';
+import type { CardSection, Refinement } from '../domain/refine.js';
+import { oppositeGender, type AnimalId, type Gender, type PersonaCard } from '../domain/types.js';
 import type { OnboardingDraft, Store } from './store.js';
 
 /**
@@ -11,7 +13,6 @@ import type { OnboardingDraft, Store } from './store.js';
  */
 export class PgStore implements Store {
   private pool: pg.Pool;
-  private onboardingDrafts = new Map<string, OnboardingDraft>();
 
   constructor(connectionString: string) {
     this.pool = new pg.Pool({ connectionString });
@@ -25,15 +26,25 @@ export class PgStore implements Store {
     }
   }
 
-  async createUser(nickname: string, animal: AnimalId, passwordHash: string) {
+  async createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender) {
     const { rows } = await this.q(
-      'INSERT INTO users (nickname, animal, password_hash) VALUES ($1, $2, $3) RETURNING *',
-      [nickname, animal, passwordHash],
+      'INSERT INTO users (nickname, animal, password_hash, gender) VALUES ($1, $2, $3, $4) RETURNING *',
+      [nickname, animal, passwordHash, gender],
     );
     return toUser(rows[0]);
   }
 
   /** 닉네임(ID) + 비밀번호 해시 조회. users 테이블에 password_hash 컬럼이 필요하다 (스키마 마이그레이션 예정) */
+  async setPasswordHash(userId: string, passwordHash: string) {
+    const { rows } = await this.q<{ session_version: number }>(
+      `UPDATE users SET password_hash = $2, session_version = session_version + 1
+       WHERE id = $1 AND NOT is_mock RETURNING session_version`,
+      [userId, passwordHash],
+    );
+    if (!rows[0]) throw new RuleError('invalid', 'user not found');
+    return rows[0].session_version;
+  }
+
   async getUserByNickname(nickname: string) {
     const { rows } = await this.q(
       'SELECT * FROM users WHERE btrim(nickname) = $1 AND deleted_at IS NULL AND password_hash IS NOT NULL',
@@ -53,18 +64,22 @@ export class PgStore implements Store {
     await this.q('DELETE FROM users WHERE id = $1 AND NOT is_mock', [id]);
   }
 
+  // 온보딩 진행 상태: onboarding_drafts (마이그레이션 003). 서버가 다시 시작돼도 이어서 답할 수 있다.
   async getOnboardingDraft(userId: string) {
-    // 온보딩 진행 상태는 임시 데이터: DB 테이블이 없어(스키마 미변경) 메모리에 보관한다.
-    // 서버 재시작 시 진행 중인 온보딩은 처음부터 다시 시작된다.
-    return this.onboardingDrafts.get(userId) ?? null;
+    const { rows } = await this.q<{ draft: OnboardingDraft }>('SELECT draft FROM onboarding_drafts WHERE user_id = $1', [userId]);
+    return rows[0]?.draft ?? null;
   }
 
   async saveOnboardingDraft(userId: string, draft: OnboardingDraft) {
-    this.onboardingDrafts.set(userId, structuredClone(draft));
+    await this.q(
+      `INSERT INTO onboarding_drafts (user_id, draft) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET draft = EXCLUDED.draft, updated_at = now()`,
+      [userId, JSON.stringify(draft)],
+    );
   }
 
   async deleteOnboardingDraft(userId: string) {
-    this.onboardingDrafts.delete(userId);
+    await this.q('DELETE FROM onboarding_drafts WHERE user_id = $1', [userId]);
   }
 
   async savePersona(userId: string, answers: Answer[], persona: PersonaCard) {
@@ -96,6 +111,49 @@ export class PgStore implements Store {
     }
   }
 
+  async listRefinements(userId: string): Promise<Refinement[]> {
+    const { rows } = await this.q<{ turn: number; section: CardSection; question: string; answer_text: string | null }>(
+      'SELECT turn, section, question, answer_text FROM persona_refinements WHERE user_id = $1 ORDER BY turn',
+      [userId],
+    );
+    return rows.map((r) => ({ turn: r.turn, section: r.section, question: r.question, answer: r.answer_text }));
+  }
+
+  // 5회 제한과 "답하지 않은 질문은 하나"는 persona_refinements의 CHECK·고유 인덱스가 지킨다 (마이그레이션 008)
+  async addRefineQuestion(userId: string, section: CardSection, question: string): Promise<Refinement> {
+    const { rows } = await this.q<{ turn: number }>(
+      `INSERT INTO persona_refinements (user_id, turn, section, question)
+       SELECT $1, count(*) + 1, $2, $3 FROM persona_refinements WHERE user_id = $1
+       RETURNING turn`,
+      [userId, section, question],
+    );
+    return { turn: rows[0].turn, section, question, answer: null };
+  }
+
+  async answerRefinement(userId: string, turn: number, answer: string, card: PersonaCard) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rowCount } = await client.query(
+        `UPDATE persona_refinements SET answer_text = $3, answered_at = now()
+         WHERE user_id = $1 AND turn = $2 AND answer_text IS NULL`,
+        [userId, turn, answer],
+      );
+      if (!rowCount) throw new RuleError('invalid', 'no pending refine question');
+      await client.query(
+        `UPDATE personas SET personality = $2, tone = $3, hobbies = $4, "values" = $5, ideal = $6, updated_at = now()
+         WHERE user_id = $1`,
+        [userId, card.personality, card.tone, card.hobbies, card.values, card.ideal],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw toRuleError(err);
+    } finally {
+      client.release();
+    }
+  }
+
   async getPersona(userId: string): Promise<Persona | null> {
     const { rows } = await this.q('SELECT * FROM personas WHERE user_id = $1', [userId]);
     const r = rows[0];
@@ -107,19 +165,30 @@ export class PgStore implements Store {
       values: r.values,
       ideal: r.ideal,
       intro: r.intro,
+      opener: r.opener ?? null,
+      flagCount: r.flag_count ?? 0,
     };
   }
 
+  async setOpener(userId: string, opener: string) {
+    const { rowCount } = await this.q('UPDATE personas SET opener = $2, updated_at = now() WHERE user_id = $1', [userId, opener]);
+    if (!rowCount) throw new RuleError('invalid', 'persona not found');
+  }
+
   async recommend(userId: string, limit: number): Promise<Recommendation[]> {
-    // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 명사 코사인 매칭으로 계산한다.
+    // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 글자 n-gram TF-IDF로 계산한다.
     const me = await this.getPersona(userId);
     if (!me) return [];
+    // 남성에게는 여성, 여성에게는 남성만 추천한다 (내 성별 정보가 없으면 거르지 않음)
+    const wanted = oppositeGender((await this.getUser(userId))?.gender);
     const { rows } = await this.q(
-      `SELECT u.id, u.nickname, u.animal, u.is_mock, u.created_at,
+      `SELECT u.id, u.nickname, u.animal, u.gender, u.is_mock, u.session_version, u.created_at,
               p.personality, p.tone, p.hobbies, p."values", p.ideal, p.intro
        FROM users u
        JOIN personas p ON p.user_id = u.id
        WHERE u.id <> $1 AND u.deleted_at IS NULL
+         AND NOT is_blocked($1, u.id)
+         AND ($2::text IS NULL OR u.gender = $2)
          AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.swiper_id = $1 AND s.target_id = u.id)
          AND NOT EXISTS (
            SELECT 1 FROM chat_rooms r
@@ -127,8 +196,15 @@ export class PgStore implements Store {
              AND least(r.initiator_id, r.partner_id) = least($1, u.id)
              AND greatest(r.initiator_id, r.partner_id) = greatest($1, u.id)
          )`,
-      [userId],
+      [userId, wanted],
     );
+    // IDF는 지금 있는 모든 카드(가상 프로필 + 가입한 사람)로 계산한다. 새 사람이 들어오면 함께 바뀐다
+    const all = await this.q(
+      `SELECT p.personality, p.tone, p.hobbies, p."values", p.ideal
+       FROM personas p JOIN users u ON u.id = p.user_id
+       WHERE u.deleted_at IS NULL`,
+    );
+    const idf = buildIdf(all.rows.map((r) => ({ personality: r.personality, tone: r.tone, hobbies: r.hobbies, values: r.values, ideal: r.ideal })));
     return rows
       .map((r) => {
         const card = {
@@ -138,14 +214,14 @@ export class PgStore implements Store {
           values: r.values,
           ideal: r.ideal,
         };
-        const m = keywordMatch(me, card);
+        const m = keywordMatch(me, card, idf);
         return {
-          user: { id: r.id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at },
-          intro: r.intro,
+          user: toUser(r),
+          intro: r.intro || introFromCard(card),
           ...m,
         };
       })
-      .sort((a, b) => b.score - a.score || b.common.length - a.common.length || +a.user.createdAt - +b.user.createdAt)
+      .sort((a, b) => b.score - a.score || +a.user.createdAt - +b.user.createdAt)
       .slice(0, limit);
   }
 
@@ -155,6 +231,21 @@ export class PgStore implements Store {
        ON CONFLICT (swiper_id, target_id) DO UPDATE SET liked = EXCLUDED.liked, created_at = now()`,
       [swiperId, targetId, liked],
     );
+  }
+
+  async getDailySwipes(userId: string, day: string) {
+    const { rows } = await this.q<{ count: number }>('SELECT count FROM daily_swipes WHERE user_id = $1 AND day = $2', [userId, day]);
+    return rows[0]?.count ?? 0;
+  }
+
+  async addDailySwipe(userId: string, day: string) {
+    const { rows } = await this.q<{ count: number }>(
+      `INSERT INTO daily_swipes (user_id, day, count) VALUES ($1, $2, 1)
+       ON CONFLICT (user_id, day) DO UPDATE SET count = daily_swipes.count + 1
+       RETURNING count`,
+      [userId, day],
+    );
+    return rows[0].count;
   }
 
   async resetPassed(userId: string) {
@@ -210,6 +301,11 @@ export class PgStore implements Store {
     return toMessage(rows[0]);
   }
 
+  async requestRealChat(roomId: string, userId: string) {
+    const { rows } = await this.q('SELECT * FROM request_real_chat($1, $2)', [roomId, userId]);
+    return toRoom(rows[0]);
+  }
+
   async startRealChat(roomId: string, userId: string) {
     const { rows } = await this.q('SELECT * FROM start_real_chat($1, $2)', [roomId, userId]);
     return toRoom(rows[0]);
@@ -228,6 +324,49 @@ export class PgStore implements Store {
     return rows.map(toMessage);
   }
 
+  async block(blockerId: string, blockedId: string) {
+    // 열린 방은 DB 트리거(blocks_close_rooms)가 닫는다
+    await this.q('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [blockerId, blockedId]);
+  }
+
+  async listBlocks(blockerId: string) {
+    const { rows } = await this.q<{ blocked_id: string; created_at: Date }>(
+      'SELECT blocked_id, created_at FROM blocks WHERE blocker_id = $1 ORDER BY created_at DESC',
+      [blockerId],
+    );
+    return rows.map((r) => ({ userId: r.blocked_id, createdAt: r.created_at }));
+  }
+
+  async unblock(blockerId: string, blockedId: string) {
+    await this.q('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [blockerId, blockedId]);
+  }
+
+  async isBlocked(a: string, b: string) {
+    const { rows } = await this.q<{ blocked: boolean }>('SELECT is_blocked($1, $2) AS blocked', [a, b]);
+    return rows[0].blocked;
+  }
+
+  // 페르소나 표시(flag_count, flagged_at)는 DB 트리거가 올린다 (마이그레이션 012)
+  async addModerationFlag(f: NewModerationFlag) {
+    await this.q('INSERT INTO moderation_flags (user_id, room_id, message_id, source, categories) VALUES ($1, $2, $3, $4, $5)', [
+      f.userId,
+      f.roomId ?? null,
+      f.messageId ?? null,
+      f.source,
+      f.categories,
+    ]);
+  }
+
+  async addReport(r: NewReport) {
+    await this.q('INSERT INTO reports (reporter_id, target_id, room_id, reason, detail) VALUES ($1, $2, $3, $4, $5)', [
+      r.reporterId,
+      r.targetId,
+      r.roomId,
+      r.reason,
+      r.detail,
+    ]);
+  }
+
   async close() {
     await this.pool.end();
   }
@@ -235,7 +374,15 @@ export class PgStore implements Store {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function toUser(r: any): User {
-  return { id: r.id, nickname: r.nickname, animal: r.animal, isMock: r.is_mock, createdAt: r.created_at };
+  return {
+    id: r.id,
+    nickname: r.nickname,
+    animal: r.animal,
+    gender: r.gender ?? null,
+    isMock: r.is_mock,
+    sessionVersion: r.session_version ?? 0,
+    createdAt: r.created_at,
+  };
 }
 
 function toRoom(r: any): Room {
@@ -245,6 +392,7 @@ function toRoom(r: any): Room {
     partnerId: r.partner_id,
     mode: r.mode,
     personaTurns: r.persona_turns,
+    realRequestedAt: r.real_requested_at ?? null,
     realStartedAt: r.real_started_at,
     closedAt: r.closed_at,
     createdAt: r.created_at,
@@ -274,6 +422,11 @@ const MESSAGE_CODES: [RegExp, RuleError['code']][] = [
   [/not a room member|1:1 only|room not found/, 'not_member'],
   [/chat_rooms_one_open_pair/, 'room_exists'],
   [/follow-up questions/, 'follow_up_limit'],
+  [/persona_refinements_turn_check/, 'refine_limit'],
+  [/blocked each other/, 'blocked'],
+  [/only the initiator requests/, 'not_initiator'],
+  [/only the partner accepts/, 'not_member'],
+  [/was not requested/, 'real_not_requested'],
 ];
 
 function toRuleError(err: unknown): unknown {

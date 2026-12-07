@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { CARD_SECTIONS, type CardSection, type Refinement } from '../domain/refine.js';
 import type { Answer, Question } from '../domain/types.js';
 
 /** 꼬리 질문: 불명확한 답변에 대해 사용자에게 다시 던질 질문 */
@@ -10,7 +11,7 @@ export interface FollowUp {
 }
 
 /** 카드 섹션 */
-export type Section = 'hobbies' | 'personality' | 'tone' | 'values' | 'ideal';
+export type Section = CardSection;
 
 /** 섹션별 작성 결과: 완성된 섹션 내용 또는 더 확보가 필요한 꼬리 질문 */
 export type SectionResult =
@@ -29,6 +30,21 @@ export type CardDraft = Record<Section, string[] | string>;
 export interface CardWriter {
   readonly name: string;
   writeSection(input: SectionInput): Promise<SectionResult>;
+  /** 페르소나 구체화 대화: 완성된 카드를 더 구체적으로 만들 추가 질문 하나를 정한다 */
+  askRefine(input: RefineQuestionInput): Promise<RefineQuestion>;
+}
+
+/** 구체화 대화의 추가 질문: 어느 섹션을 채울 질문인지와 질문 문장 */
+export interface RefineQuestion {
+  section: Section;
+  text: string;
+}
+
+export interface RefineQuestionInput {
+  /** 지금 카드 */
+  card: CardDraft;
+  /** 지금까지의 추가 대화 (같은 질문을 되풀이하지 않게) */
+  asked: Refinement[];
 }
 
 export interface SectionInput {
@@ -42,6 +58,8 @@ export interface SectionInput {
   draft: CardDraft;
   /** 꼬리 질문을 더 할 수 있는지 (횟수 제한에 걸리면 false) */
   allowFollowUp: boolean;
+  /** 'refine': 구체화 대화. 기존 내용은 두고, 이번 답변에서 새로 드러난 내용만 쓴다 */
+  mode?: 'refine';
 }
 
 /** 유저 프롬프트: 질문과 답변을 정리해 넘긴다 */
@@ -56,18 +74,48 @@ export function buildSectionPrompt(input: SectionInput): string {
     '',
     '## 지금까지 작성된 카드 초안',
     ...Object.entries(input.draft).map(([section, content]) =>
-      `- ${section}: ${Array.isArray(content) ? content.join(', ') : content}`,
+      `- ${section}: ${Array.isArray(content) ? content.join(' / ') : content}`,
     ),
   ].join('\n');
 }
 
-const SECTION_SPEC: Record<Section, string> = {
-  hobbies: '취미 목록 (문자열 배열, 최대 5개). 답변에서 드러난 취미를 한국어 라벨로 쓴다',
-  personality: '성격 특징 (문자열 하나). 답변에서 드러난 성향을 한국어 한 문장으로 쓴다',
-  tone: '편한 말투 설명 (문자열 하나). 답변에서 드러난 말투를 반영한 설명을 쓴다',
-  values: '관계에서 소중히 여기는 것 (문자열 배열, 최대 3개). 답변에서 드러난 가치관을 한국어 라벨로 쓴다',
-  ideal: '마음 맞는 사람과 보내고 싶은 하루 (문자열 하나). 사용자의 서술을 다듬어 한 문단으로 쓴다',
+/** 카드에서 배열로 저장하는 섹션 */
+const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
+
+/**
+ * 한 번의 답변으로 쓰는 분량 (글자 수). 모든 섹션을 글자 수로 정한다.
+ * 목록 섹션은 문장들의 글자 수를 더한 값이고, 섹션 전체 한도는 domain/refine.ts가 지킨다
+ * (성격은 질문 두 개가 나눠 채우므로 가입 한도 320자의 절반씩).
+ */
+const ANSWER_CHARS: Record<Section, number> = { hobbies: 240, personality: 160, values: 240, tone: 80, ideal: 80 };
+/** 구체화 대화에서 한 번에 덧붙이는 분량 (글자 수) */
+const REFINE_ANSWER_CHARS: Record<Section, number> = { hobbies: 160, personality: 160, values: 160, tone: 80, ideal: 80 };
+
+const SECTION_GUIDE: Record<Section, string> = {
+  hobbies: '취미·여가. 답변에서 드러난 취미마다 한 문장씩 쓴다. 무엇을 좋아하는지와 함께, 답변에 나온 만큼 어떻게·왜 즐기는지를 담는다',
+  personality: "성격. 답변에서 드러난 성향마다 한 문장씩 쓴다. '○○형'처럼 유형으로 단정하지 않는다",
+  tone: '편한 말투. 어떤 말투와 대화 방식을 편하게 느끼는지 한 문장으로 쓴다',
+  values: '관계에서 소중히 여기는 것. 답변에서 드러난 가치관마다 한 문장씩 쓴다',
+  ideal: '마음 맞는 사람과 보내고 싶은 하루. 사용자의 서술을 다듬어 한 문장으로 쓴다',
 };
+
+/** 섹션 설명: 형식(문자열 배열 / 문자열 하나)과 이번에 쓸 분량(글자 수) */
+function sectionSpec(section: Section, mode?: 'refine'): string {
+  const chars = (mode === 'refine' ? REFINE_ANSWER_CHARS : ANSWER_CHARS)[section];
+  const form = LIST_SECTIONS.has(section) ? `문자열 배열, 문장들을 합쳐 ${chars}자 이내` : `문자열 하나, ${chars}자 이내`;
+  return `${SECTION_GUIDE[section]} (${form}).`;
+}
+
+/**
+ * 문장 쓰는 법 (모든 섹션 공통). 카드는 라벨이 아니라 문장으로 쓴다: 일치도(글자 n-gram)와 AI 페르소나가 쓸 재료가 된다.
+ * 같은 틀을 모든 문장에 붙이지 않는다: 모든 카드에 같은 꼴로 들어가면 일치도를 부풀린다. 카드는 본인에게 보여 주지 않는다.
+ */
+const SENTENCE_RULES = [
+  '- 모든 항목은 낱말이나 라벨이 아니라 완결된 한국어 문장으로 쓴다 ("~해요"체, 한 문장 80자 이내).',
+  '- 답변을 분석해 이 사람이 어떤 사람인지 서술한다. 답변을 그대로 옮겨 적지 않고, 답변에 없는 내용을 보태지도 않는다.',
+  "- 문장마다 표현과 끝맺음을 다르게 쓴다. '답변에서 …', '… 경향이 보여요'처럼 모든 문장에 똑같이 들어갈 틀 문장은 붙이지 않는다.",
+  "- '저는', '이 사람은' 같은 주어는 쓰지 않는다.",
+];
 
 export function sectionSystemPrompt(input: SectionInput): string {
   const followUpRule = input.allowFollowUp
@@ -84,17 +132,56 @@ export function sectionSystemPrompt(input: SectionInput): string {
     '답변이 명확하지 않아 추가적인 질문이 필요한 경우 꼬리 질문을 수행하여 더 많은 내용을 확보한다.',
     '',
     `## 이번에 작성할 섹션: ${input.section}`,
-    SECTION_SPEC[input.section],
+    sectionSpec(input.section, input.mode),
     '',
     '## 작성 규칙',
     '- 답변에 없는 사실(직업, 나이, 사는 곳, 외모 등)을 지어내지 않는다.',
-    '- 문구는 한국어로, 단정하기보다 답변에 근거해 쓴다.',
-    `- 지금까지의 ${input.section} 초안이 있다면 그 내용과 합쳐 중복 없이 정리한다.`,
+    '- 단정하기보다 답변에 근거해 쓴다.',
+    ...SENTENCE_RULES,
+    ...(input.mode === 'refine'
+      ? [
+          '- 기존 카드 내용은 다시 쓰거나 고치지 않는다. 이번 답변에서 새로 드러난 내용만 쓴다.',
+          '- 목록 섹션은 새 문장만, 말투·하루는 덧붙일 한 문장만 쓴다.',
+          '- 새로 드러난 내용이 없으면 빈 값으로 답한다 (목록은 [], 문장은 "").',
+        ]
+      : LIST_SECTIONS.has(input.section)
+        ? [`- 지금까지의 ${input.section} 초안에 있는 문장은 다시 쓰거나 다듬지 않는다. 이번 답변에서 새로 드러난 내용만 새 문장으로 쓴다 (기존 문장 뒤에 덧붙여진다).`]
+        : [`- 지금까지의 ${input.section} 초안이 있다면 그 내용과 합쳐 중복 없이 정리한다.`]),
     followUpRule,
     '',
-    input.section === 'hobbies' || input.section === 'values'
+    LIST_SECTIONS.has(input.section)
       ? '작성할 때는 다음 JSON 형식으로만 답한다 (다른 텍스트 없이): {"content": ["..."]}'
       : '작성할 때는 다음 JSON 형식으로만 답한다 (다른 텍스트 없이): {"content": "..."}',
+  ].join('\n');
+}
+
+/** 구체화 대화의 추가 질문을 만드는 시스템 프롬프트 */
+export function refineQuestionSystemPrompt(): string {
+  return [
+    '당신은 페르소나 카드 작성 에이전트다. 이미 완성된 카드를 더 구체적으로 만들기 위해, 사용자에게 던질 추가 질문 하나를 만든다.',
+    '',
+    '## 질문 규칙',
+    '- 카드에서 내용이 가장 얇거나 막연한 섹션 하나를 골라, 그 섹션을 채울 수 있는 질문을 만든다.',
+    '- 이미 한 질문과 겹치지 않게 하고, 바로 앞 질문과 같은 섹션은 고르지 않는다.',
+    '- 한국어 한 문장, 80자 이내. 밝고 가벼운 말투의 열린 질문으로 쓴다.',
+    '- 실명, 연락처, 나이, 직장·학교, 사는 곳, 외모 같은 개인정보를 묻지 않는다.',
+    '- 평가하거나 상담하지 않는다.',
+    '- 카드에 적힌 내용을 질문에 옮겨 적지 않는다 (사용자는 자기 카드를 볼 수 없다).',
+    '',
+    `다음 JSON 형식으로만 답한다 (다른 텍스트 없이): {"section": "${CARD_SECTIONS.join('|')}", "text": "<질문>"}`,
+  ].join('\n');
+}
+
+/** 구체화 대화의 추가 질문을 만드는 유저 프롬프트: 지금 카드와 지금까지의 추가 대화 */
+export function buildRefineQuestionPrompt(input: RefineQuestionInput): string {
+  return [
+    '## 지금 카드',
+    ...Object.entries(input.card).map(([section, content]) => `- ${section}: ${Array.isArray(content) ? content.join(' / ') : content}`),
+    '',
+    '## 지금까지의 추가 대화',
+    ...(input.asked.length
+      ? input.asked.map((r) => `- (${r.section}) Q: ${r.question} / A: ${r.answer ?? '(아직 답하지 않음)'}`)
+      : ['- 없음']),
   ].join('\n');
 }
 
@@ -105,12 +192,13 @@ export class ClaudeCardWriter implements CardWriter {
 
   constructor(
     client?: Anthropic,
-    private model = process.env.CARD_MODEL ?? 'claude-opus-5-5',
+    private model = process.env.CARD_MODEL ?? 'claude-sonnet-5-5',
   ) {
     this.client = client ?? (process.env.ANTHROPIC_API_KEY ? new Anthropic() : null);
   }
 
-  async writeSection(input: SectionInput): Promise<SectionResult> {
+  /** Claude를 한 번 불러 JSON 객체 하나를 받는다 */
+  private async completeJson(system: string, user: string): Promise<Record<string, unknown>> {
     if (!this.client) throw new Error('ANTHROPIC_API_KEY가 없어서 페르소나 카드를 작성할 수 없어요.');
     const response = await this.client.beta.messages.create({
       model: this.model,
@@ -118,8 +206,8 @@ export class ClaudeCardWriter implements CardWriter {
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
       output_config: { effort: 'low' },
-      system: sectionSystemPrompt(input),
-      messages: [{ role: 'user', content: buildSectionPrompt(input) }],
+      system,
+      messages: [{ role: 'user', content: user }],
     });
     if (response.stop_reason === 'refusal') throw new Error('카드 작성이 거부되었습니다.');
     const raw = response.content
@@ -128,7 +216,22 @@ export class ClaudeCardWriter implements CardWriter {
       .join('')
       .trim();
     const json = raw.startsWith('{') ? raw : raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
-    const parsed = JSON.parse(json) as { followUp?: { questionId?: unknown; text?: unknown }; content?: unknown };
+    return JSON.parse(json) as Record<string, unknown>;
+  }
+
+  async askRefine(input: RefineQuestionInput): Promise<RefineQuestion> {
+    const parsed = await this.completeJson(refineQuestionSystemPrompt(), buildRefineQuestionPrompt(input));
+    const section = CARD_SECTIONS.find((x) => x === parsed.section);
+    const text = typeof parsed.text === 'string' ? parsed.text.trim() : '';
+    if (!section || !text) throw new Error('추가 질문을 만들지 못했어요.');
+    return { section, text };
+  }
+
+  async writeSection(input: SectionInput): Promise<SectionResult> {
+    const parsed = (await this.completeJson(sectionSystemPrompt(input), buildSectionPrompt(input))) as {
+      followUp?: { questionId?: unknown; text?: unknown };
+      content?: unknown;
+    };
     if (parsed.followUp) {
       return {
         kind: 'followUp',
@@ -142,7 +245,7 @@ export class ClaudeCardWriter implements CardWriter {
   }
 }
 
-/** 카드 작성은 Claude만 수행한다. 키가 없어도 시작하고, 사용 시점에 오류를 뱉는다. */
+/** 카드 작성기를 만든다 (Claude). 키가 없어도 시작하고, 사용 시점에 오류를 뱉는다 (폴백 없음) */
 export function createCardWriter(): CardWriter {
   return new ClaudeCardWriter();
 }

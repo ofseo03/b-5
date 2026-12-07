@@ -17,8 +17,8 @@ export const ANSWERS = [
 export const HONG = '00000000-0000-4000-8000-000000000001';
 export const YOUNGHEE = '00000000-0000-4000-8000-000000000003';
 
-export async function signUp(app: Express, nickname = '산책하는 수달', animal = 'otter', password = '123456') {
-  const res = await request(app).post('/api/users').send({ nickname, animal, password }).expect(201);
+export async function signUp(app: Express, nickname = '산책하는 수달', animal = 'otter', password = '123456', gender = 'female') {
+  const res = await request(app).post('/api/users').send({ nickname, animal, password, gender }).expect(201);
   const token = res.body.token as string;
   const auth = { Authorization: `Bearer ${token}` };
   return { token, auth, user: res.body.user as { id: string }, password };
@@ -34,30 +34,51 @@ function sectionOfRequest(req: { system?: string }): string | undefined {
   return /이번에 작성할 섹션: (\w+)/.exec(req.system ?? '')?.[1];
 }
 
+/** 테스트 카드 작성기가 쓰는 카드 문장 (카드는 라벨이 아니라 문장으로 쓴다) */
+export const CARD = {
+  hobbies: ['조용한 카페를 찾아다니는 걸 좋아해요.', '카페에서 책 읽는 시간을 즐겨요.', '가끔 전시를 보러 가요.'],
+  personality: '천천히 다가가는 신중한 편이에요.',
+  tone: '다정하고 부드러운 말투를 편하게 느껴요.',
+  values: ['서로를 배려하는 마음을 소중히 여겨요.', '대화가 잘 통하는 걸 중요하게 생각해요.', '취향을 나누는 즐거움을 아껴요.'],
+  ideal: '오후에 전시를 보고 카페에서 천천히 이야기 나누는 하루',
+};
+
 /** 섹션별 고정 응답 */
 function sectionResponseOf(section: string | undefined) {
   switch (section) {
     case 'hobbies':
-      return { content: ['카페 탐방', '독서', '전시·공연'] };
+      return { content: CARD.hobbies };
     case 'personality':
-      return { content: '천천히 다가가는 신중한 편' };
+      return { content: CARD.personality };
     case 'tone':
-      return { content: '다정하고 부드러운 말투' };
+      return { content: CARD.tone };
     case 'values':
-      return { content: ['배려', '대화가 잘 통하는 것', '취향 공유'] };
+      return { content: CARD.values };
     default:
-      return { content: '오후에 전시 보고 카페에서 천천히 이야기 나누기' };
+      return { content: CARD.ideal };
   }
 }
 
+/** 구체화 대화의 추가 질문 (취미 섹션을 채우는 질문 고정) */
+export const REFINE_QUESTION = { section: 'hobbies', text: '요즘 새로 해 보고 싶은 게 있나요?' };
+
+/** 구체화 대화 요청에 대한 고정 응답: 추가 질문 요청이면 질문, 덧붙일 내용 요청이면 답변 문장 그대로 */
+function refineResponseOf(req: { system?: string; messages?: Array<{ content: string }> }) {
+  if (req.system?.includes('추가 질문 하나를 만든다')) return REFINE_QUESTION;
+  if (!req.system?.includes('새로 드러난 내용만 쓴다')) return null;
+  const answer = /## 사용자의 답변\n(.*)/.exec(req.messages?.[0]?.content ?? '')?.[1] ?? '';
+  return { content: [answer] };
+}
+
 /** 가짜 Claude 클라이언트로 섹션별 고정 응답을 주는 카드 작성기 (테스트용) */
-export function makeCardWriter() {
-  const create = vi.fn().mockImplementation((req: { system?: string }) =>
-    Promise.resolve({
+export function makeCardWriter(requests?: unknown[]) {
+  const create = vi.fn().mockImplementation((req: { system?: string; messages?: Array<{ content: string }> }) => {
+    requests?.push(req);
+    return Promise.resolve({
       stop_reason: 'end_turn',
-      content: [{ type: 'text', text: JSON.stringify(sectionResponseOf(sectionOfRequest(req))) }],
-    }),
-  );
+      content: [{ type: 'text', text: JSON.stringify(refineResponseOf(req) ?? sectionResponseOf(sectionOfRequest(req))) }],
+    });
+  });
   return new ClaudeCardWriter({ beta: { messages: { create } } } as unknown as Anthropic);
 }
 
@@ -85,8 +106,8 @@ export function answerOnboarding(app: Express, auth: Record<string, string>, ans
 }
 
 /** 온보딩 전체를 순서대로 진행하고 페르소나를 만든다 */
-export async function onboard(app: Express, nickname?: string) {
-  const s = await signUp(app, nickname);
+export async function onboard(app: Express, nickname?: string, gender = 'male') {
+  const s = await signUp(app, nickname, undefined, undefined, gender);
   for (const answer of ANSWERS) {
     await answerOnboarding(app, s.auth, answer).expect(200);
   }

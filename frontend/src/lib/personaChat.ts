@@ -1,6 +1,5 @@
 import type { MockProfile } from '../types';
-import { josa } from './josa';
-import { isCounselingQuestion } from './safety';
+import { isSentence, josa } from './josa';
 
 /** 상대 AI 페르소나와의 모의 대화 최대 횟수 */
 export const MAX_PERSONA_TURNS = 5;
@@ -33,8 +32,6 @@ const TOPIC_TRIGGERS: Record<string, RegExp> = {
 
 export interface PersonaReply {
   text: string;
-  /** 평가·상담성 질문이어서 역할 안내를 띄워야 하는지 */
-  roleNotice: boolean;
 }
 
 /**
@@ -44,62 +41,49 @@ export interface PersonaReply {
 export function replyAsPersona(profile: MockProfile, userText: string, turn: number): PersonaReply {
   const style = ENDINGS;
 
-  if (isCounselingQuestion(userText)) {
-    return {
-      text: `저는 ${profile.nickname} 님을 소개하는 AI 페르소나라서, 잘될 확률이나 관계에 대한 판단은 드릴 수 없어요. 대신 서로 좋아하는 것들 이야기해 볼까요? ${style.ask}`,
-      roleNotice: true,
-    };
-  }
-
   const isGreeting = /(안녕|반가|처음|하이|hello|hi)/i.test(userText);
   const mentioned = Object.entries(TOPIC_TRIGGERS)
     .filter(([, re]) => re.test(userText))
     .map(([k]) => k);
   const shared = mentioned.find((k) => profile.persona.hobbies.some((h) => h.includes(k)));
 
-  if (turn === 0 || (isGreeting && turn < 2)) {
+  // 첫마디는 페르소나 주인이 써 둔 말로 이미 건넸다. 상대가 인사로 답하면 소개를 덧붙인다
+  if (isGreeting && turn < 2) {
     const first = Object.keys(TOPIC_LINES).find((k) => profile.persona.hobbies.some((h) => h.includes(k)));
-    return {
-      text: `${style.greet} 저는 ${profile.nickname} 님의 AI 페르소나예요. ${profile.intro} ${first ? TOPIC_LINES[first] ?? '' : ''}`.trim(),
-      roleNotice: false,
-    };
+    return { text: `${style.greet} 저는 ${profile.nickname} 님의 AI 페르소나예요. ${profile.intro} ${first ? TOPIC_LINES[first] ?? '' : ''}`.trim() };
   }
 
   if (shared) {
-    return { text: `${style.react} 저도 ${shared} 좋아해요! ${TOPIC_LINES[shared]}`, roleNotice: false };
+    return { text: `${style.react} 저도 ${shared} 좋아해요! ${TOPIC_LINES[shared]}` };
   }
 
   if (mentioned.length > 0) {
     const mine = Object.keys(TOPIC_LINES).find((k) => !mentioned.includes(k) && profile.persona.hobbies.some((h) => h.includes(k)));
-    return {
-      text: `${josa(mentioned[0], '은', '는')} 제가 잘 몰랐던 분야예요. 어떤 점이 좋아요? 저는 ${mine ?? '이것저것'} 쪽을 좋아하는 편이에요.`,
-      roleNotice: false,
-    };
+    return { text: `${josa(mentioned[0], '은', '는')} 제가 잘 몰랐던 분야예요. 어떤 점이 좋아요? 저는 ${mine ?? '이것저것'} 쪽을 좋아하는 편이에요.` };
   }
 
   if (/[?？]|(뭐|어떤|어때|왜|언제)/.test(userText)) {
     const value = profile.persona.values[turn % Math.max(1, profile.persona.values.length)];
-    return {
-      text: `음, 저는 관계에서 ${josa(value ?? '편안함', '을', '를')} 중요하게 생각하는 편이에요. ${style.ask}`,
-      roleNotice: false,
-    };
+    // 카드 항목이 문장이면 그대로 말하고, 예전 라벨이면 문장으로 만든다
+    if (value && isSentence(value)) return { text: `음, ${value} ${style.ask}` };
+    return { text: `음, 저는 관계에서 ${josa(value ?? '편안함', '을', '를')} 중요하게 생각하는 편이에요. ${style.ask}` };
   }
 
+  const hobby = profile.persona.hobbies[0];
   const fallbacks = [
     `${style.react} 조금 더 이야기해 줄래요?`,
-    `그렇구나! 저는 ${profile.persona.hobbies[0] ?? '쉬는 것'} 하면서 시간 보내는 걸 좋아해요. ${style.ask}`,
+    hobby && isSentence(hobby)
+      ? `그렇구나! ${hobby} ${style.ask}`
+      : `그렇구나! 저는 ${hobby ?? '쉬는 것'} 하면서 시간 보내는 걸 좋아해요. ${style.ask}`,
     `${style.react} 이야기하다 보니 더 궁금해지네요.`,
   ];
-  return { text: fallbacks[turn % fallbacks.length], roleNotice: false };
+  return { text: fallbacks[turn % fallbacks.length] };
 }
 
 /** 실제 대화 단계에서 상대 응답 시뮬레이션 (데모 전용) */
-export function simulatePartnerReply(profile: MockProfile, userText: string, count: number): string {
+export function simulatePartnerReply(profile: MockProfile, _userText: string, count: number): string {
   if (count === 0) {
     return `안녕하세요, ${josa(profile.nickname, '이에요', '예요')}! 제 AI 페르소나랑 나눈 이야기 저도 방금 봤어요. 실제로도 반가워요 🙂`;
-  }
-  if (isCounselingQuestion(userText)) {
-    return '하하, 그건 저도 모르겠어요. 천천히 이야기 나눠 보면서 알아가요!';
   }
   const lines = [
     '오 그렇군요! 저도 비슷한 생각을 한 적 있어요.',

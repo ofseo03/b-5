@@ -35,7 +35,7 @@ function connect(port: number, token: string) {
 const tick = () => new Promise((r) => setTimeout(r, 50));
 
 describe('실시간 전달 (WebSocket)', () => {
-  it('페르소나 단계 메시지는 본인에게만, 실제 대화 메시지는 두 사람 모두에게 간다', async () => {
+  it('페르소나 단계 메시지는 요청 전에는 본인에게만, 요청 뒤에는 상대에게도 간다. 실제 대화 메시지는 두 사람 모두에게 간다', async () => {
     const signer = new TokenSigner('test');
     const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 });
     const app = createApp(service, signer);
@@ -55,7 +55,19 @@ describe('실시간 전달 (WebSocket)', () => {
     expect(a.events.filter((e) => e.type === 'message').length).toBe(2);
     expect(b.events.filter((e) => e.type === 'message')).toEqual([]);
 
+    // 요청하면 상대에게 방 알림만 가고(메시지는 아직), 수락하면 실제 대화가 시작된다
     await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth);
+    await tick();
+    expect(b.events.some((e) => e.type === 'room')).toBe(true);
+    expect(b.events.filter((e) => e.type === 'message')).toEqual([]);
+
+    // 요청한 뒤에 이어지는 페르소나 대화는 상대에게도 실시간으로 간다 (내 말, 상대 페르소나의 답)
+    await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: '주말엔 뭐 하세요?' });
+    await tick();
+    expect(b.events.filter((e) => e.type === 'message').map((e) => e.message?.sender)).toEqual(['partner', 'persona']);
+    expect(b.events.find((e) => e.type === 'message')?.message?.text).toBe('주말엔 뭐 하세요?');
+
+    await request(app).post(`/api/rooms/${body.room.id}/accept`).set(other.auth).expect(200);
     await request(app).post(`/api/rooms/${body.room.id}/messages`).set(other.auth).send({ text: '반가워요' });
     await tick();
     expect(a.events.at(-1)).toMatchObject({ type: 'message', message: { text: '반가워요', sender: 'partner' } });
@@ -64,6 +76,73 @@ describe('실시간 전달 (WebSocket)', () => {
 
     a.ws.close();
     b.ws.close();
+  });
+
+  it('방이 닫히면(나가기·차단·거절) 그 방을 볼 수 있던 상대에게 방 알림이 간다', async () => {
+    const signer = new TokenSigner('test');
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 });
+    const app = createApp(service, signer);
+    server = createServer(app);
+    rt = attachRealtime(server, service, signer);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+
+    const me = await onboard(app, '산책하는 수달');
+    const other = await onboard(app, '책 읽는 곰');
+    const a = await connect(port, me.token);
+    const b = await connect(port, other.token);
+    const roomEvents = (c: typeof a) => c.events.filter((e) => e.type === 'room').length;
+    const open = async () =>
+      (await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true })).body.room.id as string;
+
+    // 요청 전에 나가면: 상대는 그 방이 있는 줄도 모르므로 알리지 않는다
+    let roomId = await open();
+    await request(app).post(`/api/rooms/${roomId}/leave`).set(me.auth).expect(204);
+    await tick();
+    expect(roomEvents(b)).toBe(0);
+
+    // 요청을 받은 사람이 나가면: 기다리던 요청자에게 알린다
+    roomId = await open();
+    await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+    await tick();
+    const before = roomEvents(a);
+    await request(app).post(`/api/rooms/${roomId}/leave`).set(other.auth).expect(204);
+    await tick();
+    expect(roomEvents(a)).toBe(before + 1);
+    await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(410);
+
+    // 요청을 받은 사람이 차단하면: 방이 닫히고 요청자에게 알린다
+    roomId = await open();
+    await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+    await tick();
+    const beforeBlock = roomEvents(a);
+    await request(app).post('/api/blocks').set(other.auth).send({ targetId: me.user.id }).expect(204);
+    await tick();
+    expect(roomEvents(a)).toBe(beforeBlock + 1);
+
+    a.ws.close();
+    b.ws.close();
+  });
+
+  it('비밀번호를 바꾸면 예전 토큰으로 연결된 기기는 끊긴다', async () => {
+    const signer = new TokenSigner('test');
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter());
+    const app = createApp(service, signer);
+    server = createServer(app);
+    rt = attachRealtime(server, service, signer);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+
+    const me = await onboard(app, '두기기수달');
+    const other = await connect(port, me.token);
+    const closed = new Promise((r) => other.ws.on('close', (c) => r(c)));
+    const res = await request(app).put('/api/me/password').set(me.auth).send({ currentPassword: '123456', newPassword: '24681357' });
+    expect(res.status).toBe(200);
+    expect(await closed).toBe(4401);
+    // 새 토큰으로는 다시 연결된다
+    const fresh = await connect(port, res.body.token);
+    expect(fresh.ws.readyState).toBe(fresh.ws.OPEN);
+    fresh.ws.close();
   });
 
   it('토큰이 없으면 연결을 끊는다', async () => {

@@ -1,17 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { keywordMatch } from '../domain/matching.js';
-import { MOCK_PROFILES } from '../domain/mockProfiles.js';
-import { RuleError, type Answer, type Message, type NewMessage, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
+import { introFromCard } from '../domain/intro.js';
+import { buildIdf, keywordMatch } from '../domain/matching.js';
+import {
+  RuleError,
+  type Answer,
+  type Message,
+  type NewMessage,
+  type NewModerationFlag,
+  type NewReport,
+  type Persona,
+  type Recommendation,
+  type Room,
+  type User,
+} from '../domain/model.js';
 import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
 import { QUESTIONS } from '../domain/questions.js';
-import type { AnimalId, PersonaCard } from '../domain/types.js';
+import { MAX_REFINE_TURNS, type CardSection, type Refinement } from '../domain/refine.js';
+import { oppositeGender, type AnimalId, type Gender, type PersonaCard } from '../domain/types.js';
 import { canSee } from '../domain/visibility.js';
+import { loadSeedProfiles, type SeedProfile } from './seedProfiles.js';
 import { TRANSITION_TEXT, type OnboardingDraft, type Store } from './store.js';
-
-/** DB 시드와 같은 고정 id (database/seeds/001_mock_profiles.sql) */
-export const MOCK_USER_IDS: Record<string, string> = Object.fromEntries(
-  MOCK_PROFILES.map((p, i) => [p.id, `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`]),
-);
 
 /** 개발·테스트용 메모리 저장소. 데이터베이스 없이 같은 규칙으로 동작한다. */
 export class MemoryStore implements Store {
@@ -20,26 +28,43 @@ export class MemoryStore implements Store {
   private onboardingDrafts = new Map<string, OnboardingDraft>();
   private personas = new Map<string, Persona>();
   private answers = new Map<string, Answer[]>();
+  private refinements = new Map<string, Refinement[]>();
   private swipes = new Map<string, Map<string, boolean>>();
   private rooms = new Map<string, Room>();
   private messages = new Map<string, Message[]>();
+  /** `${userId}:${day}` → 그날 넘긴 수 */
+  private dailySwipes = new Map<string, number>();
+  /** `${blocker}:${blocked}` */
+  private blocks = new Map<string, Date>();
+  /** 검토용 신고 기록 (테스트에서 확인) */
+  /** 위험·욕설 표현 플래그 기록 (테스트에서 확인) */
+  readonly moderationFlags: NewModerationFlag[] = [];
+  readonly reports: (Omit<NewReport, 'reporterId' | 'targetId'> & { reporterId: string | null; targetId: string | null })[] = [];
   private seq = 0;
 
-  constructor({ seed = true } = {}) {
-    if (!seed) return;
-    MOCK_PROFILES.forEach((p, i) => {
-      const id = MOCK_USER_IDS[p.id];
-      this.users.set(id, { id, nickname: p.nickname, animal: p.animal, isMock: true, createdAt: new Date(2026, 0, 1, 0, i) });
-      this.personas.set(id, { ...p.persona, intro: p.intro });
+  /** 가상 프로필은 database/seeds/mock_profiles.json에서 읽는다 (DB 시드와 같은 내용·같은 id) */
+  constructor({ profiles = loadSeedProfiles() }: { profiles?: SeedProfile[] } = {}) {
+    profiles.forEach((p, i) => {
+      this.users.set(p.id, { id: p.id, nickname: p.nickname, animal: p.animal, gender: p.gender, isMock: true, sessionVersion: 0, createdAt: new Date(2026, 0, 1, 0, i) });
+      this.personas.set(p.id, { ...p.persona, intro: p.intro, opener: p.opener, flagCount: 0 });
     });
   }
 
-  async createUser(nickname: string, animal: AnimalId, passwordHash: string): Promise<User> {
-    if (await this.getUserByNickname(nickname)) throw new RuleError('invalid', 'nickname already taken');
-    const user: User = { id: randomUUID(), nickname, animal, isMock: false, createdAt: new Date() };
+  async createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender): Promise<User> {
+    // DB의 users_nickname_unique와 같이 가상 프로필 이름도 겹칠 수 없다
+    if ([...this.users.values()].some((u) => u.nickname.trim() === nickname.trim())) throw new RuleError('invalid', 'nickname already taken');
+    const user: User = { id: randomUUID(), nickname, animal, gender, isMock: false, sessionVersion: 0, createdAt: new Date() };
     this.users.set(user.id, user);
     this.passwordHashes.set(user.id, passwordHash);
     return user;
+  }
+
+  async setPasswordHash(userId: string, passwordHash: string) {
+    const user = this.users.get(userId);
+    if (!user) throw new RuleError('invalid', 'user not found');
+    this.passwordHashes.set(userId, passwordHash);
+    user.sessionVersion += 1;
+    return user.sessionVersion;
   }
 
   async getUserByNickname(nickname: string) {
@@ -60,8 +85,16 @@ export class MemoryStore implements Store {
     this.onboardingDrafts.delete(id);
     this.personas.delete(id);
     this.answers.delete(id);
+    this.refinements.delete(id);
+    for (let i = this.moderationFlags.length - 1; i >= 0; i--) if (this.moderationFlags[i].userId === id) this.moderationFlags.splice(i, 1);
     this.swipes.delete(id);
     for (const s of this.swipes.values()) s.delete(id);
+    for (const key of [...this.blocks.keys()]) if (key.split(':').includes(id)) this.blocks.delete(key);
+    // 신고 기록은 남기고 사용자 연결만 끊는다 (DB의 ON DELETE SET NULL과 같음)
+    for (const r of this.reports) {
+      if (r.reporterId === id) r.reporterId = null;
+      if (r.targetId === id) r.targetId = null;
+    }
     for (const r of [...this.rooms.values()]) {
       if (r.initiatorId === id || r.partnerId === id) {
         this.rooms.delete(r.id);
@@ -88,27 +121,61 @@ export class MemoryStore implements Store {
     if (followUps > 2) throw new RuleError('follow_up_limit', 'follow-up questions are limited to 2 per user');
     this.answers.set(userId, answers);
     const prev = this.personas.get(userId);
-    this.personas.set(userId, { ...persona, intro: prev?.intro ?? null });
+    this.personas.set(userId, { ...persona, intro: prev?.intro ?? null, opener: prev?.opener ?? null, flagCount: prev?.flagCount ?? 0 });
+  }
+
+  async setOpener(userId: string, opener: string) {
+    const prev = this.personas.get(userId);
+    if (!prev) throw new RuleError('invalid', 'persona not found');
+    this.personas.set(userId, { ...prev, opener });
   }
 
   async getPersona(userId: string) {
     return this.personas.get(userId) ?? null;
   }
 
+  async listRefinements(userId: string) {
+    return structuredClone(this.refinements.get(userId) ?? []);
+  }
+
+  async addRefineQuestion(userId: string, section: CardSection, question: string) {
+    if (!this.personas.has(userId)) throw new RuleError('invalid', 'persona not found');
+    const list = this.refinements.get(userId) ?? [];
+    if (list.length >= MAX_REFINE_TURNS) throw new RuleError('refine_limit', 'persona refinements are limited to 5 turns');
+    if (list.some((r) => r.answer === null)) throw new RuleError('invalid', 'a refine question is already pending');
+    const item: Refinement = { turn: list.length + 1, section, question, answer: null };
+    this.refinements.set(userId, [...list, item]);
+    return { ...item };
+  }
+
+  async answerRefinement(userId: string, turn: number, answer: string, card: PersonaCard) {
+    const prev = this.personas.get(userId);
+    const item = this.refinements.get(userId)?.find((r) => r.turn === turn && r.answer === null);
+    if (!prev || !item) throw new RuleError('invalid', 'no pending refine question');
+    item.answer = answer;
+    this.personas.set(userId, { ...prev, ...card });
+  }
+
   async recommend(userId: string, limit: number): Promise<Recommendation[]> {
     const me = this.personas.get(userId);
     if (!me) return [];
     const swiped = this.swipes.get(userId) ?? new Map();
+    // IDF는 지금 있는 모든 카드(가상 프로필 + 가입한 사람)로 계산한다. 새 사람이 들어오면 함께 바뀐다
+    const idf = buildIdf([...this.personas.values()]);
+    // 남성에게는 여성, 여성에게는 남성만 추천한다 (내 성별 정보가 없으면 거르지 않음)
+    const wanted = oppositeGender(this.users.get(userId)?.gender);
     const result: Recommendation[] = [];
     for (const user of this.users.values()) {
       if (user.id === userId || swiped.has(user.id) || (await this.findOpenRoom(userId, user.id))) continue;
+      if (await this.isBlocked(userId, user.id)) continue;
+      if (wanted && user.gender !== wanted) continue;
       const persona = this.personas.get(user.id);
       if (!persona) continue;
-      const m = keywordMatch(me, persona);
-      result.push({ user, intro: persona.intro ?? null, ...m });
+      const m = keywordMatch(me, persona, idf);
+      result.push({ user, intro: persona.intro || introFromCard(persona), ...m });
     }
     return result
-      .sort((a, b) => b.score - a.score || b.common.length - a.common.length || +a.user.createdAt - +b.user.createdAt)
+      .sort((a, b) => b.score - a.score || +a.user.createdAt - +b.user.createdAt)
       .slice(0, limit);
   }
 
@@ -119,6 +186,16 @@ export class MemoryStore implements Store {
     this.swipes.set(swiperId, s);
   }
 
+  async getDailySwipes(userId: string, day: string) {
+    return this.dailySwipes.get(`${userId}:${day}`) ?? 0;
+  }
+
+  async addDailySwipe(userId: string, day: string) {
+    const next = (this.dailySwipes.get(`${userId}:${day}`) ?? 0) + 1;
+    this.dailySwipes.set(`${userId}:${day}`, next);
+    return next;
+  }
+
   async resetPassed(userId: string) {
     const s = this.swipes.get(userId);
     if (!s) return;
@@ -127,6 +204,7 @@ export class MemoryStore implements Store {
 
   async createRoom(initiatorId: string, partnerId: string): Promise<Room> {
     if (initiatorId === partnerId) throw new RuleError('invalid', 'cannot open a room with yourself');
+    if (await this.isBlocked(initiatorId, partnerId)) throw new RuleError('blocked', 'users have blocked each other');
     if (await this.findOpenRoom(initiatorId, partnerId)) throw new RuleError('room_exists', 'an open room already exists');
     const room: Room = {
       id: randomUUID(),
@@ -134,6 +212,7 @@ export class MemoryStore implements Store {
       partnerId,
       mode: 'persona',
       personaTurns: 0,
+      realRequestedAt: null,
       realStartedAt: null,
       closedAt: null,
       createdAt: new Date(),
@@ -208,12 +287,23 @@ export class MemoryStore implements Store {
     return { ...message };
   }
 
+  async requestRealChat(roomId: string, userId: string): Promise<Room> {
+    const r = this.rooms.get(roomId);
+    if (!r) throw new RuleError('not_member', 'room not found');
+    if (r.initiatorId !== userId) throw new RuleError('not_initiator', 'only the initiator requests real chat');
+    if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
+    r.realRequestedAt ??= new Date();
+    return { ...r };
+  }
+
   async startRealChat(roomId: string, userId: string): Promise<Room> {
     const r = this.rooms.get(roomId);
     if (!r) throw new RuleError('not_member', 'room not found');
     if (r.initiatorId !== userId && r.partnerId !== userId) throw new RuleError('not_member', 'not a room member');
     if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
     if (r.mode === 'real') return { ...r };
+    if (r.partnerId !== userId) throw new RuleError('not_member', 'only the partner accepts real chat');
+    if (!r.realRequestedAt) throw new RuleError('real_not_requested', 'real chat was not requested');
     r.mode = 'real';
     r.realStartedAt = new Date();
     await this.addMessage({ roomId, senderType: 'system', phase: 'real', kind: 'transition', body: TRANSITION_TEXT });
@@ -228,6 +318,41 @@ export class MemoryStore implements Store {
 
   async personaHistory(roomId: string) {
     return (this.messages.get(roomId) ?? []).filter((m) => m.phase === 'persona' && m.senderType !== 'system');
+  }
+
+  async block(blockerId: string, blockedId: string) {
+    if (blockerId === blockedId) throw new RuleError('invalid', 'cannot block yourself');
+    if (this.blocks.has(`${blockerId}:${blockedId}`)) return;
+    this.blocks.set(`${blockerId}:${blockedId}`, new Date());
+    const open = await this.findOpenRoom(blockerId, blockedId);
+    if (open) await this.closeRoom(open.id, blockerId);
+  }
+
+  async listBlocks(blockerId: string) {
+    return [...this.blocks.entries()]
+      .filter(([key]) => key.startsWith(`${blockerId}:`))
+      .map(([key, createdAt]) => ({ userId: key.split(':')[1], createdAt }))
+      .sort((x, y) => +y.createdAt - +x.createdAt);
+  }
+
+  async unblock(blockerId: string, blockedId: string) {
+    this.blocks.delete(`${blockerId}:${blockedId}`);
+  }
+
+  async isBlocked(a: string, b: string) {
+    return this.blocks.has(`${a}:${b}`) || this.blocks.has(`${b}:${a}`);
+  }
+
+  async addModerationFlag(flag: NewModerationFlag) {
+    if (!this.users.has(flag.userId)) throw new RuleError('invalid', 'user not found');
+    if (!flag.categories.length) throw new RuleError('invalid', 'categories are required');
+    this.moderationFlags.push({ ...flag });
+    const persona = this.personas.get(flag.userId);
+    if (persona) persona.flagCount = (persona.flagCount ?? 0) + 1;
+  }
+
+  async addReport(report: NewReport) {
+    this.reports.push({ ...report });
   }
 
   async close() {}

@@ -1,27 +1,11 @@
 /**
- * 문구 관련 규칙 모음.
- * - 평가·상담성 질문 감지 (목업 페르소나 응답용)
+ * 안전 관련 규칙 모음.
  * - 단정적 성향 문구 감지 (완화 표현만 사용)
+ * - 오프라인 안전 수칙
+ *
+ * 개인정보·상담성 질문을 정규식으로 막던 필터는 없앴다.
+ * 위험·욕설 표현은 백엔드가 조정(moderation) API로 검사해 플래그만 남긴다 (backend/src/moderation.ts).
  */
-
-const COUNSELING_PATTERNS: RegExp[] = [
-  /(잘\s?될|잘\s?맞을|이어질|성공할|사귈).{0,8}(확률|가능성|퍼센트|%)/,
-  /(확률|가능성).{0,6}(얼마|어느 ?정도|몇)/,
-  /궁합/,
-  /(나를|날)\s?좋아할까/,
-  /(어떻게|뭐라고)\s?(해야|하면)\s?(할까|돼|될까).{0,6}(고백|연애|마음|관계)?/,
-  /(연애|심리|고민)\s?(상담|조언)/,
-  /상담(해|좀|받)/,
-  /(우울|불안|힘들어|죽고\s?싶)/,
-  /(나랑|우리).{0,6}(어울려|어울릴까|잘 맞아\?|잘 맞을까)/,
-  /(점수|평가)\s?(매겨|해\s?줘|좀)/,
-];
-
-/** 평가·상담성 질문인지 여부 */
-export function isCounselingQuestion(text: string): boolean {
-  const t = text.replace(/\s+/g, ' ');
-  return COUNSELING_PATTERNS.some((re) => re.test(t));
-}
 
 const ASSERTIVE_PATTERNS: RegExp[] = [
   /당신은\s?\S*\s?(형|타입|유형|스타일)(입니다|이에요|예요)/,
@@ -33,3 +17,13 @@ const ASSERTIVE_PATTERNS: RegExp[] = [
 export function hasAssertiveLabel(text: string): boolean {
   return ASSERTIVE_PATTERNS.some((re) => re.test(text));
 }
+
+/** 오프라인 만남 안전 수칙 */
+export const SAFETY_TIPS: string[] = [
+  '충분히 대화하기 전에는 실명·연락처·주소·직장 같은 개인정보를 공유하지 마세요.',
+  '첫 만남은 사람이 많은 공개된 장소에서, 밝은 시간대에 잡는 걸 권해요.',
+  '만나기 전 일정과 장소를 믿을 수 있는 지인에게 미리 알려 두세요.',
+  '이동과 귀가 방법은 스스로 정하고, 자리를 비운 사이의 음료는 다시 마시지 마세요.',
+  '금전 요청·투자 권유·외부 링크 유도가 있으면 즉시 대화를 멈추세요.',
+  '앱 밖에서의 만남에는 서비스가 관여할 수 없어요. 불편하면 언제든 방을 나가세요.',
+];

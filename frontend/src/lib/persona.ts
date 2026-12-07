@@ -62,6 +62,25 @@ export function extractKeywords(text: string): { keyword: string; hobby: string 
 }
 
 /**
+ * 구체화 대화 답변 하나에서 그 섹션에 덧붙일 내용을 찾는다 (데모 전용).
+ * 목록 섹션은 새 항목 최대 2개, 문장 섹션은 한 문장. 찾지 못하면 빈 배열.
+ */
+export function extractForSection(section: keyof PersonaCard, text: string): string[] {
+  switch (section) {
+    case 'hobbies':
+      return uniq(extractKeywords(text).map((k) => k.hobby)).slice(0, 2);
+    case 'personality':
+      return [...SOCIAL_PATTERNS, ...CONFLICT_PATTERNS].filter((p) => p.re.test(text)).map((p) => p.text).slice(0, 1);
+    case 'values':
+      return VALUE_PATTERNS.filter((p) => p.re.test(text)).map((p) => p.keyword).slice(0, 2);
+    case 'tone':
+      return TONE_TEXT.filter((p) => p.re.test(text)).map((p) => p.text).slice(0, 1);
+    case 'ideal':
+      return [text.trim()].filter(Boolean);
+  }
+}
+
+/**
  * 온보딩 답변으로 5섹션 페르소나 카드를 만든다 (데모 전용).
  * 실제 서비스에서는 백엔드 LLM(cardWriter)이 답변마다 섹션을 작성한다 — 이 빌더는 그 모양을 따른다.
  * 모든 문구는 "~ 경향이 보여요" 같은 완화 표현만 사용한다.

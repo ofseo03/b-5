@@ -15,7 +15,7 @@ export interface PersonaReplyInput {
   turn: number;
 }
 
-/** 상대 AI 페르소나의 응답을 만든다. 평가·상담성 질문은 이 엔진에 오기 전에 걸러진다. */
+/** 상대 AI 페르소나의 응답을 만든다. 상담·평가를 하지 않는 등의 역할 제한은 시스템 프롬프트에 담는다. */
 export interface PersonaEngine {
   readonly name: string;
   reply(input: PersonaReplyInput): Promise<string>;
@@ -31,6 +31,11 @@ export class MockPersonaEngine implements PersonaEngine {
 
 const TONE_GUIDE = '카드의 말투 설명에 맞는 존댓말';
 
+/** 카드의 목록 섹션을 프롬프트에 싣는다. 항목이 문장이라 한 줄에 하나씩 쓴다 */
+function cardLines(label: string, items: string[]): string[] {
+  return items.length ? [`- ${label}:`, ...items.map((item) => `  - ${item}`)] : [`- ${label}: 없음`];
+}
+
 export function buildSystemPrompt(profile: MockProfile): string {
   const p = profile.persona;
   return [
@@ -38,11 +43,11 @@ export function buildSystemPrompt(profile: MockProfile): string {
     '상대 사용자는 실제 대화를 시작하기 전에 당신과 최대 5번 가볍게 이야기해 보며 서로 맞는지 가늠합니다.',
     '',
     '## 페르소나 카드 (가입 질문 답변에서 보인 경향)',
-    `- 성격: ${p.personality.join(' ')}`,
+    ...cardLines('성격', p.personality),
     `- 말투: ${p.tone}`,
-    `- 취미: ${p.hobbies.join(', ')}`,
+    ...cardLines('취미', p.hobbies),
     `- 이상적인 만남: ${p.ideal || '없음'}`,
-    `- 관계에서 소중히 여기는 것: ${p.values.join(', ') || '없음'}`,
+    ...cardLines('관계에서 소중히 여기는 것', p.values),
     `- 한 줄 소개: ${profile.intro}`,
     '',
     '## 말하는 방식',
@@ -60,6 +65,31 @@ export function buildSystemPrompt(profile: MockProfile): string {
 }
 
 /**
+ * 대화 기록을 Claude 요청 모양으로 바꾼다.
+ * 방이 열릴 때 페르소나가 첫마디를 먼저 건네므로 기록은 페르소나 말로 시작하는데,
+ * messages는 user 차례로 시작해야 한다. 그래서 맨 앞의 페르소나 말은 messages에서 빼고
+ * "이미 건넨 말"로 시스템 프롬프트에 따로 싣는다 (카드 프롬프트 뒤에 붙여 캐시는 그대로 쓴다).
+ */
+export function buildMessages(input: Pick<PersonaReplyInput, 'history' | 'userText'>): {
+  opening: string | null;
+  messages: Anthropic.Beta.BetaMessageParam[];
+} {
+  const first = input.history.findIndex((t) => t.from === 'user');
+  const lead = first === -1 ? input.history : input.history.slice(0, first);
+  const rest = first === -1 ? [] : input.history.slice(first);
+  const opening = lead.length
+    ? ['## 이미 건넨 첫마디', '대화방이 열릴 때 당신이 상대에게 먼저 이렇게 말을 걸었습니다. 같은 말을 되풀이하지 말고 이어서 답합니다.', ...lead.map((t) => `- ${t.text}`)].join('\n')
+    : null;
+  return {
+    opening,
+    messages: [
+      ...rest.map((t) => ({ role: t.from === 'user' ? ('user' as const) : ('assistant' as const), content: t.text })),
+      { role: 'user', content: input.userText },
+    ],
+  };
+}
+
+/**
  * Claude API 엔진. ANTHROPIC_API_KEY(또는 SDK가 읽는 다른 자격 증명)가 있을 때 사용한다.
  * 실패하거나 응답을 거절하면 목업 엔진으로 대신 답한다.
  */
@@ -69,17 +99,11 @@ export class ClaudePersonaEngine implements PersonaEngine {
 
   constructor(
     private client: Anthropic = new Anthropic(),
-    private model = process.env.PERSONA_MODEL ?? 'claude-opus-5-5',
+    private model = process.env.PERSONA_MODEL ?? 'claude-sonnet-5-5',
   ) {}
 
   async reply(input: PersonaReplyInput): Promise<string> {
-    const messages: Anthropic.Beta.BetaMessageParam[] = [
-      ...input.history.map((t) => ({
-        role: t.from === 'user' ? ('user' as const) : ('assistant' as const),
-        content: t.text,
-      })),
-      { role: 'user', content: input.userText },
-    ];
+    const { opening, messages } = buildMessages(input);
 
     try {
       const response = await this.client.beta.messages.create({
@@ -88,7 +112,10 @@ export class ClaudePersonaEngine implements PersonaEngine {
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
         output_config: { effort: 'low' },
-        system: [{ type: 'text', text: buildSystemPrompt(input.profile), cache_control: { type: 'ephemeral' } }],
+        system: [
+          { type: 'text', text: buildSystemPrompt(input.profile), cache_control: { type: 'ephemeral' } },
+          ...(opening ? [{ type: 'text' as const, text: opening }] : []),
+        ],
         messages,
       });
       if (response.stop_reason === 'refusal') return this.fallback.reply(input);

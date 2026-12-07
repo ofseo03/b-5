@@ -240,8 +240,12 @@ export function ChatList({
             <div className="empty__emoji">💬</div>
             <h2>아직 대화방이 없어요</h2>
             <p className="muted">마음에 드는 프로필에 Yes를 누르면 AI 페르소나와 대화를 시작할 수 있어요.</p>
-            <button className="btn btn--ghost" onClick={onBack}>
-              ← 둘러보기
+            {/* 내 카드 화면과 같은 동그라미 X: 닫고 프로필 둘러보기로 돌아간다 */}
+            <button type="button" className="round-close" onClick={onBack} aria-label="닫고 프로필 둘러보기로 돌아가기">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+                <line x1="6" y1="6" x2="18" y2="18" />
+                <line x1="18" y1="6" x2="6" y2="18" />
+              </svg>
             </button>
           </div>
         </div>
@@ -298,7 +302,13 @@ export function ChatList({
                       <strong>{p.nickname}</strong>
                       {unread && <span className="room-item__unread" aria-label="읽지 않은 메시지" />}
                     </div>
-                    <p className="room-item__last">{last?.text ?? '대화를 시작해 보세요'}</p>
+                    <p className="room-item__last">
+                      {r.mode === 'persona' && r.role === 'partner'
+                        ? '💌 실제 대화를 요청했어요. 눌러서 대화를 보고 정해 보세요.'
+                        : r.mode === 'persona' && r.realRequestedAt
+                          ? `💌 요청 보냄 · ${last?.text ?? ''}`
+                          : (last?.text ?? '대화를 시작해 보세요')}
+                    </p>
                   </div>
                 </button>
               </li>

@@ -1,29 +1,46 @@
 import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
+import { REPORT_DETAIL_MAX, REPORT_REASONS } from '../data/reportReasons';
 import { QUESTIONS } from '../data/questions';
-import { addMessages, createRoom, makeMessage, startRealChat, visibleMessages } from '../lib/chatRoom';
+import { addMessages, createRoom, makeMessage, requestRealChat, startRealChat, visibleMessages } from '../lib/chatRoom';
 import { uid } from '../lib/id';
-import { josa } from '../lib/josa';
+import { isSentence } from '../lib/josa';
 import { rankProfiles } from '../lib/matching';
 import { buildPersona } from '../lib/persona';
+import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, refineCard } from '../lib/refine';
 import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
-import { CRISIS_NOTICE, ROLE_NOTICE, detectPersonalInfo, isCounselingQuestion, isCrisisSignal } from '../lib/safety';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
-import type { AnimalId, Answer, ChatMessage, ChatRoom } from '../types';
+import { oppositeGender, type AnimalId, type Answer, type ChatMessage, type ChatRoom, type Gender, type MockProfile, type UserProfile } from '../types';
 import {
   ApiError,
   type Api,
   type ApiEvent,
+  type BlockedProfile,
+  type DailyQuota,
+  type RecommendationPage,
   type Me,
   type OnboardingQuestion,
   type OnboardingResult,
   type OnboardingState,
   type Recommendation,
+  type RefineState,
   type RoomView,
   type Session,
 } from './types';
 
-const STATUS_MAX = 60;
+/** 데모 모드의 하루 프로필 제한 (서버 기본값과 같음) */
+export const DEMO_DAILY_LIMIT = 10;
+/** 한국 시간 기준 날짜 (서버 kstDay와 같음) */
+export function kstDay(date = new Date()): string {
+  return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 const TEXT_MAX = 200;
+/** 페르소나 첫마디 길이 (서버 OPENER_MAX와 같음) */
+export const OPENER_MAX = 80;
+/** 첫마디를 아직 쓰지 않았을 때 페르소나가 건네는 기본 인사 (서버 DEFAULT_OPENER와 같음) */
+export const DEFAULT_OPENER = '안녕하세요! 만나서 반가워요 🙂';
+/** 데모: 내가 말을 건 방에 처음 띄우는 안내 (서버 swipe와 같은 문구) */
+const PERSONA_NOTICE =
+  "지금은 상대의 AI 페르소나와 대화 중이에요. AI 페르소나는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 나만 볼 수 있어요.";
 
 /**
  * 브라우저 안에서만 동작하는 데모용 데이터 계층.
@@ -81,11 +98,13 @@ export class LocalApi implements Api {
     return {
       id: room.id,
       partner: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
-      role: 'initiator',
+      role: room.role ?? 'initiator',
       mode: room.mode,
       personaTurns: room.personaTurns,
       maxPersonaTurns: MAX_PERSONA_TURNS,
       createdAt: room.createdAt,
+      // 내가 요청하면 가상 프로필은 바로 수락한다. 가상 프로필이 보낸 요청은 내가 정한다
+      realRequestedAt: room.realRequestedAt ?? room.realStartedAt ?? null,
       realStartedAt: room.realStartedAt ?? null,
       lastMessage: last,
     };
@@ -93,22 +112,13 @@ export class LocalApi implements Api {
 
   async restore(): Promise<Session | null> {
     const u = this.state.user;
-    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona } : null;
+    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) } : null;
   }
 
-  async signUp(nickname: string, animal: AnimalId, password: string): Promise<Me> {
-    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal };
+  async signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me> {
+    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal, gender };
     this.draftPassword = password;
     return this.draft;
-  }
-
-  async getStatus(): Promise<string> {
-    return this.state.status;
-  }
-
-  async setStatus(text: string): Promise<void> {
-    const status = text.trim().slice(0, STATUS_MAX);
-    this.commit({ ...this.state, status });
   }
 
   async login(nickname: string, password: string): Promise<Session> {
@@ -116,14 +126,14 @@ export class LocalApi implements Api {
     if (!u || u.nickname !== nickname || this.state.password !== password) {
       throw new ApiError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
     }
-    return { user: { id: u.id, nickname: u.nickname, animal: u.animal }, persona: u.persona };
+    return { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) };
   }
 
   async getOnboarding(): Promise<OnboardingState> {
     const answered = this.onboardingAnswers.map((a) => a.questionId);
     const nextQuestion = QUESTIONS.find((q) => !answered.includes(q.id));
     return {
-      draft: { card: {}, answered, followUpsUsed: 0 },
+      draft: { answered, followUpsUsed: 0 },
       ...(nextQuestion ? { nextQuestion: nextQuestion satisfies OnboardingQuestion } : {}),
     };
   }
@@ -146,26 +156,134 @@ export class LocalApi implements Api {
 
     // 모든 질문 완료: 데모용 빌더로 5섹션 카드 확정 (실제 서비스에서는 백엔드 LLM이 작성)
     const persona = buildPersona(this.onboardingAnswers);
-    const user = { id: base.id, nickname: base.nickname, animal: base.animal, persona, createdAt: Date.now() };
+    const user = { id: base.id, nickname: base.nickname, animal: base.animal, gender: base.gender ?? null, persona, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
     const isNew = this.draft && this.draft.id !== this.state.user?.id;
-    this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user });
+    this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user, refinements: [] });
     this.draft = null;
     this.draftPassword = null;
     this.onboardingAnswers = [];
-    return { step: 'done', persona };
+    return { step: 'done' };
   }
 
-  async recommendations(): Promise<Recommendation[]> {
+  private refineState(): RefineState {
+    const list = this.state.refinements;
+    const pending = list.find((r) => r.answer === null);
+    return {
+      turns: list.filter((r) => r.answer !== null).length,
+      maxTurns: MAX_REFINE_TURNS,
+      question: pending ? { text: pending.question } : null,
+    };
+  }
+
+  async getRefine(): Promise<RefineState> {
+    this.requireUser();
+    return this.refineState();
+  }
+
+  async nextRefineQuestion(): Promise<RefineState> {
+    this.requireUser();
+    const list = this.state.refinements;
+    if (list.some((r) => r.answer === null)) return this.refineState();
+    if (list.length >= MAX_REFINE_TURNS) {
+      throw new ApiError(409, 'refine_limit', `추가 대화는 ${MAX_REFINE_TURNS}번까지 할 수 있어요.`);
+    }
+    const next = DEMO_REFINE_QUESTIONS[list.length];
+    this.commit({
+      ...this.state,
+      refinements: [...list, { turn: list.length + 1, section: next.section, question: next.text, answer: null }],
+    });
+    return this.refineState();
+  }
+
+  async answerRefine(text: string): Promise<RefineState> {
     const user = this.requireUser();
-    const exclude = [...this.state.swiped.map((s) => s.profileId), ...this.state.rooms.map((r) => r.partnerId)];
-    return rankProfiles(user.persona, MOCK_PROFILES, exclude).map((m) => {
+    const pending = this.state.refinements.find((r) => r.answer === null);
+    if (!pending) throw new ApiError(409, 'refine_no_question', '먼저 질문을 받아 주세요.');
+    if (text.length > TEXT_MAX) throw new ApiError(422, 'invalid_answer', `답변은 ${TEXT_MAX}자 이내로 적어 주세요.`);
+    if (!text.trim()) throw new ApiError(422, 'invalid_answer', '답변을 적어 주세요.');
+    // 답변에서 찾은 내용만 카드에 덧붙인다. 기존 내용은 그대로 둔다
+    this.commit({
+      ...this.state,
+      user: { ...user, persona: refineCard(user.persona, pending.section, text) },
+      refinements: this.state.refinements.map((r) => (r === pending ? { ...r, answer: text.trim() } : r)),
+    });
+    return this.refineState();
+  }
+
+  private dailyQuota(): DailyQuota {
+    const today = kstDay();
+    const used = this.state.dailySwipes.day === today ? this.state.dailySwipes.count : 0;
+    return { limit: DEMO_DAILY_LIMIT, used, remaining: Math.max(0, DEMO_DAILY_LIMIT - used) };
+  }
+
+  async recommendations(): Promise<RecommendationPage> {
+    const daily = this.dailyQuota();
+    return { items: (await this.rankedProfiles()).slice(0, daily.remaining), daily };
+  }
+
+  async setOpener(text: string): Promise<void> {
+    const user = this.requireUser();
+    const opener = text.trim();
+    if (!opener || opener.length > OPENER_MAX) {
+      throw new ApiError(422, 'invalid_opener', `첫마디는 1~${OPENER_MAX}자로 적어 주세요.`);
+    }
+    this.commit({ ...this.state, user: { ...user, opener } });
+    this.seedDemoRequest();
+  }
+
+  /**
+   * 데모: 가상 프로필 한 명이 내 AI 페르소나와 미리 대화한 뒤 실제 대화를 요청해 온 방을 한 번 만든다.
+   * (서버에서는 다른 사용자가 '대화하기'를 누르면 생기는 방. 대화를 보고 밀어서 수락·거절한다)
+   */
+  private seedDemoRequest() {
+    const user = this.state.user;
+    if (!user || this.state.demoRequestSeeded) return;
+    const wanted = oppositeGender(user.gender);
+    const taken = new Set([...this.state.rooms.map((r) => r.partnerId), ...this.state.blocked]);
+    // 추천 맨 앞 사람들은 남겨 두도록 뒤에서부터 고른다
+    const from = [...MOCK_PROFILES].reverse().find((p) => (!wanted || p.gender === wanted) && !taken.has(p.id));
+    if (!from) return;
+    const now = Date.now();
+    const mine = asProfile(user);
+    const lines = [
+      // 가상 프로필의 취미가 문장이면 그대로 말하고, 라벨이면 문장으로 만든다
+      isSentence(from.persona.hobbies[0])
+        ? `프로필 보고 궁금해서 말 걸어요! ${from.persona.hobbies[0]} 주말엔 보통 뭐 하세요?`
+        : `프로필 보고 궁금해서 말 걸어요! 저는 ${from.persona.hobbies[0]} 좋아하는데, 주말엔 보통 뭐 하세요?`,
+      '오, 저랑 통하는 데가 있네요 ㅎㅎ 직접 이야기해 보고 싶어요!',
+    ];
+    const messages: ChatMessage[] = [makeMessage('persona', user.opener || DEFAULT_OPENER, 'persona', { createdAt: now - 5000 })];
+    lines.forEach((line, turn) => {
+      messages.push(makeMessage('partner', line, 'persona', { createdAt: now - 4000 + turn * 2000 }));
+      messages.push(makeMessage('persona', replyAsPersona(mine, line, turn).text, 'persona', { createdAt: now - 3000 + turn * 2000 }));
+    });
+    const room: ChatRoom = {
+      ...createRoom(from.id, now),
+      role: 'partner',
+      personaTurns: lines.length,
+      realRequestedAt: now,
+      messages,
+    };
+    this.commit({ ...this.state, rooms: [...this.state.rooms, room], demoRequestSeeded: true });
+    this.emit({ type: 'room', roomId: room.id });
+  }
+
+  private async rankedProfiles(): Promise<Recommendation[]> {
+    const user = this.requireUser();
+    const exclude = [
+      ...this.state.swiped.map((s) => s.profileId),
+      ...this.state.rooms.map((r) => r.partnerId),
+      ...this.state.blocked,
+    ];
+    // 남성에게는 여성, 여성에게는 남성만 추천한다 (성별 정보가 없는 이전 데모 데이터는 거르지 않음)
+    const wanted = oppositeGender(user.gender);
+    const candidates = wanted ? MOCK_PROFILES.filter((p) => p.gender === wanted) : MOCK_PROFILES;
+    return rankProfiles(user.persona, candidates, exclude).map((m) => {
       const p = getMockProfile(m.profileId)!;
       return {
         profile: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
         score: m.score,
-        common: m.common,
-        different: m.different,
       };
     });
   }
@@ -173,12 +291,26 @@ export class LocalApi implements Api {
   async swipe(targetId: string, liked: boolean): Promise<RoomView | null> {
     this.requireUser();
     if (!getMockProfile(targetId)) throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    if (this.state.blocked.includes(targetId)) throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    const daily = this.dailyQuota();
+    if (daily.remaining <= 0) {
+      throw new ApiError(429, 'daily_limit', '오늘 볼 수 있는 프로필을 모두 봤어요. 내일 새 프로필을 보여 드릴게요.', daily);
+    }
+    this.commit({ ...this.state, dailySwipes: { day: kstDay(), count: daily.used + 1 } });
     const swiped = [...this.state.swiped.filter((s) => s.profileId !== targetId), { profileId: targetId, liked }];
     if (!liked) {
       this.commit({ ...this.state, swiped });
       return null;
     }
-    const room = this.state.rooms.find((r) => r.partnerId === targetId) ?? createRoom(targetId);
+    const target = getMockProfile(targetId)!;
+    // 방이 열리면 안내를 띄우고, 상대의 AI 페르소나가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)
+    const room =
+      this.state.rooms.find((r) => r.partnerId === targetId) ??
+      addMessages(
+        createRoom(targetId),
+        makeMessage('system', PERSONA_NOTICE, 'persona', { kind: 'notice', ownerOnly: true }),
+        makeMessage('persona', target.opener || DEFAULT_OPENER, 'persona'),
+      );
     const rooms = this.state.rooms.some((r) => r.id === room.id) ? this.state.rooms : [...this.state.rooms, room];
     this.commit({ ...this.state, swiped, rooms });
     return this.view(room);
@@ -197,28 +329,22 @@ export class LocalApi implements Api {
     return { room: this.view(room), messages: visibleMessages(room, 'me') };
   }
 
-  async send(roomId: string, text: string, confirmPersonalInfo = false) {
+  async send(roomId: string, text: string) {
     const room = this.requireRoom(roomId);
     const profile = getMockProfile(room.partnerId)!;
     const body = text.trim();
     if (!body) throw new ApiError(422, 'invalid_message', '메시지를 입력해 주세요.');
-    const pii = detectPersonalInfo(body);
 
     if (room.mode === 'persona') {
-      if (pii.length) throw new ApiError(422, 'personal_info', 'AI 페르소나에게는 개인정보를 보내지 않아도 돼요.', { kinds: pii });
+      if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '페르소나와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new ApiError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }
       const turn = room.personaTurns;
-      const counseling = isCounselingQuestion(body);
       const created: ChatMessage[] = [makeMessage('me', body, 'persona')];
-      if (counseling) created.push(makeMessage('system', ROLE_NOTICE, 'persona', { kind: 'role', ownerOnly: true }));
-      if (isCrisisSignal(body)) created.push(makeMessage('system', CRISIS_NOTICE, 'persona', { kind: 'role', ownerOnly: true }));
       const updated = this.updateRoom(room.id, (r) => ({ ...addMessages(r, ...created), personaTurns: r.personaTurns + 1 }));
 
-      const replyText = counseling
-        ? `저는 ${josa(profile.nickname, '을', '를')} 소개하는 AI 페르소나라서, 잘될 확률이나 관계에 대한 판단은 드릴 수 없어요. 대신 서로 좋아하는 것들 이야기해 볼까요?`
-        : replyAsPersona(profile, body, turn).text;
+      const replyText = replyAsPersona(profile, body, turn).text;
       this.later(() => {
         const reply = makeMessage('persona', replyText, 'persona');
         const extra =
@@ -239,11 +365,7 @@ export class LocalApi implements Api {
       return { room: this.view(updated), messages: created };
     }
 
-    if (pii.length && !confirmPersonalInfo) {
-      throw new ApiError(409, 'personal_info_confirm', '연락처·주소 같은 정보는 충분히 대화하고 신뢰가 쌓인 뒤에 신중하게 공유해 주세요.', { kinds: pii });
-    }
     const created = [makeMessage('me', body, 'real')];
-    if (isCrisisSignal(body)) created.push(makeMessage('system', CRISIS_NOTICE, 'real', { kind: 'role', ownerOnly: true }));
     const updated = this.updateRoom(room.id, (r) => addMessages(r, ...created));
     this.simulatePartner(room.id, body);
     return { room: this.view(updated), messages: created };
@@ -252,6 +374,26 @@ export class LocalApi implements Api {
   async switchToReal(roomId: string) {
     const room = this.requireRoom(roomId);
     if (room.mode === 'real') return { room: this.view(room), messages: visibleMessages(room, 'me') };
+    if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '실제 대화 요청은 상대에게 관심을 보낸 사람만 할 수 있어요.');
+    const updated = this.updateRoom(roomId, (r) =>
+      addMessages(
+        startRealChat(requestRealChat(r)),
+        makeMessage('system', '데모 버전에서는 실제 상대의 응답을 테스트용 가상 데이터로 보여 드려요.', 'real', {
+          kind: 'notice',
+          ownerOnly: true,
+        }),
+      ),
+    );
+    this.emit({ type: 'room', roomId });
+    this.simulatePartner(roomId, '');
+    return { room: this.view(updated), messages: visibleMessages(updated, 'me') };
+  }
+
+  /** 데모: 가상 프로필이 보낸 요청을 수락한다. 같은 방에서 실제 대화가 시작된다 */
+  async acceptReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }> {
+    const room = this.requireRoom(roomId);
+    if (room.mode === 'real') return { room: this.view(room), messages: visibleMessages(room, 'me') };
+    if (room.role !== 'partner') throw new ApiError(403, 'not_partner', '요청을 받은 사람만 수락할 수 있어요.');
     const updated = this.updateRoom(roomId, (r) =>
       addMessages(
         startRealChat(r),
@@ -266,13 +408,26 @@ export class LocalApi implements Api {
     return { room: this.view(updated), messages: visibleMessages(updated, 'me') };
   }
 
+  /** 데모: 가상 프로필이 보낸 요청을 거절한다. 방이 닫힌다 */
+  async declineReal(roomId: string): Promise<void> {
+    const room = this.requireRoom(roomId);
+    if (room.role !== 'partner') throw new ApiError(403, 'not_partner', '요청을 받은 사람만 거절할 수 있어요.');
+    if (room.mode === 'real') throw new ApiError(409, 'real_started', '이미 실제 대화가 시작됐어요. 방 나가기를 이용해 주세요.');
+    this.commit({ ...this.state, rooms: this.state.rooms.filter((r) => r.id !== roomId) });
+  }
+
   private simulatePartner(roomId: string, text: string) {
     const room = this.requireRoom(roomId);
     const profile = getMockProfile(room.partnerId)!;
-    const count = room.messages.filter((m) => m.sender === 'partner').length;
+    // 실제 대화에서 상대가 보낸 말만 센다 (요청받은 방의 페르소나 대화는 빼고)
+    const count = room.messages.filter((m) => m.sender === 'partner' && m.phase === 'real').length;
+    const line =
+      room.role === 'partner' && count === 0
+        ? '수락해 주셔서 고마워요! 페르소나랑 이야기해 보니 실제로도 궁금했어요 🙂'
+        : simulatePartnerReply(profile, text, room.role === 'partner' ? Math.max(1, count) : count);
     this.later(() => {
       if (!this.state.rooms.some((r) => r.id === roomId)) return;
-      const m = makeMessage('partner', simulatePartnerReply(profile, text, count), 'real');
+      const m = makeMessage('partner', line, 'real');
       this.updateRoom(roomId, (r) => addMessages(r, m));
       this.emit({ type: 'message', roomId, message: m });
     }, this.delays.partner);
@@ -281,6 +436,54 @@ export class LocalApi implements Api {
   async leave(roomId: string) {
     this.requireRoom(roomId);
     this.commit({ ...this.state, rooms: this.state.rooms.filter((r) => r.id !== roomId) });
+  }
+
+  async block(targetId: string) {
+    this.requireUser();
+    if (!getMockProfile(targetId)) throw new ApiError(404, 'not_found', '상대를 찾을 수 없어요.');
+    this.commit({
+      ...this.state,
+      blocked: this.state.blocked.includes(targetId) ? this.state.blocked : [...this.state.blocked, targetId],
+      rooms: this.state.rooms.filter((r) => r.partnerId !== targetId),
+    });
+  }
+
+  async report(input: { targetId: string; roomId?: string; reason: string; detail?: string }) {
+    this.requireUser();
+    if (!REPORT_REASONS.some((r) => r.id === input.reason)) throw new ApiError(422, 'invalid_reason', '신고 사유를 골라 주세요.');
+    const detail = (input.detail ?? '').trim();
+    if (detail.length > REPORT_DETAIL_MAX) {
+      throw new ApiError(422, 'invalid_detail', `내용은 ${REPORT_DETAIL_MAX}자 이내로 적어 주세요.`);
+    }
+    if (!getMockProfile(input.targetId)) throw new ApiError(404, 'not_found', '상대를 찾을 수 없어요.');
+    const report = { targetId: input.targetId, roomId: input.roomId ?? null, reason: input.reason, detail, createdAt: Date.now() };
+    this.commit({ ...this.state, reports: [...this.state.reports, report] });
+    await this.block(input.targetId);
+  }
+
+  async listBlocks(): Promise<BlockedProfile[]> {
+    this.requireUser();
+    return [...this.state.blocked]
+      .reverse()
+      .map((id) => getMockProfile(id))
+      .filter((p) => p !== undefined)
+      .map((p) => ({
+        profile: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
+        blockedAt: 0,
+      }));
+  }
+
+  async unblock(targetId: string) {
+    this.requireUser();
+    this.commit({ ...this.state, blocked: this.state.blocked.filter((id) => id !== targetId) });
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    this.requireUser();
+    if (this.state.password !== currentPassword) throw new ApiError(403, 'wrong_password', '지금 비밀번호가 맞지 않아요.');
+    if (!/^\d{6,64}$/.test(newPassword)) throw new ApiError(422, 'invalid_password', '비밀번호는 숫자로만 6자리 이상 정해 주세요.');
+    if (newPassword === currentPassword) throw new ApiError(422, 'same_password', '지금과 다른 비밀번호로 정해 주세요.');
+    this.commit({ ...this.state, password: newPassword });
   }
 
   async deleteAll() {
@@ -297,4 +500,11 @@ export class LocalApi implements Api {
       this.listeners.delete(listener);
     };
   }
+}
+
+/** 내 카드로 답하는 데모 페르소나 (가상 프로필과 같은 규칙 기반 응답을 쓴다) */
+function asProfile(user: UserProfile): MockProfile {
+  const hobbies = user.persona.hobbies;
+  const intro = hobbies.length ? `${hobbies.slice(0, 2).join('이랑 ')} 좋아해요.` : '';
+  return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, intro, opener: user.opener || DEFAULT_OPENER, persona: user.persona };
 }

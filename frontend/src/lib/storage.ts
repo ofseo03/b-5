@@ -1,24 +1,43 @@
 import type { ChatRoom, UserProfile } from '../types';
+import type { Refinement } from './refine';
 
 /**
  * 앱 상태는 브라우저 localStorage에만 저장한다 (서버 전송 없음).
- * 저장 항목: 닉네임·동물 캐릭터·페르소나 카드·스와이프 기록·채팅방.
+ * 저장 항목: 닉네임·동물 캐릭터·페르소나 카드·첫마디·구체화 대화·스와이프 기록·채팅방.
  * 실명·연락처 등 실제 개인정보는 받지도, 저장하지도 않는다.
  */
 export interface AppState {
   user: UserProfile | null;
   /** 계정 비밀번호 (숫자) */
   password: string | null;
-  /** 상태 메시지 (한 줄 소개) */
-  status: string;
   /** 넘긴(Yes/No) 프로필 id */
   swiped: { profileId: string; liked: boolean }[];
   rooms: ChatRoom[];
+  /** 페르소나 구체화 대화 기록 (최대 5회) */
+  refinements: Refinement[];
+  /** 오늘(KST) 넘긴 프로필 수 */
+  dailySwipes: { day: string; count: number };
+  /** 차단한 프로필 id */
+  blocked: string[];
+  /** 데모: 가상 프로필이 보낸 실제 대화 요청을 이미 한 번 만들어 보였는지 */
+  demoRequestSeeded: boolean;
+  /** 신고 기록 (데모: 이 기기에만 남는다) */
+  reports: { targetId: string; roomId: string | null; reason: string; detail: string; createdAt: number }[];
 }
 
 const KEY = 'b-five:v1';
 
-export const EMPTY_STATE: AppState = { user: null, password: null, status: '', swiped: [], rooms: [] };
+export const EMPTY_STATE: AppState = {
+  user: null,
+  password: null,
+  swiped: [],
+  rooms: [],
+  refinements: [],
+  blocked: [],
+  reports: [],
+  demoRequestSeeded: false,
+  dailySwipes: { day: '', count: 0 },
+};
 
 export function loadState(): AppState {
   try {
@@ -28,9 +47,13 @@ export function loadState(): AppState {
     return {
       user: parsed.user ?? null,
       password: typeof parsed.password === 'string' ? parsed.password : null,
-      status: typeof parsed.status === 'string' ? parsed.status : '',
       swiped: parsed.swiped ?? [],
       rooms: parsed.rooms ?? [],
+      refinements: parsed.refinements ?? [],
+      blocked: parsed.blocked ?? [],
+      dailySwipes: parsed.dailySwipes ?? { day: '', count: 0 },
+      reports: parsed.reports ?? [],
+      demoRequestSeeded: parsed.demoRequestSeeded ?? false,
     };
   } catch {
     return EMPTY_STATE;

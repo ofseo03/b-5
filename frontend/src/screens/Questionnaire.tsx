@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimalAvatar, StarDust } from '../components/ui';
 import { QUESTIONS } from '../data/questions';
 import { haptic } from '../lib/motion';
-import { detectPersonalInfo } from '../lib/safety';
-import type { AnimalId, PersonaCard } from '../types';
+import type { AnimalId } from '../types';
 import type { Api, FollowUpPrompt, OnboardingQuestion } from '../api/types';
 
 /** 현재 진행 중인 스텝: 메인 질문 또는 백엔드 LLM이 만든 꼬리 질문 */
@@ -41,7 +40,8 @@ export function Questionnaire({
   nickname,
 }: {
   api: Api;
-  onDone: (persona: PersonaCard) => Promise<void> | void;
+  /** 카드가 완성됐을 때 (카드 내용은 화면에 내려오지 않는다) */
+  onDone: () => Promise<void> | void;
   onBack: () => void;
   /** 카드 작성 완료 후 프로필 둘러보기로 이동 */
   onContinue: () => void;
@@ -55,7 +55,6 @@ export function Questionnaire({
   const [typing, setTyping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [piiWarn, setPiiWarn] = useState<string | null>(null);
   const [phase, setPhase] = useState<'chat' | 'writing' | 'done' | 'error'>('chat');
   const timer = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -133,7 +132,7 @@ export function Questionnaire({
           say(result.nextQuestion.title);
         } else {
           setPhase('writing');
-          Promise.resolve(onDone(result.persona))
+          Promise.resolve(onDone())
             .then(() => {
               timer.current = window.setTimeout(() => {
                 timer.current = null;
@@ -158,14 +157,8 @@ export function Questionnaire({
   const sendText = () => {
     const body = text.trim();
     if (!body || typing || busy || !step) return;
-    const pii = detectPersonalInfo(body);
-    if (pii.length > 0) {
-      setPiiWarn(`${pii.join(', ')}(으)로 보이는 내용은 지워 주세요. 페르소나에는 필요하지 않아요.`);
-      return;
-    }
     setMessages((m) => [...m, { id: msgId(), role: 'me', text: body }]);
     setText('');
-    setPiiWarn(null);
     submit(step.kind === 'followUp' ? step.q.questionId : step.q.id, body);
   };
 
@@ -274,7 +267,6 @@ export function Questionnaire({
       </div>
 
       <footer className="chat__footer">
-        {piiWarn && <p className="field__help field__help--error">{piiWarn}</p>}
         {serverError && <p className="field__help field__help--error">{serverError}</p>}
 
         <form
@@ -292,7 +284,6 @@ export function Questionnaire({
             placeholder={placeholder}
             onChange={(e) => {
               setText(e.target.value);
-              if (piiWarn) setPiiWarn(null);
             }}
             aria-label="답변 입력"
           />

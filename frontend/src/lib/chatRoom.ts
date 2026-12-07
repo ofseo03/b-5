@@ -62,14 +62,19 @@ export function startRealChat(room: ChatRoom, now = Date.now()): ChatRoom {
 }
 
 /**
- * 대화 공개 규칙
- * - 본인(me): 모든 메시지를 본다.
- * - 상대(partner): 실제 대화가 시작되기 전에는 아무것도 볼 수 없다.
- *   실제 대화가 시작되면 페르소나 대화를 포함한 기록을 볼 수 있다.
+ * 대화 공개 규칙 (백엔드 domain/visibility.ts와 같음)
+ * - 본인(me, 말을 건 사람): 모든 메시지를 본다.
+ * - 상대(partner, 페르소나의 주인): 실제 대화를 요청받기 전에는 아무것도 볼 수 없다.
+ *   요청받은 뒤에는 페르소나 대화를 보고 수락·거절을 정하고, 실제 대화가 시작된 뒤에도 계속 본다.
  *   단, 본인에게만 띄운 안내(ownerOnly)는 계속 비공개.
  */
 export function visibleMessages(room: ChatRoom, viewer: Viewer): ChatMessage[] {
   if (viewer === 'me') return room.messages;
-  if (room.mode !== 'real') return [];
+  if (room.mode !== 'real' && !room.realRequestedAt) return [];
   return room.messages.filter((m) => !m.ownerOnly);
+}
+
+/** 같은 채팅방에서 실제 대화를 요청한다. 이때부터 상대도 페르소나 대화를 볼 수 있다 */
+export function requestRealChat(room: ChatRoom, now = Date.now()): ChatRoom {
+  return room.realRequestedAt ? room : { ...room, realRequestedAt: now };
 }
