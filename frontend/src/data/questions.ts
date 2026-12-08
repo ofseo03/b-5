@@ -28,8 +28,8 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: 'conflict',
-    title: '의견이 다를 때 나는 보통…',
-    textPlaceholder: '예: 생각을 정리한 뒤 이야기하는 편이에요',
+    title: '누군가와 갈등이 있었을 때, 어떻게 해결해요?',
+    textPlaceholder: '예: 바로 말하기보다 생각을 정리했다가 나중에 차분히 이야기해요',
   },
   {
     id: 'ideal',
