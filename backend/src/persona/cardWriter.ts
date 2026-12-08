@@ -160,8 +160,8 @@ export function sectionSystemPrompt(input: SectionInput): string {
           '- 새로 드러난 내용이 없으면 빈 값으로 답한다 (목록은 [], 문장은 "").',
         ]
       : LIST_SECTIONS.has(input.section)
-        ? [`- 지금까지의 ${input.section} 초안에 있는 문장은 다시 쓰거나 다듬지 않는다. 이번 답변에서 새로 드러난 내용만 새 문장으로 쓴다 (기존 문장 뒤에 덧붙여진다).`]
-        : [`- 지금까지의 ${input.section} 초안이 있다면 그 내용과 합쳐 중복 없이 정리한다.`]),
+        ? ['- 초안에서 이 섹션에 이미 있는 문장은 다시 쓰거나 다듬지 않는다. 이번 답변에서 새로 드러난 내용만 새 문장으로 쓴다 (기존 문장 뒤에 덧붙여진다).']
+        : ['- 초안에서 이 섹션에 이미 내용이 있다면 그 내용과 합쳐 중복 없이 정리한다.']),
     followUpRule,
     '',
     LIST_SECTIONS.has(input.section)
