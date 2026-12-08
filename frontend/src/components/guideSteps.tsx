@@ -159,7 +159,7 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
   {
     id: 'close',
     title: '✕ 닫기',
-    body: <p>대화방을 닫고 원래 화면인 프로필 둘러보기로 바로 돌아가요.</p>,
+    body: <p>맨 아래 ✕를 누르면 대화방을 닫고 원래 화면인 프로필 둘러보기로 바로 돌아가요.</p>,
     target: 'chat-close',
     optional: true,
   },
@@ -203,7 +203,7 @@ export const CHAT_REQUEST_STEPS: TourStep[] = [
   {
     id: 'close',
     title: '✕ 닫기',
-    body: <p>대화방을 닫고 원래 화면인 프로필 둘러보기로 바로 돌아가요.</p>,
+    body: <p>맨 아래 ✕를 누르면 대화방을 닫고 원래 화면인 프로필 둘러보기로 바로 돌아가요.</p>,
     target: 'chat-close',
     optional: true,
   },
@@ -235,7 +235,7 @@ export const CHAT_REAL_STEPS: TourStep[] = [
   {
     id: 'close',
     title: '✕ 닫기',
-    body: <p>대화방을 닫고 원래 화면인 프로필 둘러보기로 바로 돌아가요.</p>,
+    body: <p>맨 아래 ✕를 누르면 대화방을 닫고 원래 화면인 프로필 둘러보기로 바로 돌아가요.</p>,
     target: 'chat-close',
     optional: true,
   },

@@ -2504,11 +2504,12 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
 .tour-edge--left {
   background: linear-gradient(to right, rgb(var(--danger-rgb) / 0.75), rgb(var(--danger-rgb) / 0.18) 45%, transparent 75%);
 }
+/* 위·아래도 좌우와 같이 '미는 쪽' 가장자리가 물든다: 아래로 밀면 아래쪽, 위로 밀면 위쪽 */
 .tour-edge--down {
-  background: linear-gradient(to bottom, rgb(var(--ai-rgb) / 0.7), rgb(var(--ai-rgb) / 0.16) 40%, transparent 70%);
+  background: linear-gradient(to top, rgb(var(--ai-rgb) / 0.7), rgb(var(--ai-rgb) / 0.16) 40%, transparent 70%);
 }
 .tour-edge--up {
-  background: linear-gradient(to top, rgb(var(--primary-rgb) / 0.7), rgb(var(--primary-rgb) / 0.16) 40%, transparent 70%);
+  background: linear-gradient(to bottom, rgb(var(--primary-rgb) / 0.7), rgb(var(--primary-rgb) / 0.16) 40%, transparent 70%);
 }
 .tour-edge.is-flash {
   animation: tour-edge-flash 700ms var(--ease-out) both;
@@ -2695,7 +2696,7 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
   height: 36px;
   margin-top: 0;
 }
-/* 대화방 머리줄 아이콘 버튼(?, ⋯, ✕): 같은 크기로 */
+/* 대화방 머리줄 아이콘 버튼(?, ⋯): 같은 크기로 */
 .chat__icon-btn {
   min-width: 36px;
   padding-left: 0;

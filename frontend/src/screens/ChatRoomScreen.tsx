@@ -265,6 +265,23 @@ export function ChatRoomScreen({
   const stampDir = dragX > 16 ? 'yes' : dragX < -16 ? 'no' : null;
   const stampProgress = Math.min(1, Math.max(0, (Math.abs(dragX) - 16) / (SWIPE_THRESHOLD - 16)));
 
+  // ✕ 닫기: 머리줄이 아니라 화면 맨 아래(입력칸·수락/거절 바 밑)에 둔다.
+  // 내 카드·대화방 목록과 같은 동그라미 X 모양으로 맞추고, 누르면 프로필 둘러보기로 돌아간다.
+  const closeButton = (
+    <button
+      type="button"
+      className="round-close round-close--inline"
+      data-tour="chat-close"
+      onClick={onClose}
+      aria-label="대화방 닫고 프로필 둘러보기로 돌아가기"
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+        <line x1="6" y1="6" x2="18" y2="18" />
+        <line x1="18" y1="6" x2="6" y2="18" />
+      </svg>
+    </button>
+  );
+
   return (
     <div className="chat">
       <GuideTour
@@ -303,14 +320,6 @@ export function ChatRoomScreen({
         </button>
         <button className="btn btn--ghost btn--sm chat__icon-btn" data-tour="chat-menu" onClick={() => setSheet('menu')} aria-label="메뉴">
           ⋯
-        </button>
-        <button
-          className="btn btn--ghost btn--sm chat__icon-btn"
-          data-tour="chat-close"
-          onClick={onClose}
-          aria-label="대화방 닫고 프로필 둘러보기로 돌아가기"
-        >
-          ✕
         </button>
       </header>
 
@@ -483,6 +492,7 @@ export function ChatRoomScreen({
             전송
           </button>
         </form>
+        {closeButton}
       </footer>
       )}
 
@@ -498,6 +508,7 @@ export function ChatRoomScreen({
               수락 →
             </button>
           </div>
+          {closeButton}
         </footer>
       )}
 
