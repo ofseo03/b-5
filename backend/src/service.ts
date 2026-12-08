@@ -8,7 +8,7 @@ import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import { hasAssertiveLabel } from './domain/safety.js';
 import { GENDERS, type AnimalId, type Gender, type MockProfile, type Question } from './domain/types.js';
 import { canSee, canSeeRoom } from './domain/visibility.js';
-import { QUESTION_SECTION, type CardWriter, type RefineQuestion, type Section, type SectionResult } from './persona/cardWriter.js';
+import { QUESTION_SECTION, type CardWriter, type RefineQuestion, type Section, type SectionInput, type SectionResult } from './persona/cardWriter.js';
 import type { PersonaEngine } from './persona/engine.js';
 import { LoginLimiter } from './loginLimiter.js';
 import type { Moderator } from './moderation.js';
@@ -241,6 +241,7 @@ export class BFiveService {
 
     let question: { id: string; title: string };
     let section: Section;
+    let previous: SectionInput['previous'];
     this.validateAnswer(answer);
     if (draft.pendingFollowUp) {
       // 꼬리 질문에 대한 답변 차례
@@ -248,7 +249,12 @@ export class BFiveService {
         throw new HttpError(422, 'invalid_answer', '지금은 꼬리 질문에 답해 주세요.');
       }
       question = { id: draft.pendingFollowUp.questionId, title: draft.pendingFollowUp.text };
-      section = QUESTION_SECTION[answer.questionId.replace(/_more$/, '')];
+      const mainId = answer.questionId.replace(/_more$/, '');
+      section = QUESTION_SECTION[mainId];
+      // 처음 답변은 꼬리 질문을 받느라 카드에 반영되지 않았다: 함께 넘겨 두 답을 합쳐 쓰게 한다
+      const mainQuestion = QUESTIONS.find((q) => q.id === mainId);
+      const mainAnswer = draft.answers.find((a) => a.questionId === mainId);
+      if (mainQuestion && mainAnswer) previous = { question: { id: mainQuestion.id, title: mainQuestion.title }, answer: mainAnswer };
     } else {
       const next = QUESTIONS.find((q) => !draft.answers.some((a) => a.questionId === q.id));
       if (!next) throw new HttpError(409, 'onboarding_done', '온보딩 질문에 모두 답했어요.');
@@ -265,7 +271,7 @@ export class BFiveService {
 
     let result: SectionResult;
     try {
-      result = await this.cardWriter.writeSection({ question, answer, section, draft: draft.card, allowFollowUp });
+      result = await this.cardWriter.writeSection({ question, answer, section, draft: draft.card, allowFollowUp, previous });
     } catch (err) {
       // 카드 작성 실패 원인을 그대로 클라이언트에 노출한다
       throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '페르소나 카드 작성에 실패했어요.');

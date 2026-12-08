@@ -60,12 +60,21 @@ export interface SectionInput {
   allowFollowUp: boolean;
   /** 'refine': 구체화 대화. 기존 내용은 두고, 이번 답변에서 새로 드러난 내용만 쓴다 */
   mode?: 'refine';
+  /**
+   * 꼬리 질문에 답할 때: 꼬리 질문을 낳은 처음 질문과 답변.
+   * 처음 답변은 꼬리 질문을 받느라 카드에 반영되지 않았으므로 함께 넘겨 두 답을 합쳐 쓰게 한다.
+   */
+  previous?: { question: { id: string; title: string }; answer: Answer };
 }
 
 /** 유저 프롬프트: 질문과 답변을 정리해 넘긴다 */
 export function buildSectionPrompt(input: SectionInput): string {
   const question = input.question;
+  const previous = input.previous
+    ? [`## 처음 질문 (${input.previous.question.id})`, input.previous.question.title, '', '## 처음 질문에 대한 답변', input.previous.answer.text, '']
+    : [];
   return [
+    ...previous,
     `## 질문 (${question.id})`,
     question.title,
     '',
@@ -138,6 +147,9 @@ export function sectionSystemPrompt(input: SectionInput): string {
     '- 답변에 없는 사실(직업, 나이, 사는 곳, 외모 등)을 지어내지 않는다.',
     '- 단정하기보다 답변에 근거해 쓴다.',
     ...SENTENCE_RULES,
+    ...(input.previous
+      ? ['- 이번 질문은 처음 답변이 모호해서 던진 꼬리 질문이다. 처음 답변은 아직 카드에 반영되지 않았다. 처음 답변과 이번 답변을 함께 보고, 두 답에서 드러난 내용을 모두 담아 쓴다.']
+      : []),
     ...(input.mode === 'refine'
       ? [
           '- 기존 카드 내용은 다시 쓰거나 고치지 않는다. 이번 답변에서 새로 드러난 내용만 쓴다.',

@@ -202,8 +202,9 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
 
     it('답변이 불명확하면 꼬리 질문이 끼어들고, 답하면 다음 질문으로 진행한다', async () => {
+      const requests: Array<{ system: string; messages: Array<{ content: string }> }> = [];
       const followUpApp = createApp(
-        new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriterWithFollowUp()),
+        new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriterWithFollowUp(requests)),
         new TokenSigner('t'),
       );
       const { auth } = await signUp(followUpApp);
@@ -215,6 +216,16 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const second = await answerOnboarding(followUpApp, auth, { questionId: 'weekend_more', text: '요즘은 소설을 많이 읽어요' }).expect(200);
       expect(second.body.step).toBe('question');
       expect(second.body.nextQuestion.id).toBe('social');
+
+      // 꼬리 질문 답변으로 카드를 쓸 때 처음 질문과 처음 답변도 함께 넘긴다 (처음 답변은 아직 카드에 없다)
+      const followUpRequest = requests[1];
+      expect(followUpRequest.messages[0].content).toContain('## 처음 질문 (weekend)');
+      expect(followUpRequest.messages[0].content).toContain(ANSWERS[0].text);
+      expect(followUpRequest.messages[0].content).toContain('## 질문 (weekend_more)');
+      expect(followUpRequest.messages[0].content).toContain('요즘은 소설을 많이 읽어요');
+      expect(followUpRequest.system).toContain('처음 답변과 이번 답변을 함께 보고');
+      // 메인 질문 요청에는 처음 질문 항목이 없다
+      expect(requests[0].messages[0].content).not.toContain('## 처음 질문');
 
       // 나머지 질문 진행 → 완성
       for (const answer of ANSWERS.slice(1)) {
