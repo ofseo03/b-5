@@ -18,7 +18,7 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: 'newhobby',
-    title: '아직 안 해 봤지만 해 보고 싶은 게 있어요? 왜 끌리는지도 알려 주세요.',
+    title: '아직 안 해 봤지만 해 보고 싶은 게 있어요? 그 이유도 알려 주세요.',
     textPlaceholder: '예: 도자기 공방에 가 보고 싶어요. 손으로 뭘 만드는 게 재밌어 보여서요',
   },
   {
