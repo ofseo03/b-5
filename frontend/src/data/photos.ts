@@ -100,3 +100,9 @@ export function findPhoto(path: string | null | undefined): ProfilePhoto | null 
 export function avatarTint(photo: string | null | undefined, animal: AnimalId | null | undefined): string {
   return findPhoto(photo)?.tint ?? getAnimal(animal).color;
 }
+
+/** 그 성별의 사진 중 하나를 무작위로 고른다. 지금 고른 사진(current)은 빼서 누를 때마다 바뀌게 한다 */
+export function randomPhoto(gender: Gender, current: string | null = null, random: () => number = Math.random): string {
+  const pool = photosFor(gender).filter((p) => p.path !== current);
+  return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))].path;
+}

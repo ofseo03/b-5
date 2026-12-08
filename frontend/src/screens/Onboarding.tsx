@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties } from 'react';
-import { findPhoto, photosFor } from '../data/photos';
+import { findPhoto, photosFor, randomPhoto } from '../data/photos';
 import { ProfileAvatar, StarDust, ThemeToggle, photoSrc } from '../components/ui';
 import {
   DRAG_SLOP,
@@ -387,14 +387,26 @@ export function Onboarding({
           {gender ? (
             <>
               {/* 고른 사진을 크게: 둘러보기·대화방에서 상대에게 이렇게 보인다 */}
-              <div className="photo-pick__preview" aria-hidden>
+              <div className="photo-pick__preview">
                 {photo ? (
-                  <span key={photo} className="photo-pick__preview-pick">
+                  <span key={photo} className="photo-pick__preview-pick" aria-hidden>
                     <ProfileAvatar photo={photo} size={84} />
                   </span>
                 ) : (
-                  <span className="photo-pick__placeholder">?</span>
+                  <span className="photo-pick__placeholder" aria-hidden>?</span>
                 )}
+                {/* 고르기 어려우면 그 성별의 사진 중 하나를 무작위로 (지금 고른 사진은 빼고) */}
+                <button
+                  type="button"
+                  className="photo-pick__random"
+                  onClick={() => {
+                    haptic(8);
+                    setPhoto(randomPhoto(gender, photo));
+                  }}
+                  aria-label="프로필 사진 랜덤으로 고르기"
+                >
+                  <span aria-hidden>🎲</span> 랜덤
+                </button>
               </div>
               <div className={`photo-grid${photo ? ' has-selection' : ''}`} role="radiogroup" aria-label="프로필 사진 선택">
                 {photosFor(gender).map((p, i) => {

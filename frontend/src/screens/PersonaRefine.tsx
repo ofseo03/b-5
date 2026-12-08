@@ -35,11 +35,18 @@ export function PersonaRefine({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  /** 답변 입력창: 보내고 나서도 포커스를 지켜 휴대폰 키보드가 닫히지 않게 한다 */
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, busy]);
+
+  // 다음 질문이 나오면 바로 이어서 쓸 수 있게 입력창에 포커스를 준다
+  useEffect(() => {
+    if (!busy && state?.question) inputRef.current?.focus({ preventScroll: true });
+  }, [busy, state]);
 
   const say = (...lines: string[]) =>
     setMessages((m) => [...m, ...lines.map((line) => ({ id: msgId(), role: 'bot' as const, text: line }))]);
@@ -76,6 +83,8 @@ export function PersonaRefine({
     if (!body || busy || !state?.question) return;
     setMessages((m) => [...m, { id: msgId(), role: 'me', text: body }]);
     setText('');
+    // 전송한 뒤에도 키보드가 열려 있도록 (누른 그 순간에 포커스를 지켜야 휴대폰이 키보드를 닫지 않는다)
+    inputRef.current?.focus({ preventScroll: true });
     setError(null);
     setBusy(true);
     let answered = false;
@@ -171,18 +180,26 @@ export function PersonaRefine({
               send();
             }}
           >
+            {/* 다음 질문을 기다리는 동안에도 입력창을 끄지 않는다 (끄면 포커스가 빠져 키보드가 닫힌다). 전송만 막는다 */}
             <input
+              ref={inputRef}
               className="input composer__input"
               value={text}
               maxLength={TEXT_MAX}
-              disabled={busy}
               placeholder="답변 입력"
+              enterKeyHint="send"
               onChange={(e) => {
                 setText(e.target.value);
                 }}
               aria-label="답변 입력"
             />
-            <button className="btn btn--primary composer__send" type="submit" disabled={busy || !text.trim()}>
+            <button
+              className="btn btn--primary composer__send"
+              type="submit"
+              disabled={busy || !text.trim()}
+              // 전송 버튼을 눌러도 포커스가 입력창에 남게 한다
+              onMouseDown={(e) => e.preventDefault()}
+            >
               전송
             </button>
           </form>

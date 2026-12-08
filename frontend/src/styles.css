@@ -742,6 +742,7 @@ p {
 /* ---------- 프로필 사진 고르기 (회원가입) ---------- */
 /* 고른 성별의 사람 캐릭터 30장을 원형 썸네일 격자로. 위에는 고른 사진을 크게 보여 준다 */
 .photo-pick__preview {
+  position: relative;
   display: grid;
   place-items: center;
   height: 96px;
@@ -765,6 +766,31 @@ p {
   color: var(--muted);
   font-size: 26px;
   font-weight: 800;
+}
+/* 랜덤으로 고르기: 큰 미리보기 오른쪽 아래 작은 알약 버튼 */
+.photo-pick__random {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: var(--wheel-shadow);
+  transition: transform var(--dur-fast) ease;
+}
+.photo-pick__random:active {
+  transform: scale(0.94);
+}
+.photo-pick__random:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 .photo-grid {
   display: grid;
