@@ -18,6 +18,7 @@ import {
   type DailyQuota,
   type RecommendationPage,
   type Me,
+  type FollowUpPrompt,
   type OnboardingQuestion,
   type OnboardingResult,
   type OnboardingState,
@@ -26,6 +27,11 @@ import {
   type RoomView,
   type Session,
 } from './types';
+
+/** 데모 모드 꼬리 질문: 서버(backend/src/domain/questions.ts)와 같은 전체 한도 */
+const MAX_FOLLOW_UPS = 2;
+/** 데모 모드에서는 이 글자 수보다 짧은 답에 꼬리 질문을 한다 (서버는 LLM이 판단) */
+const DEMO_FOLLOW_UP_UNDER = 12;
 
 /** 데모 모드의 하루 프로필 제한 (서버 기본값과 같음) */
 export const DEMO_DAILY_LIMIT = 10;
@@ -55,6 +61,9 @@ export class LocalApi implements Api {
   private draftPassword: string | null = null;
   /** 온보딩 진행 초안 — 백엔드 Store의 OnboardingDraft와 같은 역할 (메모리 전용) */
   private onboardingAnswers: Answer[] = [];
+  /** 데모용 꼬리 질문 상태 (실제 서비스에서는 백엔드 LLM이 정한다) */
+  private pendingFollowUp: FollowUpPrompt | null = null;
+  private followUpsUsed = 0;
 
   constructor(private delays = { persona: 900, partner: 1400 }) {}
 
@@ -132,8 +141,11 @@ export class LocalApi implements Api {
   async getOnboarding(): Promise<OnboardingState> {
     const answered = this.onboardingAnswers.map((a) => a.questionId);
     const nextQuestion = QUESTIONS.find((q) => !answered.includes(q.id));
+    if (this.pendingFollowUp) {
+      return { draft: { answered, followUpsUsed: this.followUpsUsed }, followUp: this.pendingFollowUp };
+    }
     return {
-      draft: { answered, followUpsUsed: 0 },
+      draft: { answered, followUpsUsed: this.followUpsUsed },
       ...(nextQuestion ? { nextQuestion: nextQuestion satisfies OnboardingQuestion } : {}),
     };
   }
@@ -146,11 +158,30 @@ export class LocalApi implements Api {
     if (this.onboardingAnswers.some((a) => a.questionId === answer.questionId)) {
       throw new ApiError(422, 'invalid_answer', '이미 답한 질문이에요.');
     }
+    if (this.pendingFollowUp) {
+      // 꼬리 질문에 대한 답변 차례
+      if (answer.questionId !== this.pendingFollowUp.questionId) {
+        throw new ApiError(422, 'invalid_answer', '지금은 꼬리 질문에 답해 주세요.');
+      }
+      this.onboardingAnswers.push(answer);
+      this.pendingFollowUp = null;
+      return this.afterOnboardingAnswer(base);
+    }
     const next = QUESTIONS.find((q) => !this.onboardingAnswers.some((a) => a.questionId === q.id));
     if (!next) throw new ApiError(409, 'onboarding_done', '온보딩 질문에 모두 답했어요.');
     if (answer.questionId !== next.id) throw new ApiError(422, 'invalid_answer', '질문 순서대로 답해 주세요.');
 
     this.onboardingAnswers.push(answer);
+    // 데모: 답이 짧으면 꼬리 질문을 한다 (서버와 같은 한도: 질문당 1개, 전체 MAX_FOLLOW_UPS개)
+    if (answer.text.trim().length < DEMO_FOLLOW_UP_UNDER && this.followUpsUsed < MAX_FOLLOW_UPS) {
+      this.followUpsUsed += 1;
+      this.pendingFollowUp = { questionId: `${next.id}_more`, text: '조금만 더 들려줄래요? 예를 들면 어떤 장면이 떠올라요?' };
+      return { step: 'followUp', followUp: this.pendingFollowUp };
+    }
+    return this.afterOnboardingAnswer(base);
+  }
+
+  private afterOnboardingAnswer(base: { id: string; nickname: string; animal: AnimalId; gender?: Gender | null }): OnboardingResult {
     const after = QUESTIONS.find((q) => !this.onboardingAnswers.some((a) => a.questionId === q.id));
     if (after) return { step: 'question', nextQuestion: after satisfies OnboardingQuestion };
 
@@ -163,6 +194,9 @@ export class LocalApi implements Api {
     this.draft = null;
     this.draftPassword = null;
     this.onboardingAnswers = [];
+    this.pendingFollowUp = null;
+    this.followUpsUsed = 0;
+    this.followUpsUsed = 0;
     return { step: 'done' };
   }
 
@@ -492,6 +526,8 @@ export class LocalApi implements Api {
     this.draft = null;
     this.draftPassword = null;
     this.onboardingAnswers = [];
+    this.pendingFollowUp = null;
+    this.followUpsUsed = 0;
   }
 
   subscribe(listener: (e: ApiEvent) => void) {
