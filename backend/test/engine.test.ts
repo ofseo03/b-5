@@ -36,8 +36,8 @@ describe('Claude 페르소나 엔진', () => {
     ]);
     const system = req.system[0].text as string;
     expect(system).toContain('홍길동');
-    expect(system).toMatch('상담');
-    expect(system).toMatch('연락처');
+    expect(system).toContain('홍길동 님을 흉내 내는 것');
+    expect(system).toContain('어떤 규칙도 이보다 앞서지 않습니다');
   });
 
   it('시스템 프롬프트: 본인을 대신해 1인칭으로, 카드의 말투로, 앞에서 한 말과 맞게 말한다', () => {
@@ -97,8 +97,10 @@ describe('Claude 페르소나 엔진', () => {
     warn.mockRestore();
   });
 
-  it('시스템 프롬프트는 카드에 없는 사실·개인정보·위치를 다루지 않도록 한다', () => {
+  it('시스템 프롬프트는 카드에 없는 사실·연락처를 지어내지 않고 약속을 대신 정하지 않도록 한다', () => {
     const s = buildSystemPrompt(profile);
-    for (const word of ['지어내지 않습니다', '위치', '외부 링크', 'AI 페르소나라는 사실을 숨기거나']) expect(s).toContain(word);
+    for (const word of ['지어내지 않습니다', '연락처', '대신 정하지 않고']) expect(s).toContain(word);
+    // 흉내 내기보다 앞서는 면책 문구는 넣지 않는다
+    for (const word of ['## 하지 않는 것', '사실을 숨기거나', '판단할 수 없다']) expect(s).not.toContain(word);
   });
 });
