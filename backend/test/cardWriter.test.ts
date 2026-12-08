@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { TokenSigner } from '../src/auth.js';
 import { createApp } from '../src/app.js';
-import { ClaudeCardWriter, sectionSystemPrompt } from '../src/persona/cardWriter.js';
+import { ClaudeCardWriter, buildSectionPrompt, refineQuestionSystemPrompt, sectionSystemPrompt } from '../src/persona/cardWriter.js';
 import { MockPersonaEngine } from '../src/persona/engine.js';
 import { BFiveService, applySection } from '../src/service.js';
 import type Anthropic from '@anthropic-ai/sdk';
 import { MemoryStore } from '../src/store/memoryStore.js';
-import { ANSWERS, answerOnboarding, signUp } from './helpers.js';
+import { ANSWERS, answerOnboarding, makeCardWriter, signUp } from './helpers.js';
 
 const EMPTY = { hobbies: [], personality: [], tone: '', values: [], ideal: '' };
 
@@ -91,9 +91,54 @@ describe('카드 작성 프롬프트', () => {
     expect(of('hobbies')).toContain('(문자열 배열, 문장들을 합쳐 240자 이내)');
     expect(of('personality')).toContain('(문자열 배열, 문장들을 합쳐 160자 이내)');
     expect(of('values')).toContain('(문자열 배열, 문장들을 합쳐 240자 이내)');
-    expect(of('tone')).toContain('(문자열 하나, 80자 이내)');
+    expect(of('tone')).toContain('(문자열 하나, 120자 이내)');
+    expect(of('tone', 'refine')).toContain('(문자열 하나, 80자 이내)');
     expect(of('ideal')).toContain('(문자열 하나, 80자 이내)');
     expect(of('hobbies', 'refine')).toContain('(문자열 배열, 문장들을 합쳐 160자 이내)');
     for (const section of ['hobbies', 'personality', 'values', 'tone', 'ideal']) expect(of(section)).not.toMatch(/\d+~\d+개|최대 \d+개/);
+  });
+
+  it('말투는 답변 내용이 아니라 직접 쓴 답변 원문의 글투에서 뽑고, 말투 질문의 답은 상대에게 바라는 선호로 다룬다', () => {
+    const input = {
+      question: { id: 'tone', title: '대화할 때 어떤 말투가 편해요?' },
+      answer: { questionId: 'tone', text: '다정한 말투가 편해요' },
+      section: 'tone' as const,
+      draft: {},
+      allowFollowUp: false,
+      samples: ['주말엔 걍 집에서 넷플 봄 ㅋㅋ', '다정한 말투가 편해요'],
+    };
+    const system = sectionSystemPrompt(input as Parameters<typeof sectionSystemPrompt>[0]);
+    expect(system).toContain('글투를 프로파일링');
+    expect(system).toContain('선호이지 이 사람의 말투가 아니다');
+    const user = buildSectionPrompt(input as Parameters<typeof buildSectionPrompt>[0]);
+    expect(user).toContain('## 이 사람이 직접 쓴 답변 원문 (말투를 뽑을 자료)\n- 주말엔 걍 집에서 넷플 봄 ㅋㅋ\n- 다정한 말투가 편해요');
+    // 다른 섹션에는 원문 묶음을 싣지 않는다
+    expect(buildSectionPrompt({ ...input, section: 'hobbies', samples: undefined } as Parameters<typeof buildSectionPrompt>[0])).not.toContain('답변 원문');
+  });
+
+  it('사람을 특정할 수 있는 정보는 답변에 있어도 카드에 옮기지 않게 한다', () => {
+    const prompt = sectionSystemPrompt({
+      question: { id: 'weekend', title: '쉬는 날엔 주로 어떻게 보내요?' },
+      answer: { questionId: 'weekend', text: '회사 근처에서 운동해요' },
+      section: 'hobbies',
+      draft: {},
+      allowFollowUp: false,
+    } as Parameters<typeof sectionSystemPrompt>[0]);
+    expect(prompt).toContain('사람을 특정할 수 있는 정보는 답변에 있어도 카드에 옮기지 않는다');
+  });
+
+  it('구체화 질문은 말투를 직접 묻지 않는다', () => {
+    expect(refineQuestionSystemPrompt()).toContain("말투를 직접 묻지 말고");
+  });
+
+  it('가입 질문의 말투 섹션을 쓸 때 앞 답변들의 원문을 함께 넘긴다', async () => {
+    const requests: Array<{ system: string; messages: Array<{ content: string }> }> = [];
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(requests)), new TokenSigner('t'));
+    const { auth } = await signUp(app);
+    for (const answer of ANSWERS) await answerOnboarding(app, auth, answer).expect(200);
+    const tone = requests.find((r) => r.system.includes('이번에 작성할 섹션: tone'))!;
+    for (const answer of ANSWERS.slice(0, 3)) expect(tone.messages[0].content).toContain(`- ${answer.text}`);
+    const hobbies = requests.find((r) => r.system.includes('이번에 작성할 섹션: hobbies'))!;
+    expect(hobbies.messages[0].content).not.toContain('답변 원문');
   });
 });

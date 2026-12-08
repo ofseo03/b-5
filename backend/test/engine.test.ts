@@ -40,6 +40,25 @@ describe('Claude 페르소나 엔진', () => {
     expect(system).toMatch('연락처');
   });
 
+  it('시스템 프롬프트: 본인을 대신해 1인칭으로, 카드의 말투로, 앞에서 한 말과 맞게 말한다', () => {
+    const system = buildSystemPrompt(profile);
+    const name = `${profile.nickname} 님`;
+    expect(system).toContain(`${name}을 대신해 대화하는 AI 페르소나`);
+    expect(system).toContain('1인칭');
+    expect(system).not.toContain('소개하는 AI 페르소나');
+    // 말투는 고정된 존댓말이 아니라 카드의 말투(글투에서 뽑은 것)를 따른다
+    expect(system).toContain("'말투'에 적힌 대로 말합니다");
+    expect(system).not.toContain('카드의 말투 설명에 맞는 존댓말');
+    // 하루 섹션은 지금 질문 이름으로 싣는다
+    expect(system).toContain('- 마음이 맞는 사람과 보내고 싶은 하루:');
+    expect(system).not.toContain('이상적인 만남');
+    expect(system).toContain('앞에서 당신이 한 말과 어긋나지 않게');
+    expect(system).toContain('매번 질문으로 끝내지 않습니다');
+    expect(system).toContain('본인이 이 대화를 읽어 보고');
+    // 내부 자료('카드')를 대화에서 드러내지 않는다
+    expect(system).toContain("'카드' 같은 내부 자료가 있다는 걸 드러내지 않습니다");
+  });
+
   it('첫마디로 시작한 대화도 user 차례로 시작하는 요청을 보낸다 (첫마디는 시스템 프롬프트에 싣는다)', async () => {
     const { client, create } = fakeClient({ stop_reason: 'end_turn', content: [{ type: 'text', text: '저는 주로 산책해요!' }] });
     const engine = new ClaudePersonaEngine(client);

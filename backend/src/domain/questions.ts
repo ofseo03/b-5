@@ -21,7 +21,7 @@ export const QUESTIONS: Question[] = [
   {
     id: 'tone',
     title: '대화할 때 어떤 말투가 편해요?',
-    helper: '내 AI 페르소나가 이 말투로 대화해요.',
+    helper: '상대가 어떤 말투로 말해 주면 편한지 적어 주세요.',
     textPlaceholder: '예: 다정하고 부드러운 말투가 편해요',
   },
   {

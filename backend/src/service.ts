@@ -265,7 +265,9 @@ export class BFiveService {
 
     let result: SectionResult;
     try {
-      result = await this.cardWriter.writeSection({ question, answer, section, draft: draft.card, allowFollowUp });
+      // 말투는 답변 내용이 아니라 글투에서 뽑는다: 지금까지 직접 쓴 답변 원문을 모두 넘긴다
+      const samples = section === 'tone' ? draft.answers.map((a) => a.text) : undefined;
+      result = await this.cardWriter.writeSection({ question, answer, section, draft: draft.card, allowFollowUp, samples });
     } catch (err) {
       // 카드 작성 실패 원인을 그대로 클라이언트에 노출한다
       throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '페르소나 카드 작성에 실패했어요.');
@@ -353,6 +355,8 @@ export class BFiveService {
         draft: card,
         allowFollowUp: false,
         mode: 'refine',
+        // 말투는 글투에서 뽑는다: 추가 대화에서 쓴 답변 원문을 모두 넘긴다
+        samples: pending.section === 'tone' ? [...list.flatMap((r) => (r.answer ? [r.answer] : [])), answer.text] : undefined,
       });
     } catch (err) {
       throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '페르소나 카드 작성에 실패했어요.');

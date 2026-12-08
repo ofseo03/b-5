@@ -60,6 +60,11 @@ export interface SectionInput {
   allowFollowUp: boolean;
   /** 'refine': 구체화 대화. 기존 내용은 두고, 이번 답변에서 새로 드러난 내용만 쓴다 */
   mode?: 'refine';
+  /**
+   * 말투(tone) 섹션을 쓸 때: 이 사람이 지금까지 직접 쓴 답변 원문들.
+   * 말투는 답변 내용이 아니라 글투에서 뽑는다 (AI 페르소나가 이 사람처럼 말하는 데 쓴다).
+   */
+  samples?: string[];
 }
 
 /** 유저 프롬프트: 질문과 답변을 정리해 넘긴다 */
@@ -72,6 +77,9 @@ export function buildSectionPrompt(input: SectionInput): string {
     '## 사용자의 답변',
     input.answer.text,
     '',
+    ...(input.samples?.length
+      ? ['## 이 사람이 직접 쓴 답변 원문 (말투를 뽑을 자료)', ...input.samples.map((text) => `- ${text}`), '']
+      : []),
     '## 지금까지 작성된 카드 초안',
     ...Object.entries(input.draft).map(([section, content]) =>
       `- ${section}: ${Array.isArray(content) ? content.join(' / ') : content}`,
@@ -85,16 +93,19 @@ const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
 /**
  * 한 번의 답변으로 쓰는 분량 (글자 수). 모든 섹션을 글자 수로 정한다.
  * 목록 섹션은 문장들의 글자 수를 더한 값이고, 섹션 전체 한도는 domain/refine.ts가 지킨다
- * (성격은 질문 두 개가 나눠 채우므로 가입 한도 320자의 절반씩).
+ * (성격은 질문 두 개가 나눠 채우므로 가입 한도 320자의 절반씩. 말투는 구체화 대화로 80자를 더해도 한도 200자 안에 든다).
  */
-const ANSWER_CHARS: Record<Section, number> = { hobbies: 240, personality: 160, values: 240, tone: 80, ideal: 80 };
+const ANSWER_CHARS: Record<Section, number> = { hobbies: 240, personality: 160, values: 240, tone: 120, ideal: 80 };
 /** 구체화 대화에서 한 번에 덧붙이는 분량 (글자 수) */
 const REFINE_ANSWER_CHARS: Record<Section, number> = { hobbies: 160, personality: 160, values: 160, tone: 80, ideal: 80 };
 
 const SECTION_GUIDE: Record<Section, string> = {
   hobbies: '취미·여가. 답변에서 드러난 취미마다 한 문장씩 쓴다. 무엇을 좋아하는지와 함께, 답변에 나온 만큼 어떻게·왜 즐기는지를 담는다',
   personality: "성격. 답변에서 드러난 성향마다 한 문장씩 쓴다. '○○형'처럼 유형으로 단정하지 않는다",
-  tone: '편한 말투. 어떤 말투와 대화 방식을 편하게 느끼는지 한 문장으로 쓴다',
+  tone:
+    "이 사람의 말투. AI 페르소나가 이 사람처럼 말하는 데 쓴다. 답변 내용이 아니라 '이 사람이 직접 쓴 답변 원문'의 글투를 프로파일링해서 뽑는다: " +
+    '존댓말·반말, 끝맺음, 문장 길이, 웃음·감탄 표현과 이모티콘, 자주 쓰는 표현. 원문에서 실제로 보이는 특징만 쓴다. ' +
+    "말투 질문('어떤 말투가 편해요?')의 답은 상대가 그렇게 말해 주면 편하다는 선호이지 이 사람의 말투가 아니다. 그 선호는 문장 끝에 짧게 덧붙인다. 한 문장으로 쓴다",
   values: '관계에서 소중히 여기는 것. 답변에서 드러난 가치관마다 한 문장씩 쓴다',
   ideal: '마음 맞는 사람과 보내고 싶은 하루. 사용자의 서술을 다듬어 한 문장으로 쓴다',
 };
@@ -136,11 +147,13 @@ export function sectionSystemPrompt(input: SectionInput): string {
     '',
     '## 작성 규칙',
     '- 답변에 없는 사실(직업, 나이, 사는 곳, 외모 등)을 지어내지 않는다.',
+    '- 실명, 연락처, SNS 아이디, 직장·학교 이름, 사는 동네처럼 사람을 특정할 수 있는 정보는 답변에 있어도 카드에 옮기지 않는다. 필요하면 "평일엔 회사 일로 바쁜 편이에요"처럼 특정할 수 없게 쓴다.',
     '- 단정하기보다 답변에 근거해 쓴다.',
     ...SENTENCE_RULES,
     ...(input.mode === 'refine'
       ? [
           '- 기존 카드 내용은 다시 쓰거나 고치지 않는다. 이번 답변에서 새로 드러난 내용만 쓴다.',
+          ...(input.section === 'tone' ? ['- 말투는 기존 말투 문장에 없던 글투 특징이 원문에서 새로 보일 때만 쓴다.'] : []),
           '- 목록 섹션은 새 문장만, 말투·하루는 덧붙일 한 문장만 쓴다.',
           '- 새로 드러난 내용이 없으면 빈 값으로 답한다 (목록은 [], 문장은 "").',
         ]
@@ -162,6 +175,7 @@ export function refineQuestionSystemPrompt(): string {
     '',
     '## 질문 규칙',
     '- 카드에서 내용이 가장 얇거나 막연한 섹션 하나를 골라, 그 섹션을 채울 수 있는 질문을 만든다.',
+    "- 말투(tone)는 답변의 글투에서 뽑는다. tone을 고르더라도 '어떤 말투가 좋아요?'처럼 말투를 직접 묻지 말고, 편하게 길게 이야기할 수 있는 질문을 한다.",
     '- 이미 한 질문과 겹치지 않게 하고, 바로 앞 질문과 같은 섹션은 고르지 않는다.',
     '- 한국어 한 문장, 80자 이내. 밝고 가벼운 말투의 열린 질문으로 쓴다.',
     '- 실명, 연락처, 나이, 직장·학교, 사는 곳, 외모 같은 개인정보를 묻지 않는다.',
