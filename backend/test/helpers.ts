@@ -105,7 +105,7 @@ export function answerOnboarding(app: Express, auth: Record<string, string>, ans
   return request(app).post('/api/me/onboarding/answer').set(auth).send({ answer });
 }
 
-/** 온보딩 전체를 순서대로 진행하고 페르소나를 만든다 */
+/** 온보딩 전체를 순서대로 진행하고 토키를 만든다 */
 export async function onboard(app: Express, nickname?: string, gender = 'male') {
   const s = await signUp(app, nickname, undefined, undefined, gender);
   for (const answer of ANSWERS) {

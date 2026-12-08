@@ -42,7 +42,7 @@ export interface RecommendationPage {
 export interface RoomView {
   id: string;
   partner: PublicProfile;
-  /** initiator: 상대 페르소나와 대화를 시작한 사람, partner: 페르소나의 주인 */
+  /** initiator: 상대 토키와 대화를 시작한 사람, partner: 토키의 주인 */
   role: 'initiator' | 'partner';
   mode: 'persona' | 'real';
   personaTurns: number;
@@ -56,14 +56,14 @@ export interface RoomView {
 
 export interface Session {
   user: Me;
-  /** 페르소나 카드를 만들었는지. 카드 내용은 본인에게 보여 주지 않는다 */
+  /** 토키 카드를 만들었는지. 카드 내용은 본인에게 보여 주지 않는다 */
   hasPersona: boolean;
-  /** 내 페르소나가 건넬 첫마디를 썼는지 */
+  /** 내 토키가 건넬 첫마디를 썼는지 */
   hasOpener: boolean;
 }
 
 /**
- * 페르소나 구체화 대화 진행 상태 (카드 내용은 담기지 않는다).
+ * 토키 구체화 대화 진행 상태 (카드 내용은 담기지 않는다).
  * turns: 답한 횟수, question: 지금 답할 질문 (없으면 null)
  */
 export interface RefineState {
@@ -134,11 +134,11 @@ export interface Api {
   getRefine(): Promise<RefineState>;
   /** 구체화 대화의 다음 질문 (답하지 않은 질문이 있으면 그 질문). 5회를 모두 썼으면 refine_limit */
   nextRefineQuestion(): Promise<RefineState>;
-  /** 구체화 대화 답변: 새로 드러난 내용이 페르소나에 덧붙는다 */
+  /** 구체화 대화 답변: 새로 드러난 내용이 토키에 덧붙는다 */
   answerRefine(text: string): Promise<RefineState>;
   /** 추천 목록과 오늘 남은 프로필 수 (하루 제한이 있으면 남은 수만큼만) */
   recommendations(): Promise<RecommendationPage>;
-  /** 내 페르소나가 상대에게 건넬 첫마디를 저장한다 (1~80자) */
+  /** 내 토키가 상대에게 건넬 첫마디를 저장한다 (1~80자) */
   setOpener(text: string): Promise<void>;
   swipe(targetId: string, liked: boolean): Promise<RoomView | null>;
   resetPassed(): Promise<void>;

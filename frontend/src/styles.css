@@ -250,7 +250,7 @@ html[data-appearance='light'] .gender-toggle__btn,
 html[data-appearance='light'] .round-close {
   box-shadow: 0 1px 2px rgba(60, 30, 70, 0.05);
 }
-/* 페르소나 완성 화면: 라이트에서는 보라 대신 브랜드 붉은 계열로 — 밝은 배경에서 더 따뜻하게 */
+/* 토키 완성 화면: 라이트에서는 보라 대신 브랜드 붉은 계열로 — 밝은 배경에서 더 따뜻하게 */
 html[data-appearance='light'] .q-orbit {
   --ai: var(--primary);
   --ai-rgb: var(--primary-rgb);
@@ -1779,7 +1779,7 @@ p {
   align-items: center;
   min-height: 40px;
 }
-/* 질문 채팅: 왼쪽 페르소나 아바타 + 말풍선 */
+/* 질문 채팅: 왼쪽 토키 아바타 + 말풍선 */
 .q-ask {
   flex-direction: row;
   align-items: flex-end;
@@ -2455,7 +2455,7 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
   color: var(--muted);
 }
 
-/* 페르소나 첫마디 쓰기 */
+/* 토키 첫마디 쓰기 */
 .opener {
   gap: 18px;
 }

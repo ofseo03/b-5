@@ -255,7 +255,7 @@ export function ChatRoomScreen({
         <div className="chat__who">
           <strong>{profile.nickname}</strong>
           <span className="small muted">
-            {requestReceived ? '실제 대화 요청' : isPersona ? '상대의 AI 페르소나' : '실제 상대'}
+            {requestReceived ? '실제 대화 요청' : isPersona ? '상대의 AI 토키' : '실제 상대'}
           </span>
         </div>
         <button className="btn btn--ghost btn--sm" onClick={() => setSheet('menu')} aria-label="메뉴">
@@ -263,10 +263,10 @@ export function ChatRoomScreen({
         </button>
       </header>
 
-      {/* CLAUDE.md: 페르소나 대화 중 "AI 페르소나" 배지를 화면에 고정 노출 */}
+      {/* CLAUDE.md: 토키 대화 중 "AI 토키" 배지를 화면에 고정 노출 */}
       {isPersona && !requestReceived && (
         <div className="chat__status chat__status--ai" role="status">
-          <span className="pill pill--ai">🤖 AI 페르소나</span>
+          <span className="pill pill--ai">🤖 AI 토키</span>
           <span>
             모의 대화 {room.personaTurns}/{room.maxPersonaTurns} ·{' '}
             {requestSent ? '상대도 보는 대화 · 💌 요청 보냄' : '나만 보는 대화'}
@@ -275,7 +275,7 @@ export function ChatRoomScreen({
       )}
       {requestReceived && (
         <div className="chat__status chat__status--ai" role="status">
-          <span className="pill pill--ai">🤖 내 AI 페르소나</span>
+          <span className="pill pill--ai">🤖 내 AI 토키</span>
           <span>💌 읽어 보고 정해 주세요</span>
         </div>
       )}
@@ -324,7 +324,7 @@ export function ChatRoomScreen({
             )}
             <div className="chat__list" ref={listRef}>
               <Notice title={`💌 ${profile.nickname} 님이 실제 대화를 요청했어요`}>
-                {profile.nickname} 님이 나의 <b>AI 페르소나</b>와 나눈 대화예요. AI 페르소나의 말은 실제 내 생각과 다를
+                {profile.nickname} 님이 나의 <b>AI 토키</b>와 나눈 대화예요. AI 토키의 말은 실제 내 생각과 다를
                 수 있어요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 이어져요.
               </Notice>
               {messages.map((m) => (
@@ -420,7 +420,7 @@ export function ChatRoomScreen({
             placeholder={
               isPersona
                 ? canPersona
-                  ? `AI 페르소나에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
+                  ? `AI 토키에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
                   : "모의 대화를 모두 사용했어요. '대화하기'를 눌러 보세요"
                 : '메시지 보내기'
             }
@@ -475,10 +475,10 @@ export function ChatRoomScreen({
       />
 
       <Sheet open={sheet === 'switch'} title="실제 상대와 대화를 시작할까요?" centerTitle onClose={() => setSheet(null)}>
-        {/* CLAUDE.md: AI 페르소나는 실제 상대와 다를 수 있음 안내 + 실제 대화 전환 시 오프라인 안전 수칙 */}
+        {/* CLAUDE.md: AI 토키는 실제 상대와 다를 수 있음 안내 + 실제 대화 전환 시 오프라인 안전 수칙 */}
         <ul className="plain-list">
-          <li>지금까지는 AI 페르소나와의 대화였어요. 실제 상대는 페르소나와 다를 수 있어요.</li>
-          <li>새 방이 아닌 이 채팅방에서 이어지며, 지금까지의 페르소나 대화가 상대에게도 보여요.</li>
+          <li>지금까지는 AI 토키와의 대화였어요. 실제 상대는 토키와 다를 수 있어요.</li>
+          <li>새 방이 아닌 이 채팅방에서 이어지며, 지금까지의 토키 대화가 상대에게도 보여요.</li>
           {!profile.isMock && <li>{profile.nickname} 님이 이 대화를 읽어 보고 수락하면 실제 대화가 시작돼요.</li>}
         </ul>
         <Notice tone="safe" title="🛡️ 만남 전 안전 수칙">
@@ -489,16 +489,16 @@ export function ChatRoomScreen({
             확인했어요, 실제 대화 요청하기
           </button>
           <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
-            아직은 페르소나와 더 이야기할래요
+            아직은 토키와 더 이야기할래요
           </button>
         </div>
       </Sheet>
 
       <Sheet open={sheet === 'requested'} title="실제 대화를 요청했어요" onClose={() => setSheet(null)}>
         <ul className="plain-list">
-          <li>{profile.nickname} 님이 지금까지의 페르소나 대화를 읽어 보고 수락할지 정해요.</li>
+          <li>{profile.nickname} 님이 지금까지의 토키 대화를 읽어 보고 수락할지 정해요.</li>
           <li>수락하면 이 채팅방에서 실제 대화가 시작돼요.</li>
-          <li>기다리는 동안에도 AI 페르소나와 남은 모의 대화를 이어갈 수 있고, 그 대화도 상대에게 보여요.</li>
+          <li>기다리는 동안에도 AI 토키와 남은 모의 대화를 이어갈 수 있고, 그 대화도 상대에게 보여요.</li>
           <li>상대가 이번엔 거절하면 이 방은 닫혀요.</li>
         </ul>
         <button className="btn btn--primary btn--block" onClick={() => setSheet(null)}>
@@ -510,7 +510,7 @@ export function ChatRoomScreen({
         {/* CLAUDE.md: 전환 알림 + 실제 대화 전환 시 오프라인 안전 수칙 */}
         <ul className="plain-list">
           <li>수락하면 새 방이 아닌 이 채팅방에서 {profile.nickname} 님과 실제 대화가 이어져요.</li>
-          <li>지금까지는 내 AI 페르소나가 대신 이야기했어요. 페르소나의 말은 실제 나와 다를 수 있어요.</li>
+          <li>지금까지는 내 AI 토키가 대신 이야기했어요. 토키의 말은 실제 나와 다를 수 있어요.</li>
         </ul>
         <Notice tone="safe" title="🛡️ 만남 전 안전 수칙">
           <SafetyTipList />
@@ -566,7 +566,7 @@ function MessageBubble({
   m: ChatMessage;
   partnerName: string;
   myName: string;
-  /** 내가 페르소나의 주인인 방 (상대가 내 페르소나와 대화했던 방) */
+  /** 내가 토키의 주인인 방 (상대가 내 토키와 대화했던 방) */
   ownPersona: boolean;
 }) {
   if (m.sender === 'system') {
@@ -581,8 +581,8 @@ function MessageBubble({
   const label =
     m.sender === 'persona'
       ? ownPersona
-        ? '🤖 내 AI 페르소나'
-        : `🤖 ${partnerName}의 AI 페르소나`
+        ? '🤖 내 AI 토키'
+        : `🤖 ${partnerName}의 AI 토키`
       : m.sender === 'partner'
         ? partnerName
         : myName;
