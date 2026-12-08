@@ -241,6 +241,7 @@ export class BFiveService {
 
     let question: { id: string; title: string };
     let section: Section;
+    let previous: { title: string; answer: string } | undefined;
     this.validateAnswer(answer);
     if (draft.pendingFollowUp) {
       // 꼬리 질문에 대한 답변 차례
@@ -248,7 +249,12 @@ export class BFiveService {
         throw new HttpError(422, 'invalid_answer', '지금은 꼬리 질문에 답해 주세요.');
       }
       question = { id: draft.pendingFollowUp.questionId, title: draft.pendingFollowUp.text };
-      section = QUESTION_SECTION[answer.questionId.replace(/_more$/, '')];
+      const baseId = answer.questionId.replace(/_more$/, '');
+      section = QUESTION_SECTION[baseId];
+      // 꼬리 질문을 부른 원래 답변은 아직 카드에 쓰이지 않았다. 같이 넘겨서 그 내용이 카드에서 빠지지 않게 한다
+      const base = QUESTIONS.find((q) => q.id === baseId);
+      const first = draft.answers.find((a) => a.questionId === baseId);
+      if (base && first) previous = { title: base.title, answer: first.text };
     } else {
       const next = QUESTIONS.find((q) => !draft.answers.some((a) => a.questionId === q.id));
       if (!next) throw new HttpError(409, 'onboarding_done', '온보딩 질문에 모두 답했어요.');
@@ -265,7 +271,7 @@ export class BFiveService {
 
     let result: SectionResult;
     try {
-      result = await this.cardWriter.writeSection({ question, answer, section, draft: draft.card, allowFollowUp });
+      result = await this.cardWriter.writeSection({ question, answer, previous, section, draft: draft.card, allowFollowUp });
     } catch (err) {
       // 카드 작성 실패 원인을 그대로 클라이언트에 노출한다
       throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '페르소나 카드 작성에 실패했어요.');
@@ -468,7 +474,30 @@ export class BFiveService {
     return { room, messages: await this.store.visibleMessages(room.id, user.id) };
   }
 
-  async sendMessage(user: User, roomId: string, text: string): Promise<Message[]> {
+  /**
+   * 한 방의 메시지 보내기와 실제 대화 시작은 한 번에 하나씩, 들어온 순서대로 처리한다.
+   * AI 페르소나의 답장을 기다리는 중에 '대화하기'가 들어오면 그 답장을 저장한 뒤에 넘어간다
+   * (먼저 넘어가 버리면 페르소나 대화가 끝난 방이라 답장을 저장할 수 없어 사라진다).
+   */
+  private roomTasks = new Map<string, Promise<void>>();
+  private inRoom<T>(roomId: string, task: () => Promise<T>): Promise<T> {
+    const run = (this.roomTasks.get(roomId) ?? Promise.resolve()).then(task);
+    const tail = run.then(
+      () => {},
+      () => {},
+    );
+    this.roomTasks.set(roomId, tail);
+    void tail.then(() => {
+      if (this.roomTasks.get(roomId) === tail) this.roomTasks.delete(roomId);
+    });
+    return run;
+  }
+
+  sendMessage(user: User, roomId: string, text: string): Promise<Message[]> {
+    return this.inRoom(roomId, () => this.sendMessageNow(user, roomId, text));
+  }
+
+  private async sendMessageNow(user: User, roomId: string, text: string): Promise<Message[]> {
     const room = await this.requireRoom(user, roomId);
     const body = text.trim();
     if (!body || body.length > MESSAGE_MAX) throw new HttpError(422, 'invalid_message', `메시지는 1~${MESSAGE_MAX}자로 보내 주세요.`);
@@ -523,7 +552,11 @@ export class BFiveService {
    * 같은 방에서 partner가 수락하면 시작된다.
    * 가상 프로필은 바로 수락한다 (데모).
    */
-  async requestRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+  requestRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+    return this.inRoom(roomId, () => this.requestRealChatNow(user, roomId));
+  }
+
+  private async requestRealChatNow(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
     const before = await this.requireRoom(user, roomId);
     if (before.mode === 'real') return { room: before, messages: await this.store.visibleMessages(before.id, user.id) };
     if (before.initiatorId !== user.id) {
@@ -543,7 +576,11 @@ export class BFiveService {
   }
 
   /** partner가 요청을 수락: 같은 방에서 실제 대화가 시작된다 */
-  async acceptRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+  acceptRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+    return this.inRoom(roomId, () => this.acceptRealChatNow(user, roomId));
+  }
+
+  private async acceptRealChatNow(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
     const before = await this.requireRoom(user, roomId);
     if (before.mode === 'real') return { room: before, messages: await this.store.visibleMessages(before.id, user.id) };
     if (before.partnerId !== user.id) throw new HttpError(403, 'not_partner', '요청을 받은 사람만 수락할 수 있어요.');
@@ -686,9 +723,10 @@ export class BFiveService {
     const other = await this.store.getUser(otherId);
     if (!other?.isMock) return;
     const profile = await this.profileOf(other.id);
-    const count = (await this.store.visibleMessages(room.id, other.id)).filter((m) => m.senderUserId === other.id).length;
     const send = async () => {
       try {
+        // 몇 번째 말인지는 보내는 순간에 센다. 미리 세어 두면, 첫 인사가 나가기 전에 온 메시지에도 첫 인사를 또 한다
+        const count = (await this.store.visibleMessages(room.id, other.id)).filter((m) => m.senderUserId === other.id).length;
         const m = await this.store.addMessage({
           roomId: room.id,
           senderType: 'user',

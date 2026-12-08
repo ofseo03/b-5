@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TokenSigner } from '../src/auth.js';
 import { createApp } from '../src/app.js';
-import { ClaudeCardWriter, sectionSystemPrompt } from '../src/persona/cardWriter.js';
+import { ClaudeCardWriter, buildSectionPrompt, sectionSystemPrompt } from '../src/persona/cardWriter.js';
 import { MockPersonaEngine } from '../src/persona/engine.js';
 import { BFiveService, applySection } from '../src/service.js';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -83,6 +83,27 @@ describe('카드 작성 프롬프트', () => {
     expect(list).not.toContain('합쳐 중복 없이 정리한다');
     // 문장 섹션은 통째로 바꾸므로 합쳐서 다시 쓴다
     expect(sectionSystemPrompt({ ...input, section: 'tone' })).toContain('합쳐 중복 없이 정리한다');
+  });
+
+  it('꼬리 질문에 답하는 차례에는 원래 질문과 처음 답변을 함께 싣는다', () => {
+    const input = {
+      question: { id: 'weekend_more', title: '또 하나는 어떤 활동이에요?' },
+      answer: { questionId: 'weekend_more', text: '도자기 공방에 다녀요' },
+      section: 'hobbies' as const,
+      draft: { hobbies: [], personality: [], tone: '', values: [], ideal: '' },
+      allowFollowUp: false,
+    };
+    const previous = { title: '쉬는 날엔 주로 어떻게 보내요?', answer: '클라이밍이랑 또 하나 있어요' };
+    const prompt = buildSectionPrompt({ ...input, previous });
+    expect(prompt.indexOf('## 앞선 답변\n클라이밍이랑 또 하나 있어요')).toBeGreaterThan(-1);
+    expect(prompt.indexOf('## 앞선 답변')).toBeLessThan(prompt.indexOf('## 꼬리 질문 (weekend_more)'));
+    expect(prompt).toContain('## 사용자의 답변\n도자기 공방에 다녀요');
+    expect(sectionSystemPrompt({ ...input, previous })).toContain('두 답변에서 드러난 내용을 모두 담는다');
+
+    // 꼬리 질문이 아닌 답변은 그대로
+    expect(buildSectionPrompt(input)).toContain('## 질문 (weekend_more)');
+    expect(buildSectionPrompt(input)).not.toContain('앞선');
+    expect(sectionSystemPrompt(input)).not.toContain('두 답변에서');
   });
 
   it('섹션 분량은 개수가 아니라 글자 수로 알려 준다 (목록은 문자열 배열, 말투·하루는 문자열 하나)', () => {
