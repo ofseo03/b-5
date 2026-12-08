@@ -16,7 +16,7 @@ import {
 import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { MAX_REFINE_TURNS, type CardSection, type Refinement } from '../domain/refine.js';
-import { oppositeGender, type AnimalId, type Gender, type PersonaCard } from '../domain/types.js';
+import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
 import { canSee } from '../domain/visibility.js';
 import { loadSeedProfiles, type SeedProfile } from './seedProfiles.js';
 import { TRANSITION_TEXT, type OnboardingDraft, type Store } from './store.js';
@@ -50,10 +50,10 @@ export class MemoryStore implements Store {
     });
   }
 
-  async createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender): Promise<User> {
+  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender): Promise<User> {
     // DB의 users_nickname_unique와 같이 가상 프로필 이름도 겹칠 수 없다
     if ([...this.users.values()].some((u) => u.nickname.trim() === nickname.trim())) throw new RuleError('invalid', 'nickname already taken');
-    const user: User = { id: randomUUID(), nickname, animal, gender, isMock: false, sessionVersion: 0, createdAt: new Date() };
+    const user: User = { id: randomUUID(), nickname, animal: null, gender, photo, isMock: false, sessionVersion: 0, createdAt: new Date() };
     this.users.set(user.id, user);
     this.passwordHashes.set(user.id, passwordHash);
     return user;

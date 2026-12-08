@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { AnimalAvatar, ExplorePeek, StarDust } from '../components/ui';
-import { getAnimal } from '../data/animals';
+import { ProfileAvatar, ExplorePeek, StarDust } from '../components/ui';
+import { avatarTint } from '../data/photos';
 import {
   DRAG_SLOP,
   REVEAL_MAX,
@@ -292,11 +292,11 @@ export function ChatList({
               >
                 <button
                   className="room-item"
-                  style={{ '--card-tint': getAnimal(p.animal).color } as CSSProperties}
+                  style={{ '--card-tint': avatarTint(p.photo, p.animal) } as CSSProperties}
                   onClick={() => onOpen(r.id)}
                 >
                   <StarDust count={8} />
-                  <AnimalAvatar animal={p.animal} photo={p.photo} size={48} />
+                  <ProfileAvatar animal={p.animal} photo={p.photo} size={48} />
                   <div className="room-item__body">
                     <div className="room-item__top">
                       <strong>{p.nickname}</strong>

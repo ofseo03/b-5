@@ -29,7 +29,7 @@ export function messageDto(m: Message, viewerId: string) {
   };
 }
 
-export function roomDto(r: Room, viewerId: string, partner: { id: string; nickname: string; animal: string; photo?: string | null; intro: string }) {
+export function roomDto(r: Room, viewerId: string, partner: { id: string; nickname: string; animal: string | null; photo?: string | null; intro: string }) {
   return {
     id: r.id,
     partner,

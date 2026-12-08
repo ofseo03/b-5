@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimalAvatar, StarDust } from '../components/ui';
+import { ProfileAvatar, StarDust } from '../components/ui';
 import { QUESTIONS } from '../data/questions';
 import { haptic } from '../lib/motion';
 import type { AnimalId } from '../types';
@@ -37,6 +37,7 @@ export function Questionnaire({
   onBack,
   onContinue,
   animal,
+  photo,
   nickname,
 }: {
   api: Api;
@@ -46,7 +47,9 @@ export function Questionnaire({
   /** 카드 작성 완료 후 프로필 둘러보기로 이동 */
   onContinue: () => void;
   /** 왼쪽에 표시할 페르소나 프로필 아바타 */
-  animal: AnimalId;
+  animal: AnimalId | null;
+  /** 가입할 때 고른 사람 캐릭터 사진 (없으면 동물 캐릭터) */
+  photo?: string | null;
   nickname: string;
 }) {
   const [step, setStep] = useState<Step | null>(null);
@@ -187,7 +190,7 @@ export function Questionnaire({
             <span className="q-orbit__dot" />
           </span>
           <span className="q-done__avatar">
-            <AnimalAvatar animal={animal} size={112} />
+            <ProfileAvatar animal={animal} photo={photo} size={112} />
           </span>
         </div>
         <h1 className="q-done__name">{nickname}</h1>
@@ -239,7 +242,7 @@ export function Questionnaire({
         {messages.map((m) =>
           m.role === 'bot' ? (
             <div key={m.id} className="bubble-row bubble-row--them q-ask">
-              <AnimalAvatar animal={animal} size={32} />
+              <ProfileAvatar animal={animal} photo={photo} size={32} />
               <div className="q-ask__col">
                 <span className="bubble__label">{BOT_NAME}</span>
                 <div className="bubble bubble--persona">{m.text}</div>
@@ -253,7 +256,7 @@ export function Questionnaire({
         )}
         {(typing || busy) && (
           <div className="bubble-row bubble-row--them q-ask">
-            <AnimalAvatar animal={animal} size={32} />
+            <ProfileAvatar animal={animal} photo={photo} size={32} />
             <div className="q-ask__col">
               <span className="bubble__label">{BOT_NAME}</span>
               <div className="bubble bubble--persona typing">

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { getAnimal } from '../data/animals';
+import { avatarTint } from '../data/photos';
 import {
   DRAG_SLOP,
   SHEET_EXIT_MS,
@@ -24,17 +25,17 @@ export function photoSrc(photo: string): string {
 }
 
 /**
- * 프로필 아바타. 사람 캐릭터 사진(photo)이 있으면 원형으로 잘라 보여 주고,
- * 없거나 불러오지 못하면 동물 캐릭터를 보여 준다.
+ * 프로필 아바타. 가입할 때 고른 사람 캐릭터 사진(photo)을 원형으로 잘라 보여 준다.
+ * 사진이 없는 이전 가입자는 동물 캐릭터를, 사진을 불러오지 못하면 사진 배경색만 보여 준다.
  */
-export function AnimalAvatar({ animal, photo, size = 48 }: { animal: AnimalId; photo?: string | null; size?: number }) {
+export function ProfileAvatar({ photo, animal, size = 48 }: { photo?: string | null; animal?: AnimalId | null; size?: number }) {
   const a = getAnimal(animal);
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [photo]);
-  if (photo && !failed) {
+  if (photo) {
     return (
-      <span className="avatar avatar--photo" style={{ width: size, height: size, background: a.color }} role="img" aria-label="프로필 사진">
-        <img src={photoSrc(photo)} alt="" width={size} height={size} decoding="async" draggable={false} onError={() => setFailed(true)} />
+      <span className="avatar avatar--photo" style={{ width: size, height: size, background: avatarTint(photo, animal) }} role="img" aria-label="프로필 사진">
+        {!failed && <img src={photoSrc(photo)} alt="" width={size} height={size} decoding="async" draggable={false} onError={() => setFailed(true)} />}
       </span>
     );
   }
@@ -318,10 +319,10 @@ export function StarDust({ count = 12 }: { count?: number }) {
 }
 
 /** 둘러보기 미리보기: 상하 스와이프로 둘러보기로 돌아갈 때 점점 드러나는 내용 */
-export function ExplorePeek({ nickname, animal, photo, intro }: { nickname: string; animal: AnimalId; photo?: string | null; intro: string }) {
+export function ExplorePeek({ nickname, animal, photo, intro }: { nickname: string; animal: AnimalId | null; photo?: string | null; intro: string }) {
   return (
     <div className="nav-preview__me">
-      <AnimalAvatar animal={animal} photo={photo} size={56} />
+      <ProfileAvatar animal={animal} photo={photo} size={56} />
       <strong className="nav-preview__name">{nickname}</strong>
       <span className="nav-preview__status">{intro}</span>
     </div>

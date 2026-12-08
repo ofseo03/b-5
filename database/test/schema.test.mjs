@@ -112,16 +112,33 @@ describe('스키마 가드레일', () => {
     expect(rows).toEqual([{ gender: 'female', n: 15 }, { gender: 'male', n: 15 }]);
   });
 
-  it('프로필 사진은 시드에 적힌 가상 프로필에만 들어가고, 없으면 NULL(동물 캐릭터)이다', async () => {
-    const { rows } = await db.query('SELECT nickname, photo FROM users WHERE is_mock AND photo IS NOT NULL ORDER BY photo');
-    expect(rows).toEqual([
-      { nickname: '이영희', photo: '/profiles/F01.webp' },
-      { nickname: '성춘향', photo: '/profiles/F02.webp' },
-      { nickname: '홍길동', photo: '/profiles/M01.webp' },
-      { nickname: '김철수', photo: '/profiles/M02.webp' },
-    ]);
-    const { rows: fresh } = await db.query("INSERT INTO users (nickname, animal) VALUES ('사진없는수달', 'otter') RETURNING photo");
-    expect(fresh[0].photo).toBeNull();
+  it('가상 프로필 30명은 모두 성별에 맞는 서로 다른 사진을 쓴다', async () => {
+    const { rows } = await db.query('SELECT nickname, gender, photo FROM users WHERE is_mock');
+    expect(rows).toHaveLength(30);
+    expect(new Set(rows.map((r) => r.photo)).size).toBe(30);
+    for (const r of rows) expect(r.photo).toMatch(r.gender === 'male' ? /^\/profiles\/M\d\d\.webp$/ : /^\/profiles\/F\d\d\.webp$/);
+    expect(rows.find((r) => r.nickname === '홍길동').photo).toBe('/profiles/M01.webp');
+  });
+
+  it('새 가입자는 사진만 고르고 동물 캐릭터는 비워 둔다. 사진이 없는 이전 가입자는 동물 캐릭터를 쓴다', async () => {
+    const { rows } = await db.query(
+      "INSERT INTO users (nickname, gender, photo) VALUES ('사진고른수달', 'female', '/profiles/F12.webp') RETURNING animal, photo",
+    );
+    expect(rows[0]).toEqual({ animal: null, photo: '/profiles/F12.webp' });
+    const { rows: old } = await db.query("INSERT INTO users (nickname, animal) VALUES ('사진없는수달', 'otter') RETURNING photo");
+    expect(old[0].photo).toBeNull();
+    // 사진도 동물도 없으면 보여 줄 아바타가 없다
+    await expect(db.query("INSERT INTO users (nickname, gender) VALUES ('빈아바타', 'male')")).rejects.toThrow(/users_avatar_check/);
+  });
+
+  it('사진은 M01~M30·F01~F30만, 성별이 있으면 같은 성별 사진만 저장한다', async () => {
+    const insert = (nickname, gender, photo) => db.query('INSERT INTO users (nickname, gender, photo) VALUES ($1, $2, $3)', [nickname, gender, photo]);
+    await expect(insert('없는번호', 'male', '/profiles/M31.webp')).rejects.toThrow(/users_photo_check/);
+    await expect(insert('바깥경로', 'male', 'https://example.com/M01.webp')).rejects.toThrow(/users_photo_check/);
+    await expect(insert('성별다름', 'male', '/profiles/F01.webp')).rejects.toThrow(/users_photo_gender_check/);
+    await expect(insert('성별다름2', 'female', '/profiles/M30.webp')).rejects.toThrow(/users_photo_gender_check/);
+    await expect(insert('남성사진', 'male', '/profiles/M30.webp')).resolves.toBeTruthy();
+    await expect(insert('성별없음', null, '/profiles/F01.webp')).resolves.toBeTruthy();
   });
 
   it('닉네임은 고유하다 (로그인 ID)', async () => {

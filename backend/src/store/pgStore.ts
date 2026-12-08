@@ -4,7 +4,7 @@ import { introFromCard } from '../domain/intro.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
 import type { CardSection, Refinement } from '../domain/refine.js';
-import { oppositeGender, type AnimalId, type Gender, type PersonaCard } from '../domain/types.js';
+import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
 import type { OnboardingDraft, Store } from './store.js';
 
 /**
@@ -26,10 +26,10 @@ export class PgStore implements Store {
     }
   }
 
-  async createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender) {
+  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender) {
     const { rows } = await this.q(
-      'INSERT INTO users (nickname, animal, password_hash, gender) VALUES ($1, $2, $3, $4) RETURNING *',
-      [nickname, animal, passwordHash, gender],
+      'INSERT INTO users (nickname, photo, password_hash, gender) VALUES ($1, $2, $3, $4) RETURNING *',
+      [nickname, photo, passwordHash, gender],
     );
     return toUser(rows[0]);
   }

@@ -5,15 +5,18 @@ import type { AnimalId, Answer, ChatMessage, Gender } from '../types';
 export interface Me {
   id: string;
   nickname: string;
-  animal: AnimalId;
+  /** 동물 캐릭터. 사진을 고른 새 가입자는 null */
+  animal: AnimalId | null;
+  /** 가입할 때 고른 사람 캐릭터 사진 (예: /profiles/F12.webp). 사진이 없는 이전 가입자는 null */
+  photo?: string | null;
   gender?: Gender | null;
 }
 
 export interface PublicProfile {
   id: string;
   nickname: string;
-  animal: AnimalId;
-  /** 프로필 사진 (사람 캐릭터 이미지 경로, 예: /profiles/M01.webp). 없으면 동물 캐릭터 */
+  animal: AnimalId | null;
+  /** 프로필 사진 (사람 캐릭터 이미지 경로, 예: /profiles/M01.webp). 없으면(이전 가입자) 동물 캐릭터 */
   photo?: string | null;
   intro: string;
   isMock?: boolean;
@@ -126,7 +129,7 @@ export type OnboardingResult =
 export interface Api {
   readonly mode: 'local' | 'remote';
   restore(): Promise<Session | null>;
-  signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me>;
+  signUp(nickname: string, photo: string, password: string, gender: Gender): Promise<Me>;
   login(nickname: string, password: string): Promise<Session>;
   /** 온보딩 진행 상태: 대기 중 꼬리 질문 또는 다음 질문 */
   getOnboarding(): Promise<OnboardingState>;

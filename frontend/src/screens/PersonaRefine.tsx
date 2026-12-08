@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimalAvatar, Notice } from '../components/ui';
+import { ProfileAvatar, Notice } from '../components/ui';
 import type { Api, RefineState } from '../api/types';
 import type { AnimalId } from '../types';
 
@@ -19,11 +19,14 @@ const msgId = () => `rmsg-${Date.now()}-${++seq}`;
 export function PersonaRefine({
   api,
   animal,
+  photo,
   onBack,
 }: {
   api: Api;
   /** 왼쪽에 표시할 아바타 */
-  animal: AnimalId;
+  animal: AnimalId | null;
+  /** 가입할 때 고른 사람 캐릭터 사진 (없으면 동물 캐릭터) */
+  photo?: string | null;
   onBack: () => void;
 }) {
   const [state, setState] = useState<RefineState | null>(null);
@@ -123,7 +126,7 @@ export function PersonaRefine({
         {messages.map((m) =>
           m.role === 'bot' ? (
             <div key={m.id} className="bubble-row bubble-row--them q-ask">
-              <AnimalAvatar animal={animal} size={32} />
+              <ProfileAvatar animal={animal} photo={photo} size={32} />
               <div className="q-ask__col">
                 <span className="bubble__label">{BOT_NAME}</span>
                 <div className="bubble bubble--persona">{m.text}</div>
@@ -137,7 +140,7 @@ export function PersonaRefine({
         )}
         {busy && (
           <div className="bubble-row bubble-row--them q-ask">
-            <AnimalAvatar animal={animal} size={32} />
+            <ProfileAvatar animal={animal} photo={photo} size={32} />
             <div className="q-ask__col">
               <span className="bubble__label">{BOT_NAME}</span>
               <div className="bubble bubble--persona typing">

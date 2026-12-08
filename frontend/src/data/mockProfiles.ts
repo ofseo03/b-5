@@ -74,6 +74,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '이몽룡',
     gender: 'male',
     animal: 'dog',
+    photo: '/profiles/M09.webp',
     intro: '게임도 운동도 좋아하는 활동파예요.',
     opener: '반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
     persona: {
@@ -89,6 +90,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '심청',
     gender: 'female',
     animal: 'penguin',
+    photo: '/profiles/F07.webp',
     intro: '베이킹하고 전시 보러 다니는 걸 좋아해요.',
     opener: '안녕하세요, 만나서 반가워요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
     persona: {
@@ -104,6 +106,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '고길동',
     gender: 'male',
     animal: 'otter',
+    photo: '/profiles/M04.webp',
     intro: '물가 산책, 사진, 여행을 좋아하는 편이에요.',
     opener: '안녕하세요! 가장 기억에 남는 여행지가 어디예요? ✈️',
     persona: {
@@ -119,6 +122,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '박둘리',
     gender: 'female',
     animal: 'hamster',
+    photo: '/profiles/F24.webp',
     intro: '게임이랑 음악, 맛있는 거 만들기를 좋아해요.',
     opener: '반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
     persona: {
@@ -134,6 +138,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '흥부',
     gender: 'male',
     animal: 'dog',
+    photo: '/profiles/M18.webp',
     intro: '텃밭 가꾸고 이웃이랑 밥 나눠 먹는 걸 좋아해요.',
     opener: '안녕하세요, 만나서 반가워요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
     persona: {
@@ -149,6 +154,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '콩쥐',
     gender: 'female',
     animal: 'rabbit',
+    photo: '/profiles/F28.webp',
     intro: '꽃 보러 다니고 일기 쓰는 걸 좋아해요.',
     opener: '안녕하세요! 최근에 재밌게 읽은 책 있어요? 📚',
     persona: {
@@ -164,6 +170,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '견우',
     gender: 'male',
     animal: 'bear',
+    photo: '/profiles/M16.webp',
     intro: '꾸준히 운동하고 별 보러 다니는 걸 좋아해요.',
     opener: '반가워요! 산책하기 좋은 코스 알고 있어요? 🌿',
     persona: {
@@ -179,6 +186,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '직녀',
     gender: 'female',
     animal: 'cat',
+    photo: '/profiles/F17.webp',
     intro: '뜨개질이랑 전시 보기를 좋아해요.',
     opener: '안녕하세요, 만나서 반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
     persona: {
@@ -194,6 +202,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '전우치',
     gender: 'male',
     animal: 'fox',
+    photo: '/profiles/M24.webp',
     intro: '마술 공연 보고 새로운 게임 해 보는 걸 좋아해요.',
     opener: '안녕하세요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
     persona: {
@@ -209,6 +218,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '장화',
     gender: 'female',
     animal: 'penguin',
+    photo: '/profiles/F19.webp',
     intro: '조용히 영화 보고 산책하는 게 좋아요.',
     opener: '반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
     persona: {
@@ -224,6 +234,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '홍련',
     gender: 'female',
     animal: 'hamster',
+    photo: '/profiles/F13.webp',
     intro: '베이킹하고 사진 찍는 걸 좋아해요.',
     opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
     persona: {
@@ -239,6 +250,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '바리',
     gender: 'female',
     animal: 'otter',
+    photo: '/profiles/F26.webp',
     intro: '먼 곳으로 여행 가는 걸 좋아해요.',
     opener: '안녕하세요! 가장 기억에 남는 여행지가 어디예요? ✈️',
     persona: {
@@ -254,6 +266,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '허생',
     gender: 'male',
     animal: 'bear',
+    photo: '/profiles/M13.webp',
     intro: '책 읽고 보드게임 하는 걸 좋아해요.',
     opener: '반가워요! 최근에 재밌게 읽은 책 있어요? 📚',
     persona: {
@@ -269,6 +282,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '별주부',
     gender: 'male',
     animal: 'penguin',
+    photo: '/profiles/M28.webp',
     intro: '바다 보러 가고 수영하는 걸 좋아해요.',
     opener: '안녕하세요, 만나서 반가워요! 가장 기억에 남는 여행지가 어디예요? ✈️',
     persona: {
@@ -284,6 +298,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '토생원',
     gender: 'male',
     animal: 'rabbit',
+    photo: '/profiles/M14.webp',
     intro: '달리기랑 수다 떨기를 좋아해요.',
     opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
     persona: {
@@ -299,6 +314,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '옥단춘',
     gender: 'female',
     animal: 'cat',
+    photo: '/profiles/F25.webp',
     intro: '노래 부르고 공연 보는 걸 좋아해요.',
     opener: '반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
     persona: {
@@ -314,6 +330,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '숙영',
     gender: 'female',
     animal: 'dog',
+    photo: '/profiles/F05.webp',
     intro: '꽃꽂이하고 차 마시는 걸 좋아해요.',
     opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
     persona: {
@@ -329,6 +346,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '백선군',
     gender: 'male',
     animal: 'fox',
+    photo: '/profiles/M12.webp',
     intro: '공부하다 쉬는 시간에 산책하는 걸 좋아해요.',
     opener: '안녕하세요! 최근에 재밌게 읽은 책 있어요? 📚',
     persona: {
@@ -344,6 +362,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '채봉',
     gender: 'female',
     animal: 'hamster',
+    photo: '/profiles/F14.webp',
     intro: '그림 그리고 전시 보러 다니는 걸 좋아해요.',
     opener: '반가워요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
     persona: {
@@ -359,6 +378,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '운영',
     gender: 'female',
     animal: 'otter',
+    photo: '/profiles/F09.webp',
     intro: '시 쓰고 음악 듣는 걸 좋아해요.',
     opener: '안녕하세요, 만나서 반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
     persona: {
@@ -374,6 +394,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '양소유',
     gender: 'male',
     animal: 'dog',
+    photo: '/profiles/M07.webp',
     intro: '여행 다니고 맛집 찾는 걸 좋아해요.',
     opener: '안녕하세요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
     persona: {
@@ -389,6 +410,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '정경패',
     gender: 'female',
     animal: 'cat',
+    photo: '/profiles/F15.webp',
     intro: '악기 연주하고 공연 보는 걸 좋아해요.',
     opener: '반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
     persona: {
@@ -404,6 +426,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '이춘풍',
     gender: 'male',
     animal: 'fox',
+    photo: '/profiles/M30.webp',
     intro: '게임하고 노래방 가는 걸 좋아해요.',
     opener: '안녕하세요, 만나서 반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
     persona: {
@@ -419,6 +442,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '배비장',
     gender: 'male',
     animal: 'bear',
+    photo: '/profiles/M19.webp',
     intro: '등산하고 요리하는 걸 좋아해요.',
     opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
     persona: {
@@ -434,6 +458,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '향단',
     gender: 'female',
     animal: 'hamster',
+    photo: '/profiles/F20.webp',
     intro: '커피 내리고 베이킹하는 걸 좋아해요.',
     opener: '반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
     persona: {
@@ -449,6 +474,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     nickname: '방자',
     gender: 'male',
     animal: 'penguin',
+    photo: '/profiles/M23.webp',
     intro: '농구하고 영화 보는 걸 좋아해요.',
     opener: '안녕하세요, 만나서 반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
     persona: {

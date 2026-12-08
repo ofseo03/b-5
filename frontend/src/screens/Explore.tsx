@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
-import { AnimalAvatar, Notice, Sheet, StarDust } from '../components/ui';
-import { getAnimal } from '../data/animals';
+import { ProfileAvatar, Notice, Sheet, StarDust } from '../components/ui';
+import { avatarTint } from '../data/photos';
 import { markGuideSeen, shouldShowGuide } from '../lib/guide';
 import {
   CARD_LEAVE_MS,
@@ -51,7 +51,7 @@ export function Explore({
   queue: Recommendation[];
   rooms: RoomView[];
   /** 내 프로필 (상하 스와이프 미리보기용) */
-  me: { nickname: string; animal: AnimalId } | null;
+  me: { nickname: string; animal: AnimalId | null; photo?: string | null } | null;
   onSwipe: (profileId: string, liked: boolean) => Promise<boolean> | boolean | void;
   /** '조금 더 고민할게요': 넘긴 것으로 기록하지 않고 그 프로필을 맨 뒤로 보낸다 */
   onDefer: (profileId: string) => void;
@@ -286,7 +286,7 @@ export function Explore({
   const glowSide = leaving === 'right' ? 'yes' : leaving === 'left' ? 'no' : stampDir;
   const glowStrength = leaving ? 1 : stampProgress;
   const navScale = leaving ? 1 : 1 - 0.03 * Math.min(1, revealPx / REVEAL_MAX);
-  const animalColor = getAnimal(profile.animal).color;
+  const animalColor = avatarTint(profile.photo, profile.animal);
   // 방향별 빛: 색은 테마 토큰(--real-rgb / --danger-rgb)을, 기본 그림자는 유리 카드 토큰을 그대로 쓴다
   const glowRgb = glowSide === 'yes' ? 'var(--real-rgb)' : 'var(--danger-rgb)';
   const cardShadow =
@@ -343,7 +343,7 @@ export function Explore({
             <span className="nav-preview__title">내 카드</span>
             {me && (
               <div className="nav-preview__me">
-                <AnimalAvatar animal={me.animal} size={56} />
+                <ProfileAvatar animal={me.animal} photo={me.photo} size={56} />
                 <strong className="nav-preview__name">{me.nickname}</strong>
               </div>
             )}
@@ -362,7 +362,7 @@ export function Explore({
               <ul className="nav-preview__rooms">
                 {sortedRooms.slice(0, 5).map((r) => (
                   <li key={r.id}>
-                    <AnimalAvatar animal={r.partner.animal} photo={r.partner.photo} size={32} />
+                    <ProfileAvatar animal={r.partner.animal} photo={r.partner.photo} size={32} />
                     <strong>{r.partner.nickname}</strong>
                     <span>{r.lastMessage?.text ?? '대화를 시작해 보세요'}</span>
                   </li>
@@ -475,7 +475,7 @@ export function Explore({
             </div>
           )}
           <div className="swipe-card__top">
-            <AnimalAvatar animal={profile.animal} photo={profile.photo} size={88} />
+            <ProfileAvatar animal={profile.animal} photo={profile.photo} size={88} />
             <h2 className="swipe-card__name">{profile.nickname}</h2>
             <p className="swipe-card__intro">{profile.intro}</p>
             {profile.isMock && <p className="test-label">테스트용 가상 프로필</p>}

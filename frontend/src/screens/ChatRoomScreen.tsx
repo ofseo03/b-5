@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type RoomView } from '../api';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
-import { AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
+import { ProfileAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
 import { SWIPE_THRESHOLD, haptic, prefersReducedMotion } from '../lib/motion';
 import { markRoomRead } from '../lib/unread';
 import type { ChatMessage } from '../types';
@@ -251,7 +251,7 @@ export function ChatRoomScreen({
         <button className="btn btn--ghost btn--sm" onClick={onBack} aria-label="뒤로">
           ←
         </button>
-        <AnimalAvatar animal={profile.animal} photo={profile.photo} size={36} />
+        <ProfileAvatar animal={profile.animal} photo={profile.photo} size={36} />
         <div className="chat__who">
           <strong>{profile.nickname}</strong>
           <span className="small muted">

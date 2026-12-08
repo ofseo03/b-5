@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AnimalAvatar, Notice } from '../components/ui';
+import { ProfileAvatar, Notice } from '../components/ui';
 import type { Api } from '../api/types';
 import type { AnimalId } from '../types';
 
@@ -14,11 +14,14 @@ const OPENER_MAX = 80;
 export function PersonaOpener({
   api,
   animal,
+  photo,
   nickname,
   onDone,
 }: {
   api: Api;
-  animal: AnimalId;
+  animal: AnimalId | null;
+  /** 가입할 때 고른 사람 캐릭터 사진 (없으면 동물 캐릭터) */
+  photo?: string | null;
   nickname: string;
   onDone: () => void;
 }) {
@@ -44,7 +47,7 @@ export function PersonaOpener({
   return (
     <main className="screen opener">
       <div className="opener__head">
-        <AnimalAvatar animal={animal} size={72} />
+        <ProfileAvatar animal={animal} photo={photo} size={72} />
         <h1 className="screen__title">내 페르소나의 첫마디</h1>
         <p className="muted center">
           누군가 내 프로필에 Yes를 누르면, 내 AI 페르소나가 이 말로 먼저 인사해요. 편하게 한두 문장이면 충분해요!

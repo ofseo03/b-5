@@ -4,10 +4,11 @@ import type { ReportReason } from './report.js';
 export interface User {
   id: string;
   nickname: string;
-  animal: AnimalId;
+  /** 동물 캐릭터. 사람 캐릭터 사진(photo)을 고른 새 가입자는 null (사진이 없는 이전 가입자만 쓴다) */
+  animal: AnimalId | null;
   /** 가입할 때 받은 성별. 가상 프로필·이전 가입자는 null */
   gender?: Gender | null;
-  /** 프로필 사진 (사람 캐릭터 이미지 경로, 예: /profiles/M01.webp). 없으면 동물 캐릭터를 보여 준다 */
+  /** 프로필 사진 (사람 캐릭터 이미지 경로, 예: /profiles/M01.webp). 가입할 때 고른다. 없으면(이전 가입자) 동물 캐릭터를 보여 준다 */
   photo?: string | null;
   isMock: boolean;
   /** 비밀번호를 바꿀 때마다 1씩 오른다. 토큰에 담긴 버전과 다르면 로그아웃된 것으로 본다 */

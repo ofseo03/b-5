@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { AnimalAvatar, ExplorePeek, Notice, Sheet, StarDust } from '../components/ui';
-import { getAnimal } from '../data/animals';
+import { ProfileAvatar, ExplorePeek, Notice, Sheet, StarDust } from '../components/ui';
+import { avatarTint } from '../data/photos';
 import {
   DRAG_SLOP,
   REVEAL_MAX,
@@ -22,6 +22,7 @@ import type { AnimalId } from '../types';
 export function MyPage({
   nickname,
   animal,
+  photo,
   exploreProfile,
   onBack,
   onReset,
@@ -37,7 +38,9 @@ export function MyPage({
   loadBlocks: () => Promise<BlockedProfile[]>;
   onUnblock: (profileId: string) => Promise<void>;
   nickname: string;
-  animal: AnimalId;
+  animal: AnimalId | null;
+  /** 가입할 때 고른 사람 캐릭터 사진 (없으면 동물 캐릭터) */
+  photo?: string | null;
   /** 둘러보기 미리보기용 현재 프로필 */
   exploreProfile: PublicProfile | null;
   /** 아래로 스와이프하면 둘러보기로 돌아간다 */
@@ -226,10 +229,10 @@ export function MyPage({
       >
         <div
           className="my-profile"
-          style={{ '--card-tint': getAnimal(animal).color } as CSSProperties}
+          style={{ '--card-tint': avatarTint(photo, animal) } as CSSProperties}
         >
           <StarDust />
-          <AnimalAvatar animal={animal} size={96} />
+          <ProfileAvatar animal={animal} photo={photo} size={96} />
           <h2 className="my-profile__name">{nickname}</h2>
         </div>
 
@@ -291,7 +294,7 @@ export function MyPage({
             <ul className="blocked-list">
               {blocks.map((b) => (
                 <li key={b.profile.id} className="blocked-item">
-                  <AnimalAvatar animal={b.profile.animal} photo={b.profile.photo} size={40} />
+                  <ProfileAvatar animal={b.profile.animal} photo={b.profile.photo} size={40} />
                   <div className="blocked-item__body">
                     <strong>{b.profile.nickname}</strong>
                     {b.profile.intro && <p className="muted small">{b.profile.intro}</p>}

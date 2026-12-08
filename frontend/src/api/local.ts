@@ -1,4 +1,5 @@
 import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
+import { photosFor } from '../data/photos';
 import { REPORT_DETAIL_MAX, REPORT_REASONS } from '../data/reportReasons';
 import { QUESTIONS } from '../data/questions';
 import { addMessages, createRoom, makeMessage, requestRealChat, startRealChat, visibleMessages } from '../lib/chatRoom';
@@ -9,7 +10,7 @@ import { buildPersona } from '../lib/persona';
 import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, refineCard } from '../lib/refine';
 import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
-import { oppositeGender, type AnimalId, type Answer, type ChatMessage, type ChatRoom, type Gender, type MockProfile, type UserProfile } from '../types';
+import { oppositeGender, type Answer, type ChatMessage, type ChatRoom, type Gender, type MockProfile, type UserProfile } from '../types';
 import {
   ApiError,
   type Api,
@@ -112,11 +113,13 @@ export class LocalApi implements Api {
 
   async restore(): Promise<Session | null> {
     const u = this.state.user;
-    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) } : null;
+    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal, photo: u.photo ?? null, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) } : null;
   }
 
-  async signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me> {
-    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal, gender };
+  async signUp(nickname: string, photo: string, password: string, gender: Gender): Promise<Me> {
+    // 백엔드와 같은 규칙: 고른 성별의 사람 캐릭터 사진만
+    if (!photosFor(gender).some((p) => p.path === photo)) throw new ApiError(422, 'invalid_photo', '프로필 사진을 골라 주세요.');
+    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal: null, photo, gender };
     this.draftPassword = password;
     return this.draft;
   }
@@ -126,7 +129,7 @@ export class LocalApi implements Api {
     if (!u || u.nickname !== nickname || this.state.password !== password) {
       throw new ApiError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
     }
-    return { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) };
+    return { user: { id: u.id, nickname: u.nickname, animal: u.animal, photo: u.photo ?? null, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) };
   }
 
   async getOnboarding(): Promise<OnboardingState> {
@@ -156,7 +159,7 @@ export class LocalApi implements Api {
 
     // 모든 질문 완료: 데모용 빌더로 5섹션 카드 확정 (실제 서비스에서는 백엔드 LLM이 작성)
     const persona = buildPersona(this.onboardingAnswers);
-    const user = { id: base.id, nickname: base.nickname, animal: base.animal, gender: base.gender ?? null, persona, createdAt: Date.now() };
+    const user = { id: base.id, nickname: base.nickname, animal: base.animal, photo: base.photo ?? null, gender: base.gender ?? null, persona, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
     const isNew = this.draft && this.draft.id !== this.state.user?.id;
     this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user, refinements: [] });
@@ -506,5 +509,5 @@ export class LocalApi implements Api {
 function asProfile(user: UserProfile): MockProfile {
   const hobbies = user.persona.hobbies;
   const intro = hobbies.length ? `${hobbies.slice(0, 2).join('이랑 ')} 좋아해요.` : '';
-  return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, intro, opener: user.opener || DEFAULT_OPENER, persona: user.persona };
+  return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, photo: user.photo ?? null, intro, opener: user.opener || DEFAULT_OPENER, persona: user.persona };
 }

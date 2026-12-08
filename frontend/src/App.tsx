@@ -13,7 +13,7 @@ import { Onboarding } from './screens/Onboarding';
 import { PersonaOpener } from './screens/PersonaOpener';
 import { PersonaRefine } from './screens/PersonaRefine';
 import { Questionnaire } from './screens/Questionnaire';
-import type { AnimalId, Gender } from './types';
+import type { Gender } from './types';
 
 type Tab = 'explore' | 'chats' | 'me';
 type View =
@@ -125,8 +125,8 @@ export default function App() {
     [api, view.name],
   );
 
-  const handleSignUp = async (nickname: string, animal: AnimalId, password: string, gender: Gender) => {
-    const user = await api.signUp(nickname, animal, password, gender);
+  const handleSignUp = async (nickname: string, photo: string, password: string, gender: Gender) => {
+    const user = await api.signUp(nickname, photo, password, gender);
     setHasPassed(false);
     deferredIds.current = [];
     setSession({ user, hasPersona: false, hasOpener: false });
@@ -207,6 +207,7 @@ export default function App() {
         <Questionnaire
           api={api}
           animal={session.user.animal}
+          photo={session.user.photo}
           nickname={session.user.nickname}
           onDone={handleAnswers}
           onBack={() => setView(session?.hasPersona ? { name: 'main', tab: 'me' } : { name: 'onboarding' })}
@@ -219,6 +220,7 @@ export default function App() {
         <PersonaOpener
           api={api}
           animal={session.user.animal}
+          photo={session.user.photo}
           nickname={session.user.nickname}
           onDone={() => {
             setSession((s) => (s ? { ...s, hasOpener: true } : s));
@@ -229,7 +231,8 @@ export default function App() {
       break;
     case 'refine':
       content = session ? (
-        <PersonaRefine api={api} animal={session.user.animal} onBack={() => setView({ name: 'main', tab: 'me' })} />
+        <PersonaRefine api={api} animal={session.user.animal}
+          photo={session.user.photo} onBack={() => setView({ name: 'main', tab: 'me' })} />
       ) : null;
       break;
     case 'chat':
@@ -273,7 +276,7 @@ export default function App() {
               }}
               queue={queue}
               rooms={rooms}
-              me={session ? { nickname: session.user.nickname, animal: session.user.animal } : null}
+              me={session ? { nickname: session.user.nickname, animal: session.user.animal, photo: session.user.photo } : null}
               onSwipe={handleSwipe}
               onDefer={handleDefer}
               hasPassed={hasPassed}
@@ -298,6 +301,7 @@ export default function App() {
             <MyPage
               nickname={session.user.nickname}
               animal={session.user.animal}
+          photo={session.user.photo}
               exploreProfile={queue[0]?.profile ?? null}
               onBack={() => setView({ name: 'main', tab: 'explore' })}
               onReset={handleReset}

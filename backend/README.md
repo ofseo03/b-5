@@ -62,8 +62,8 @@ src/
 | 메서드 · 경로 | 설명 |
 | --- | --- |
 | `GET /api/health` | `{ ok: true }` |
-| `GET /api/meta` | `animals`, `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns`, `maxOpenerLength`, `safetyTips`, `reportReasons` |
-| `POST /api/users` | `{ nickname, animal, password, gender }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID). `gender`는 `male`/`female`(없거나 다른 값이면 422 `invalid_gender`)이고, 추천은 반대 성별만 보여 준다. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
+| `GET /api/meta` | `animals`(사진이 없는 이전 가입자용), `photoCount`(성별마다 고를 수 있는 사진 수, 30), `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns`, `maxOpenerLength`, `safetyTips`, `reportReasons` |
+| `POST /api/users` | `{ nickname, photo, password, gender }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID). `gender`는 `male`/`female`(없거나 다른 값이면 422 `invalid_gender`)이고, 추천은 반대 성별만 보여 준다. `photo`는 고른 성별의 사람 캐릭터 사진 경로(남성 `/profiles/M01.webp`~`M30`, 여성 `F01`~`F30`, 아니면 422 `invalid_photo`). 동물 캐릭터는 받지 않고 `user.animal`은 `null`이다. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
 | `POST /api/auth/login` | `{ nickname, password }` → `{ user, token }`. 틀리면 401 `invalid_credentials`. 같은 닉네임으로 15분 안에 5번 틀리면 429 `too_many_attempts` (`details.retryAfterSeconds`) |
 | `PUT /api/me/password` | `{ currentPassword, newPassword }` → `{ token }` (지금 기기용 새 토큰, 다른 기기는 로그아웃 — 이후 401 `session_expired`). 지금 비밀번호가 틀리면 403 `wrong_password`(로그아웃되지 않게 401 대신), 정책 위반 422 `invalid_password`, 같은 비밀번호 422 `same_password` |
 | `GET /api/me` | `{ user, hasPersona, hasOpener }`. 페르소나 카드 내용은 본인에게 돌려주지 않고, 만들었는지만 알린다 |
@@ -74,7 +74,7 @@ src/
 | `GET /api/me/refine` | 페르소나 구체화 대화 진행 상태 `{ turns, maxTurns: 5, question: { text } \| null }`. 카드가 없으면 409 `persona_required` |
 | `POST /api/me/refine/question` | 다음 추가 질문 → 진행 상태. 질문은 카드 작성기(LLM)가 지금 카드를 보고 정한다. 답하지 않은 질문이 있으면 그 질문을 다시 준다. 5회를 모두 썼으면 409 `refine_limit` |
 | `POST /api/me/refine/answer` | `{ text }` → 진행 상태. 답변에서 새로 드러난 내용만 카드에 덧붙인다(기존 내용은 그대로). 응답에 카드는 없다. 질문 없이 답하면 409 `refine_no_question` |
-| `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote }], daily: { limit, used, remaining } \| null }`. 하루 제한이 있으면 남은 수만큼만. `profile.photo`는 사람 캐릭터 사진 경로(예: `/profiles/M01.webp`), 없으면 `null`(동물 캐릭터를 보여 준다) |
+| `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote }], daily: { limit, used, remaining } \| null }`. 하루 제한이 있으면 남은 수만큼만. `profile.photo`는 사람 캐릭터 사진 경로(예: `/profiles/M01.webp`), 사진이 없는 이전 가입자는 `null`(동물 캐릭터를 보여 준다) |
 | `POST /api/swipes` | `{ targetId, liked }`. Yes면 페르소나 대화방 `{ room }` 생성. 방에는 본인 전용 안내와, 상대의 AI 페르소나가 건네는 첫마디(상대가 써 둔 말, 없으면 기본 인사)가 먼저 들어간다. 오늘 한도를 다 쓰면 429 `daily_limit` |
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
 | `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화를 요청받았거나 시작된 방만 보임) |

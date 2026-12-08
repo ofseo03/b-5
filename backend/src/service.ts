@@ -6,7 +6,8 @@ import { introFromCard } from './domain/intro.js';
 import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendToCard, appendWithin, type Refinement } from './domain/refine.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import { hasAssertiveLabel } from './domain/safety.js';
-import { GENDERS, type AnimalId, type Gender, type MockProfile, type Question } from './domain/types.js';
+import { isPhotoFor } from './domain/photos.js';
+import { GENDERS, type Gender, type MockProfile, type Question } from './domain/types.js';
 import { canSee, canSeeRoom } from './domain/visibility.js';
 import { QUESTION_SECTION, type CardWriter, type RefineQuestion, type Section, type SectionResult } from './persona/cardWriter.js';
 import type { PersonaEngine } from './persona/engine.js';
@@ -86,7 +87,6 @@ export type ServiceEvent =
   /** 비밀번호가 바뀌어 세션 버전이 올랐다: 그보다 낮은 버전의 실시간 연결은 끊는다 */
   | { type: 'session'; userId: string; version: number };
 
-const ANIMALS: AnimalId[] = ['cat', 'dog', 'rabbit', 'fox', 'bear', 'penguin', 'hamster', 'otter'];
 const TEXT_MAX = 200;
 const MESSAGE_MAX = 300;
 /** 페르소나 첫마디 길이 (DB personas.opener와 같음) */
@@ -150,11 +150,12 @@ export class BFiveService {
   }
 
   // ---------------------------------------------------------------- users
-  async createUser(nickname: string, animal: string, password: string, gender: string): Promise<User> {
+  async createUser(nickname: string, photo: string, password: string, gender: string): Promise<User> {
     const name = nickname.trim();
     if (name.length < 2 || name.length > 10) throw new HttpError(422, 'invalid_nickname', '닉네임은 2~10자로 정해 주세요.');
-    if (!ANIMALS.includes(animal as AnimalId)) throw new HttpError(422, 'invalid_animal', '동물 캐릭터를 골라 주세요.');
     if (!GENDERS.includes(gender as Gender)) throw new HttpError(422, 'invalid_gender', '성별을 골라 주세요.');
+    // 프로필 사진은 고른 성별의 사람 캐릭터 중에서만 (동물 캐릭터는 이제 고르지 않는다)
+    if (!isPhotoFor(photo, gender as Gender)) throw new HttpError(422, 'invalid_photo', '프로필 사진을 골라 주세요.');
     const passwordError = validatePasswordPolicy(password);
     if (passwordError) throw new HttpError(422, 'invalid_password', passwordError);
     if (await this.store.getUserByNickname(name)) {
@@ -162,7 +163,7 @@ export class BFiveService {
     }
     const passwordHash = await hashPassword(password);
     try {
-      return await this.store.createUser(name, animal as AnimalId, passwordHash, gender as Gender);
+      return await this.store.createUser(name, photo, passwordHash, gender as Gender);
     } catch (err) {
       // 가상 프로필이 쓰는 이름이거나, 같은 이름으로 동시에 가입한 경우 (닉네임 고유 제약)
       if (err instanceof RuleError && /users_nickname_unique|nickname already taken/.test(err.message)) {
