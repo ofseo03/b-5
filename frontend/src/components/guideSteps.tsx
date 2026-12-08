@@ -63,8 +63,8 @@ export const EXPLORE_STEPS: TourStep[] = [
   },
   {
     id: 'help',
-    title: '❓ 사용법 다시 보기',
-    body: <p>헷갈리면 언제든 이 버튼을 눌러 이 가이드를 다시 볼 수 있어요.</p>,
+    title: '❓ 다시 설명 보기',
+    body: <p>헷갈리면 이 버튼을 눌러 이 화면 설명을 다시 볼 수 있어요. 대화방·내 카드 화면에도 같은 ? 버튼이 있어요.</p>,
     target: 'explore-help',
     optional: true,
   },
@@ -95,9 +95,17 @@ export const CHATS_STEPS: TourStep[] = [
     optional: true,
   },
   {
-    id: 'back',
-    title: '위로 밀면 둘러보기',
-    body: <p>화면을 위로 밀면 프로필 둘러보기로 돌아가요.</p>,
+    id: 'help',
+    title: '❓ 다시 설명 보기',
+    body: <p>이 화면 설명을 다시 보고 싶으면 눌러요.</p>,
+    target: 'chats-help',
+    optional: true,
+  },
+  {
+    id: 'close',
+    title: '✕ 둘러보기로 돌아가기',
+    body: <p>✕를 누르거나 화면을 위로 밀면 프로필 둘러보기로 돌아가요.</p>,
+    target: 'chats-close',
     gesture: 'up',
   },
 ];
@@ -142,6 +150,20 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
     optional: true,
   },
   {
+    id: 'help',
+    title: '❓ 다시 설명 보기',
+    body: <p>이 대화방 설명을 다시 보고 싶으면 눌러요.</p>,
+    target: 'chat-help',
+    optional: true,
+  },
+  {
+    id: 'close',
+    title: '✕ 닫기',
+    body: <p>대화방을 닫고 원래 화면인 프로필 둘러보기로 바로 돌아가요.</p>,
+    target: 'chat-close',
+    optional: true,
+  },
+  {
     id: 'back',
     title: '← 뒤로',
     body: <p>대화방 목록으로 돌아가요. 대화는 그대로 남아 있어요.</p>,
@@ -171,6 +193,59 @@ export const CHAT_REQUEST_STEPS: TourStep[] = [
     target: 'request-bar',
     optional: true,
   },
+  {
+    id: 'help',
+    title: '❓ 다시 설명 보기',
+    body: <p>이 대화방 설명을 다시 보고 싶으면 눌러요.</p>,
+    target: 'chat-help',
+    optional: true,
+  },
+  {
+    id: 'close',
+    title: '✕ 닫기',
+    body: <p>대화방을 닫고 원래 화면인 프로필 둘러보기로 바로 돌아가요.</p>,
+    target: 'chat-close',
+    optional: true,
+  },
+];
+
+/** 실제 상대와 대화하는 방 */
+export const CHAT_REAL_STEPS: TourStep[] = [
+  {
+    id: 'composer',
+    title: '실제 상대와 대화 중이에요',
+    body: <p>이제부터는 AI 페르소나가 아니라 실제 상대에게 메시지가 가요. 여기에 쓰고 &lsquo;전송&rsquo;을 눌러요.</p>,
+    target: 'chat-composer',
+    optional: true,
+  },
+  {
+    id: 'menu',
+    title: '⋯ 메뉴',
+    body: <p>방 나가기, 차단하기, 신고하기는 여기에 있어요.</p>,
+    target: 'chat-menu',
+    optional: true,
+  },
+  {
+    id: 'help',
+    title: '❓ 다시 설명 보기',
+    body: <p>이 대화방 설명을 다시 보고 싶으면 눌러요.</p>,
+    target: 'chat-help',
+    optional: true,
+  },
+  {
+    id: 'close',
+    title: '✕ 닫기',
+    body: <p>대화방을 닫고 원래 화면인 프로필 둘러보기로 바로 돌아가요.</p>,
+    target: 'chat-close',
+    optional: true,
+  },
+  {
+    id: 'back',
+    title: '← 뒤로',
+    body: <p>대화방 목록으로 돌아가요. 대화는 그대로 남아 있어요.</p>,
+    target: 'chat-back',
+    optional: true,
+  },
 ];
 
 /** 내 카드(마이) */
@@ -192,8 +267,15 @@ export const ME_STEPS: TourStep[] = [
   {
     id: 'replay',
     title: '📖 사용법 다시 보기',
-    body: <p>처음 본 가이드를 언제든 다시 볼 수 있어요. 누르면 둘러보기에서 연습 카드부터 다시 시작해요.</p>,
+    body: <p>모든 화면의 가이드를 처음부터 다시 봐요. 누르면 둘러보기에서 연습 카드부터 다시 시작해요.</p>,
     target: 'me-guide',
+    optional: true,
+  },
+  {
+    id: 'help',
+    title: '❓ 다시 설명 보기',
+    body: <p>이 화면 설명만 다시 보고 싶으면 위쪽 ? 버튼을 눌러요.</p>,
+    target: 'me-help',
     optional: true,
   },
   {

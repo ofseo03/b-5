@@ -6,13 +6,14 @@
  * - chats        : 대화방 목록
  * - chat-persona : AI 페르소나 대화방
  * - chat-request : 실제 대화 요청을 받은 대화방
+ * - chat-real    : 실제 상대와 대화하는 방
  * - me           : 내 카드(마이)
  *
- * 브라우저 localStorage에 "봤음"을 기록한다. 마이 화면의 '사용법 다시 보기'나
- * 둘러보기의 ? 버튼으로 언제든 처음부터 다시 볼 수 있다.
+ * 브라우저 localStorage에 "봤음"을 기록한다. 각 화면의 ? 버튼은 그 화면 가이드만 다시 보여 주고,
+ * 마이 화면의 '사용법 다시 보기'는 모든 화면 가이드를 처음부터 다시 켠다.
  */
 
-export const GUIDE_IDS = ['explore', 'chats', 'chat-persona', 'chat-request', 'me'] as const;
+export const GUIDE_IDS = ['explore', 'chats', 'chat-persona', 'chat-request', 'chat-real', 'me'] as const;
 export type GuideId = (typeof GUIDE_IDS)[number];
 
 /** 새 가이드는 키를 새로 쓴다 — 예전 코치마크만 본 사람도 새 가이드를 한 번 보게 된다 */

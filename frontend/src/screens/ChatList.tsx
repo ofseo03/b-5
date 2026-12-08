@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { GuideTour } from '../components/GuideTour';
+import { GuideHelpButton, GuideTour } from '../components/GuideTour';
 import { CHATS_STEPS } from '../components/guideSteps';
 import { AnimalAvatar, ExplorePeek, StarDust } from '../components/ui';
 import { markGuideSeen, shouldShowGuide } from '../lib/guide';
@@ -238,6 +238,7 @@ export function ChatList({
       {guide}
       <section ref={sectionRef} className="tab-body tab-body--center tab-body--vnav" {...nav}>
         <StarDust count={10} />
+        <GuideHelpButton tour="chats-help" onClick={() => setShowGuide(true)} />
         {dragging && (
           <div
             className={`nav-preview nav-preview--bottom nav-preview--fixed${navReady ? ' is-ready' : ''}`}
@@ -259,7 +260,13 @@ export function ChatList({
             <h2>아직 대화방이 없어요</h2>
             <p className="muted">마음에 드는 프로필에 Yes를 누르면 AI 페르소나와 대화를 시작할 수 있어요.</p>
             {/* 내 카드 화면과 같은 동그라미 X: 닫고 프로필 둘러보기로 돌아간다 */}
-            <button type="button" className="round-close" onClick={onBack} aria-label="닫고 프로필 둘러보기로 돌아가기">
+            <button
+              type="button"
+              className="round-close"
+              data-tour="chats-close"
+              onClick={onBack}
+              aria-label="닫고 프로필 둘러보기로 돌아가기"
+            >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
                 <line x1="6" y1="6" x2="18" y2="18" />
                 <line x1="18" y1="6" x2="6" y2="18" />
@@ -296,7 +303,26 @@ export function ChatList({
         className={`nav-content${snapping ? ' nav-content--snap' : ''}`}
         style={{ transform: `translateY(${offsetY}px)` }}
       >
-        <h1 className="screen__title">대화방</h1>
+        {/* 제목 줄: ? 이 화면 사용법 다시 보기, ✕ 닫고 둘러보기로 */}
+        <div className="screen__head">
+          <h1 className="screen__title">대화방</h1>
+          <div className="screen__head-actions">
+            <GuideHelpButton tour="chats-help" className="help-btn help-btn--inline" onClick={() => setShowGuide(true)} />
+            <button
+              type="button"
+              className="round-close round-close--inline"
+              data-tour="chats-close"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={onBack}
+              aria-label="닫고 프로필 둘러보기로 돌아가기"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                </svg>
+            </button>
+          </div>
+        </div>
         <ul className="room-list" data-tour="chats-list">
           {sorted.map((r, index) => {
             const p = r.partner;

@@ -89,6 +89,8 @@ export function GuideTour({
   const [active, setActive] = useState<TourStep[] | null>(null);
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
+  /** 말풍선 실제 높이 — 비출 요소와 겹치는지 판단할 때 쓴다 */
+  const [bubbleH, setBubbleH] = useState(200);
   const [viewport, setViewport] = useState(() => ({
     w: typeof window === 'undefined' ? 390 : window.innerWidth,
     h: typeof window === 'undefined' ? 844 : window.innerHeight,
@@ -119,11 +121,16 @@ export function GuideTour({
   useEffect(() => {
     if (!step) return;
     setRect(null);
-    if (!step.target) return;
     let raf = 0;
     let scrolled = false;
     const tick = () => {
-      const el = findTarget(step.target!);
+      const h = bubbleRef.current?.offsetHeight;
+      if (h) setBubbleH((cur) => (Math.abs(cur - h) < 1 ? cur : h));
+      if (!step.target) {
+        raf = window.requestAnimationFrame(tick);
+        return;
+      }
+      const el = findTarget(step.target);
       if (el) {
         const r = el.getBoundingClientRect();
         if (!scrolled && (r.bottom > window.innerHeight || r.top < 0)) {
@@ -184,36 +191,27 @@ export function GuideTour({
       }
     : null;
 
-  // 말풍선 위치: 연습 단계는 위쪽, 비춘 요소가 있으면 그 아래(자리가 없으면 위), 없으면 가운데
-  const BUBBLE_EST = 210;
-  let bubblePos: CSSProperties;
-  let placement: 'top' | 'below' | 'above' | 'center' | 'bottom';
-  if (step.practice || (step.gesture && !hole)) {
-    // 연습 카드·손가락이 화면 가운데를 쓰므로 설명은 위쪽에 둔다
-    placement = 'top';
-    bubblePos = { top: 'calc(12px + env(safe-area-inset-top))' };
-  } else if (hole) {
-    const spaceBelow = viewport.h - (hole.top + hole.height);
-    const spaceAbove = hole.top;
-    if (spaceBelow >= BUBBLE_EST + 16) {
+  // 말풍선 위치: 항상 화면 위쪽에 고정한다 (단계가 바뀌어도 설명이 위아래로 뛰지 않게).
+  // 비출 요소가 위쪽에 있어 말풍선에 가려질 때만 그 요소 바로 아래로 내린다
+  const TOP_GAP = 12;
+  let bubblePos: CSSProperties = { top: `calc(${TOP_GAP}px + env(safe-area-inset-top))` };
+  let placement: 'top' | 'below' | 'bottom' = 'top';
+  if (hole && hole.top < TOP_GAP + bubbleH + 12) {
+    const below = hole.top + hole.height + 12;
+    if (below + bubbleH + 12 <= viewport.h) {
       placement = 'below';
-      bubblePos = { top: hole.top + hole.height + 12 };
-    } else if (spaceAbove >= BUBBLE_EST + 16) {
-      placement = 'above';
-      bubblePos = { bottom: viewport.h - hole.top + 12 };
+      bubblePos = { top: below };
     } else {
+      // 화면을 거의 다 차지하는 요소(요청 카드 등): 아래쪽에 둔다
       placement = 'bottom';
       bubblePos = { bottom: 'calc(12px + env(safe-area-inset-bottom))' };
     }
-  } else {
-    placement = 'center';
-    bubblePos = { top: '50%', transform: 'translate(-50%, -50%)' };
   }
 
   const gestureAt: CSSProperties | null = step.gesture
     ? hole
       ? { top: hole.top + hole.height / 2, left: hole.left + hole.width / 2 }
-      : { top: '60%', left: '50%' }
+      : { top: '58%', left: '50%' }
     : null;
 
   const titleId = `tour-title-${step.id}`;
@@ -291,6 +289,35 @@ export function GuideTour({
   );
 }
 
+/** 각 화면의 ? 버튼: 그 화면의 사용법 가이드를 다시 띄운다 */
+export function GuideHelpButton({
+  onClick,
+  tour,
+  className = 'help-btn',
+}: {
+  onClick: () => void;
+  /** 가이드에서 이 버튼을 비출 때 쓰는 data-tour 값 */
+  tour?: string;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={className}
+      data-tour={tour}
+      // 화면 스와이프 제스처가 시작되지 않게
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => {
+        haptic(6);
+        onClick();
+      }}
+      aria-label="이 화면 사용법 다시 보기"
+    >
+      ?
+    </button>
+  );
+}
+
 /** 연습 카드: 실제 둘러보기 카드처럼 밀어 볼 수 있다. 정해진 방향으로 밀면 다음 단계로 넘어간다 */
 function PracticeCard({ dir, onDone }: { dir: SwipeDir; onDone: () => void }) {
   const [off, setOff] = useState({ x: 0, y: 0 });
@@ -322,6 +349,12 @@ function PracticeCard({ dir, onDone }: { dir: SwipeDir; onDone: () => void }) {
 
   return (
     <div className={`tour-practice tour-practice--${dir}`}>
+      {/* 맞는 방향으로 밀면 그쪽 화면 가장자리가 색으로 물들고, 성공하면 한 번 번쩍인다 */}
+      <span
+        className={`tour-edge tour-edge--${dir}${result === 'ok' ? ' is-flash' : ''}`}
+        style={result === 'ok' ? undefined : { opacity: progress * 0.85 }}
+        aria-hidden
+      />
       {/* 밀면 드러나는 곳: 실제 화면과 같은 쪽에 표시한다 */}
       <span
         className={`tour-practice__dest tour-practice__dest--${dir}${progress >= 1 || result === 'ok' ? ' is-ready' : ''}`}
@@ -410,7 +443,7 @@ function PracticeCard({ dir, onDone }: { dir: SwipeDir; onDone: () => void }) {
         </span>
       )}
 
-      <p className={`tour-practice__feedback${result ? ` is-${result}` : ''}`} role="status">
+      <p className={`tour-practice__feedback${result ? ` is-${result}` : ''}${dragging ? ' is-hidden' : ''}`} role="status">
         {result === 'ok'
           ? '잘했어요! 👏'
           : result === 'wrong'

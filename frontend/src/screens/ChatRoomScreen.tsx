@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type RoomView } from '../api';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import { GuideTour } from '../components/GuideTour';
-import { CHAT_PERSONA_STEPS, CHAT_REQUEST_STEPS } from '../components/guideSteps';
+import { CHAT_PERSONA_STEPS, CHAT_REAL_STEPS, CHAT_REQUEST_STEPS } from '../components/guideSteps';
 import { AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
 import { markGuideSeen, shouldShowGuide, type GuideId } from '../lib/guide';
 import { SWIPE_THRESHOLD, haptic, prefersReducedMotion } from '../lib/motion';
@@ -22,13 +22,17 @@ export function ChatRoomScreen({
   roomId,
   myNickname,
   onBack,
+  onClose,
   onLeave,
   onClosed,
 }: {
   api: Api;
   roomId: string;
   myNickname: string;
+  /** ← 대화방 목록으로 */
   onBack: () => void;
+  /** ✕ 대화방을 닫고 원래 화면(프로필 둘러보기)으로 */
+  onClose: () => void;
   onLeave: () => void;
   /** 요청 거절·신고·차단으로 방이 닫힌 뒤 (알림 문구와 함께) */
   onClosed: (message: string) => void;
@@ -102,8 +106,13 @@ export function ChatRoomScreen({
   }, [roomId, room, all]);
 
   /** 처음 들어온 대화방 종류마다 한 번: 버튼 위치 안내 (페르소나 대화방 / 요청받은 대화방) */
-  const guideKind: GuideId | null =
-    room?.mode !== 'persona' ? null : room.role === 'initiator' ? 'chat-persona' : 'chat-request';
+  const guideKind: GuideId | null = !room
+    ? null
+    : room.mode === 'real'
+      ? 'chat-real'
+      : room.role === 'initiator'
+        ? 'chat-persona'
+        : 'chat-request';
   const [guideOpen, setGuideOpen] = useState<GuideId | null>(null);
   useEffect(() => {
     if (guideKind && shouldShowGuide(guideKind)) setGuideOpen(guideKind);
@@ -260,7 +269,13 @@ export function ChatRoomScreen({
     <div className="chat">
       <GuideTour
         open={guideOpen !== null}
-        steps={guideOpen === 'chat-request' ? CHAT_REQUEST_STEPS : CHAT_PERSONA_STEPS}
+        steps={
+          guideOpen === 'chat-request'
+            ? CHAT_REQUEST_STEPS
+            : guideOpen === 'chat-real'
+              ? CHAT_REAL_STEPS
+              : CHAT_PERSONA_STEPS
+        }
         label="대화방 사용법"
         onClose={() => {
           if (guideOpen) markGuideSeen(guideOpen);
@@ -278,8 +293,24 @@ export function ChatRoomScreen({
             {requestReceived ? '실제 대화 요청' : isPersona ? '상대의 AI 페르소나' : '실제 상대'}
           </span>
         </div>
-        <button className="btn btn--ghost btn--sm" data-tour="chat-menu" onClick={() => setSheet('menu')} aria-label="메뉴">
+        <button
+          className="btn btn--ghost btn--sm chat__icon-btn"
+          data-tour="chat-help"
+          onClick={() => guideKind && setGuideOpen(guideKind)}
+          aria-label="이 화면 사용법 다시 보기"
+        >
+          ?
+        </button>
+        <button className="btn btn--ghost btn--sm chat__icon-btn" data-tour="chat-menu" onClick={() => setSheet('menu')} aria-label="메뉴">
           ⋯
+        </button>
+        <button
+          className="btn btn--ghost btn--sm chat__icon-btn"
+          data-tour="chat-close"
+          onClick={onClose}
+          aria-label="대화방 닫고 프로필 둘러보기로 돌아가기"
+        >
+          ✕
         </button>
       </header>
 

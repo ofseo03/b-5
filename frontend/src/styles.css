@@ -2481,12 +2481,48 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
 
 /* 연습 카드 */
 .tour-practice {
+  /* transform을 쓰지 않는다 — 안쪽 .tour-edge(position: fixed)가 화면 기준으로 깔리도록 */
+  --practice-w: min(340px, calc(100vw - 24px));
   position: fixed;
   left: 50%;
+  margin-left: calc(var(--practice-w) / -2);
   bottom: max(calc(20px + env(safe-area-inset-bottom)), calc(50dvh - 250px));
-  transform: translateX(-50%);
-  width: min(340px, calc(100vw - 24px));
+  width: var(--practice-w);
   height: 360px;
+}
+/* 밀고 있는 방향의 화면 가장자리 색: YES 초록, NO 빨강, 대화방 보라, 내 카드 분홍 */
+.tour-edge {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) linear;
+}
+.tour-edge--right {
+  background: linear-gradient(to left, rgb(var(--real-rgb) / 0.75), rgb(var(--real-rgb) / 0.18) 45%, transparent 75%);
+}
+.tour-edge--left {
+  background: linear-gradient(to right, rgb(var(--danger-rgb) / 0.75), rgb(var(--danger-rgb) / 0.18) 45%, transparent 75%);
+}
+.tour-edge--down {
+  background: linear-gradient(to bottom, rgb(var(--ai-rgb) / 0.7), rgb(var(--ai-rgb) / 0.16) 40%, transparent 70%);
+}
+.tour-edge--up {
+  background: linear-gradient(to top, rgb(var(--primary-rgb) / 0.7), rgb(var(--primary-rgb) / 0.16) 40%, transparent 70%);
+}
+.tour-edge.is-flash {
+  animation: tour-edge-flash 700ms var(--ease-out) both;
+}
+@keyframes tour-edge-flash {
+  0% {
+    opacity: 0.85;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 .tour-practice__card {
   position: absolute;
@@ -2601,6 +2637,9 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
   font-weight: 700;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
 }
+.tour-practice__feedback.is-hidden {
+  opacity: 0; /* 밀고 있는 동안에는 카드에 가리지 않게 숨긴다 */
+}
 .tour-practice__feedback.is-ok {
   font-size: 16px;
 }
@@ -2630,8 +2669,38 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
   border-color: var(--muted);
 }
 .tab-body--center > .help-btn {
-  top: 20px;
+  top: calc(16px + env(safe-area-inset-top));
   right: 16px;
+}
+/* 제목 줄 안에 들어가는 ? (대화방 목록) */
+.help-btn--inline {
+  position: static;
+  width: 36px;
+  height: 36px;
+  font-size: 15px;
+}
+.screen__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.screen__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.round-close--inline {
+  width: 36px;
+  height: 36px;
+  margin-top: 0;
+}
+/* 대화방 머리줄 아이콘 버튼(?, ⋯, ✕): 같은 크기로 */
+.chat__icon-btn {
+  min-width: 36px;
+  padding-left: 0;
+  padding-right: 0;
+  font-weight: 800;
 }
 
 @keyframes tour-fade {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { GuideTour } from '../components/GuideTour';
+import { GuideHelpButton, GuideTour } from '../components/GuideTour';
 import { ME_STEPS } from '../components/guideSteps';
 import { AnimalAvatar, ExplorePeek, Notice, Sheet, StarDust } from '../components/ui';
 import { markGuideSeen, shouldShowGuide } from '../lib/guide';
@@ -211,6 +211,7 @@ export function MyPage({
         }
       }}
     >
+      <GuideHelpButton tour="me-help" onClick={() => setShowGuide(true)} />
       {dragging && (
         <div
           className={`nav-preview nav-preview--top nav-preview--fixed${navReady ? ' is-ready' : ''}`}

@@ -240,6 +240,7 @@ export default function App() {
           roomId={view.roomId}
           myNickname={session.user.nickname}
           onBack={() => setView({ name: 'main', tab: 'chats' })}
+          onClose={() => setView({ name: 'main', tab: 'explore' })}
           onLeave={async () => {
             try {
               await api.leave(view.roomId);

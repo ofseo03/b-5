@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
-import { GuideTour } from '../components/GuideTour';
+import { GuideHelpButton, GuideTour } from '../components/GuideTour';
 import { EXPLORE_STEPS } from '../components/guideSteps';
 import { AnimalAvatar, Notice, Sheet, StarDust } from '../components/ui';
 import { getAnimal } from '../data/animals';
-import { markGuideSeen, resetGuides, shouldShowGuide } from '../lib/guide';
+import { markGuideSeen, shouldShowGuide } from '../lib/guide';
 import {
   CARD_LEAVE_MS,
   DRAG_SLOP,
@@ -102,27 +102,11 @@ export function Explore({
     setShowGuide(false);
   };
 
-  /** ? 버튼: 처음부터 다시 — 다른 화면 가이드도 다시 한 번씩 보여 준다 */
-  const replayGuide = () => {
-    haptic(6);
-    resetGuides();
-    setShowGuide(true);
-  };
 
   const guide = <GuideTour open={showGuide} steps={EXPLORE_STEPS} label="B-Five 사용법 가이드" onClose={closeGuide} />;
 
-  const helpButton = (
-    <button
-      type="button"
-      className="help-btn"
-      data-tour="explore-help"
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={replayGuide}
-      aria-label="사용법 다시 보기"
-    >
-      ?
-    </button>
-  );
+  /** ? 버튼: 둘러보기 가이드(연습 카드)를 다시 본다 */
+  const helpButton = <GuideHelpButton tour="explore-help" onClick={() => setShowGuide(true)} />;
 
   useEffect(() => {
     return () => {
