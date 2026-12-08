@@ -46,4 +46,5 @@ AI 페르소나 기반 익명 소개팅 웹앱. 기능을 추가·수정할 때 
 ## 검증
 - `frontend/`: `npm test` (가드레일 테스트 포함), `npm run build`
 - `backend/`: `npm test`, `npm run typecheck`
+- 프롬프트를 바꾸면 `backend/`에서 `npx vitest run test/prompts.test.ts -u`로 `backend/docs/prompts.md`(Claude에 보내는 요청 전문)를 다시 만들어 함께 커밋한다.
 - `database/`: `TEST_DATABASE_URL=... npm test` (테스트 전용 DB)
