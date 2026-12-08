@@ -299,28 +299,16 @@ export function ChatList({
           )}
         </div>
       )}
+      {/* nav-content--fill: 화면 높이를 채워 ✕ 닫기를 화면 맨 아래로 내린다 */}
       <div
-        className={`nav-content${snapping ? ' nav-content--snap' : ''}`}
+        className={`nav-content nav-content--fill${snapping ? ' nav-content--snap' : ''}`}
         style={{ transform: `translateY(${offsetY}px)` }}
       >
-        {/* 제목 줄: ? 이 화면 사용법 다시 보기, ✕ 닫고 둘러보기로 */}
+        {/* 제목 줄: ? 이 화면 사용법 다시 보기 (✕ 닫기는 화면 맨 아래에 있다) */}
         <div className="screen__head">
           <h1 className="screen__title">대화방</h1>
           <div className="screen__head-actions">
             <GuideHelpButton tour="chats-help" className="help-btn help-btn--inline" onClick={() => setShowGuide(true)} />
-            <button
-              type="button"
-              className="round-close round-close--inline"
-              data-tour="chats-close"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={onBack}
-              aria-label="닫고 프로필 둘러보기로 돌아가기"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                </svg>
-            </button>
           </div>
         </div>
         <ul className="room-list" data-tour="chats-list">
@@ -362,6 +350,22 @@ export function ChatList({
             );
           })}
         </ul>
+        {/* ✕ 닫기: 내 카드·빈 대화방 화면과 같은 동그라미 X를 화면 맨 아래 가운데에 둔다
+            (목록이 길면 목록 끝 바로 아래).
+            누르면 프로필 둘러보기로 돌아간다. 버튼을 누를 때 위·아래 밀기 제스처가 시작되지 않도록 막는다. */}
+        <button
+          type="button"
+          className="round-close round-close--bottom"
+          data-tour="chats-close"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={onBack}
+          aria-label="닫고 프로필 둘러보기로 돌아가기"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+            <line x1="6" y1="6" x2="18" y2="18" />
+            <line x1="18" y1="6" x2="6" y2="18" />
+          </svg>
+        </button>
       </div>
     </section>
     </>
