@@ -8,8 +8,8 @@ import type { Question } from '../types';
 export const QUESTIONS: Question[] = [
   {
     id: 'weekend',
-    title: '쉬는 날엔 주로 어떻게 보내요?',
-    textPlaceholder: '예: 요즘은 주말에 집에서 영화를 몰아 봐요',
+    title: '요즘 시간 가는 줄 모르고 하는 게 있어요? 어떤 점이 좋은지도 알려 주세요.',
+    textPlaceholder: '예: 요즘 러닝에 빠졌어요. 뛰고 나면 머리가 맑아져서 좋아요',
   },
   {
     id: 'social',

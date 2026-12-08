@@ -118,7 +118,7 @@ describe('카드 작성 프롬프트', () => {
 
   it('사람을 특정할 수 있는 정보는 답변에 있어도 카드에 옮기지 않게 한다', () => {
     const prompt = sectionSystemPrompt({
-      question: { id: 'weekend', title: '쉬는 날엔 주로 어떻게 보내요?' },
+      question: { id: 'weekend', title: '요즘 시간 가는 줄 모르고 하는 게 있어요? 어떤 점이 좋은지도 알려 주세요.' },
       answer: { questionId: 'weekend', text: '회사 근처에서 운동해요' },
       section: 'hobbies',
       draft: {},
