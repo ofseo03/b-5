@@ -13,8 +13,8 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: 'social',
-    title: '처음 만난 사람과는 어떤 편이에요?',
-    textPlaceholder: '예: 말을 걸어 주면 잘 받는 편이에요',
+    title: '친구들이 나를 소개할 때 뭐라고 할 것 같아요? 그렇게 말하는 이유도 알려 주세요.',
+    textPlaceholder: '예: 조용한데 은근 웃기대요. 처음엔 말이 없다가 친해지면 장난을 많이 쳐서요',
   },
   {
     id: 'tone',
