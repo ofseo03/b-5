@@ -94,7 +94,7 @@ describe('카드 작성 프롬프트', () => {
     expect(of('values')).toContain('(문자열 배열, 문장들을 합쳐 240자 이내)');
     expect(of('tone')).toContain('(문자열 하나, 120자 이내)');
     expect(of('tone', 'refine')).toContain('(문자열 하나, 80자 이내)');
-    expect(of('ideal')).toContain('(문자열 하나, 80자 이내)');
+    expect(of('ideal')).toContain('(문자열 하나, 120자 이내)');
     expect(of('hobbies', 'refine')).toContain('(문자열 배열, 문장들을 합쳐 160자 이내)');
     for (const section of ['hobbies', 'personality', 'values', 'tone', 'ideal']) expect(of(section)).not.toMatch(/\d+~\d+개|최대 \d+개/);
   });

@@ -50,7 +50,7 @@ describe('Claude 페르소나 엔진', () => {
     expect(system).toContain("'말투'에 적힌 대로 말합니다");
     expect(system).not.toContain('카드의 말투 설명에 맞는 존댓말');
     // 하루 섹션은 지금 질문 이름으로 싣는다
-    expect(system).toContain('- 마음이 맞는 사람과 보내고 싶은 하루:');
+    expect(system).toContain('- 좋아하는 데이트:');
     expect(system).not.toContain('이상적인 만남');
     expect(system).toContain('앞에서 당신이 한 말과 어긋나지 않게');
     expect(system).toContain('매번 질문으로 끝내지 않습니다');

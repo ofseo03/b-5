@@ -53,7 +53,7 @@ export function buildSystemPrompt(profile: MockProfile): string {
     ...cardLines('성격', p.personality),
     `- 말투: ${p.tone || '알려진 것 없음'}`,
     ...cardLines('취미', p.hobbies),
-    `- 마음이 맞는 사람과 보내고 싶은 하루: ${p.ideal || '알려진 것 없음'}`,
+    `- 좋아하는 데이트: ${p.ideal || '알려진 것 없음'}`,
     ...cardLines('관계에서 소중히 여기는 것', p.values),
     `- 한 줄 소개: ${profile.intro}`,
     '',

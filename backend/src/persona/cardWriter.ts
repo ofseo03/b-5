@@ -94,7 +94,7 @@ const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
  * 목록 섹션은 문장들의 글자 수를 더한 값이고, 섹션 전체 한도는 domain/refine.ts가 지킨다
  * (취미·성격은 질문 두 개가 나눠 채우므로 가입 한도 320자의 절반씩. 말투는 구체화 대화로 80자를 더해도 한도 200자 안에 든다).
  */
-const ANSWER_CHARS: Record<Section, number> = { hobbies: 160, personality: 160, values: 240, tone: 120, ideal: 80 };
+const ANSWER_CHARS: Record<Section, number> = { hobbies: 160, personality: 160, values: 240, tone: 120, ideal: 120 };
 /** 구체화 대화에서 한 번에 덧붙이는 분량 (글자 수) */
 const REFINE_ANSWER_CHARS: Record<Section, number> = { hobbies: 160, personality: 160, values: 160, tone: 80, ideal: 80 };
 
@@ -105,7 +105,7 @@ const SECTION_GUIDE: Record<Section, string> = {
     "이 사람의 말투. AI 페르소나가 이 사람처럼 말하는 데 쓴다. 말투는 따로 묻지 않고, 답변 내용이 아니라 '이 사람이 직접 쓴 답변 원문'의 글투를 프로파일링해서 뽑는다: " +
     '존댓말·반말, 끝맺음, 문장 길이, 웃음·감탄 표현과 이모티콘, 자주 쓰는 어휘와 표현. 원문에서 실제로 보이는 특징만 한 문장으로 쓴다',
   values: '관계에서 소중히 여기는 것. 답변에서 드러난 가치관마다 한 문장씩 쓴다',
-  ideal: '마음 맞는 사람과 보내고 싶은 하루. 사용자의 서술을 다듬어 한 문장으로 쓴다',
+  ideal: '좋아하는 데이트. 북적이는 곳과 조용한 곳 중 어느 쪽을 좋아하는지와 떠올린 데이트의 분위기·할 일을 다듬어 한 문장으로 쓴다',
 };
 
 /** 섹션 설명: 형식(문자열 배열 / 문자열 하나)과 이번에 쓸 분량(글자 수) */
@@ -149,7 +149,7 @@ export function sectionSystemPrompt(input: SectionInput): string {
     '',
     '## 작성 규칙',
     '- 답변에 없는 사실(직업, 나이, 사는 곳, 외모 등)을 지어내지 않는다.',
-    '- 실명, 연락처, SNS 아이디, 직장·학교 이름, 사는 동네처럼 사람을 특정할 수 있는 정보는 답변에 있어도 카드에 옮기지 않는다. 필요하면 "평일엔 회사 일로 바쁜 편이에요"처럼 특정할 수 없게 쓴다.',
+    '- 실명, 연락처, SNS 아이디, 직장·학교 이름, 사는 동네, 자주 가는 가게·장소 이름처럼 사람을 특정할 수 있는 정보는 답변에 있어도 카드에 옮기지 않는다. 필요하면 "평일엔 회사 일로 바쁜 편이에요", "분위기 좋은 작은 카페"처럼 특정할 수 없게 쓴다.',
     '- 단정하기보다 답변에 근거해 쓴다.',
     ...SENTENCE_RULES,
     ...(input.mode === 'refine'
