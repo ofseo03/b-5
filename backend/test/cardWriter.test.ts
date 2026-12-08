@@ -98,7 +98,16 @@ describe('카드 작성 프롬프트', () => {
     for (const section of ['hobbies', 'personality', 'values', 'tone', 'ideal']) expect(of(section)).not.toMatch(/\d+~\d+개|최대 \d+개/);
   });
 
-  it('말투는 따로 묻지 않고 직접 쓴 답변 원문의 글투에서 뽑는다', () => {
+  it('꼬리 질문을 허용하지 않은 요청에서는 followUp 응답을 무시한다', async () => {
+    const reply = { followUp: { questionId: 'weekend_more', text: '더 알려 주세요' }, content: ['책 읽는 걸 좋아해요.'] };
+    const create = async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(reply) }] });
+    const writer = new ClaudeCardWriter({ beta: { messages: { create } } } as unknown as Anthropic);
+    const input = { question: { id: 'weekend', title: '질문' }, answer: { questionId: 'weekend', text: '답변' }, section: 'hobbies' as const, draft: {} };
+    expect(await writer.writeSection({ ...input, allowFollowUp: false })).toEqual({ kind: 'section', content: ['책 읽는 걸 좋아해요.'] });
+    expect((await writer.writeSection({ ...input, allowFollowUp: true })).kind).toBe('followUp');
+  });
+
+  it('말투는 직접 쓴 답변 원문의 글투에서 뽑는다', () => {
     const input = {
       question: { id: 'tone', title: '대화할 때 어떤 말투가 편해요?' },
       answer: { questionId: 'tone', text: '다정한 말투가 편해요' },
@@ -109,7 +118,7 @@ describe('카드 작성 프롬프트', () => {
     };
     const system = sectionSystemPrompt(input as Parameters<typeof sectionSystemPrompt>[0]);
     expect(system).toContain('글투를 프로파일링');
-    expect(system).toContain('말투는 따로 묻지 않고');
+    expect(system).not.toContain('꼬리 질문');
     const user = buildSectionPrompt(input as Parameters<typeof buildSectionPrompt>[0]);
     expect(user).toContain('## 이 사람이 직접 쓴 답변 원문 (말투를 뽑을 자료)\n- 주말엔 걍 집에서 넷플 봄 ㅋㅋ\n- 다정한 말투가 편해요');
     // 다른 섹션에는 원문 묶음을 싣지 않는다
