@@ -2482,14 +2482,21 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
   transform-origin: 0 50%;
   transform: rotate(var(--hrot));
 }
+/* 밀 방향을 보여 주는 터치 표시: 손가락 이모티콘 대신 손끝 크기의 동그라미가 점선을 따라 움직인다 */
 .tour-hand__finger {
   position: absolute;
   left: 0;
   top: 0;
-  font-size: 34px;
-  line-height: 1;
-  transform: translate(-50%, -4px);
-  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  /* 흰 연습 카드 위에서도 보이도록 브랜드 강조색으로 채우고 흰 테두리를 두른다 */
+  background: var(--primary);
+  border: 3px solid #fff;
+  box-shadow:
+    0 0 0 6px rgb(var(--primary-rgb) / 0.3),
+    0 4px 10px rgba(0, 0, 0, 0.3);
+  transform: translate(-50%, -50%);
   animation: tour-hand-move 1.7s var(--ease-standard) infinite;
 }
 

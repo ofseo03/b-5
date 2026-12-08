@@ -9,11 +9,10 @@ import type { TourStep } from './GuideTour';
 export const EXPLORE_STEPS: TourStep[] = [
   {
     id: 'welcome',
-    title: '🐾 B-Five 사용법을 알려 드릴게요',
+    title: 'B-Five 사용법을 알려 드릴게요',
     body: (
       <>
         <p>B-Five는 버튼 대신 카드를 <b>밀어서</b> 움직여요.</p>
-        <p className="muted">연습 카드로 같이 해 봐요. 연습은 기록에 남지 않아요.</p>
       </>
     ),
     nextLabel: '시작하기',
@@ -37,19 +36,19 @@ export const EXPLORE_STEPS: TourStep[] = [
   },
   {
     id: 'chats',
-    title: '아래로 밀면 💬 대화방',
+    title: '아래로 밀면 대화방',
     body: <p>AI 페르소나·실제 상대와 나눈 대화가 모여 있어요. 대화방에서 위로 밀면 둘러보기로 돌아와요.</p>,
     practice: 'down',
   },
   {
     id: 'me',
-    title: '위로 밀면 🐾 내 카드',
+    title: '위로 밀면 내 카드',
     body: <p>화면 테마, 페르소나와 더 이야기하기, 사용법 다시 보기가 있어요. 내 카드에서 아래로 밀면 돌아와요.</p>,
     practice: 'up',
   },
   {
     id: 'report',
-    title: '🚩 신고·차단',
+    title: '신고·차단',
     body: <p>불편한 프로필은 카드 아래쪽 이 버튼으로 신고하거나 차단할 수 있어요.</p>,
     target: 'explore-report',
     optional: true,
@@ -63,14 +62,14 @@ export const EXPLORE_STEPS: TourStep[] = [
   },
   {
     id: 'help',
-    title: '❓ 다시 설명 보기',
+    title: '다시 설명 보기',
     body: <p>헷갈리면 이 버튼을 눌러 이 화면 설명을 다시 볼 수 있어요. 대화방·내 카드 화면에도 같은 ? 버튼이 있어요.</p>,
     target: 'explore-help',
     optional: true,
   },
   {
     id: 'done',
-    title: '준비 끝! 🎉',
+    title: '준비 끝!',
     body: (
       <p>
         처음 들어가는 화면마다 어디에 무슨 버튼이 있는지 한 번씩 더 알려 드릴게요. 이제 진짜 프로필을 둘러봐요.
@@ -84,11 +83,11 @@ export const EXPLORE_STEPS: TourStep[] = [
 export const CHATS_STEPS: TourStep[] = [
   {
     id: 'list',
-    title: '💬 대화방 목록',
+    title: '대화방 목록',
     body: (
       <p>
-        Yes를 누른 상대와의 대화방이 여기 모여요. 이름 옆에 점이 있으면 읽지 않은 메시지가 있다는 뜻이에요. 💌 표시는 실제 대화
-        요청이에요.
+        Yes를 누른 상대와의 대화방이 여기 모여요. 이름 옆에 점이 있으면 읽지 않은 메시지가 있다는 뜻이에요. &lsquo;실제 대화를 요청했어요&rsquo;라고 보이면 상대가
+        실제 대화를 요청한 방이에요.
       </p>
     ),
     target: 'chats-list',
@@ -96,7 +95,7 @@ export const CHATS_STEPS: TourStep[] = [
   },
   {
     id: 'help',
-    title: '❓ 다시 설명 보기',
+    title: '다시 설명 보기',
     body: <p>이 화면 설명을 다시 보고 싶으면 눌러요.</p>,
     target: 'chats-help',
     optional: true,
@@ -114,7 +113,7 @@ export const CHATS_STEPS: TourStep[] = [
 export const CHAT_PERSONA_STEPS: TourStep[] = [
   {
     id: 'badge',
-    title: '🤖 AI 페르소나 배지',
+    title: 'AI 페르소나 배지',
     body: (
       <p>
         지금 대화하는 건 상대가 아니라 상대의 <b>AI 페르소나</b>예요. 실제 상대와 다를 수 있어요. &lsquo;대화하기&rsquo;를 누르기
@@ -133,7 +132,7 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
   },
   {
     id: 'talk',
-    title: '💬 대화하기',
+    title: '대화하기',
     body: (
       <p>
         마음이 맞으면 눌러서 실제 대화를 요청해요. 상대가 수락하면 <b>이 채팅방</b>에서 실제 상대와 대화가 이어져요.
@@ -151,7 +150,7 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
   },
   {
     id: 'help',
-    title: '❓ 다시 설명 보기',
+    title: '다시 설명 보기',
     body: <p>이 대화방 설명을 다시 보고 싶으면 눌러요.</p>,
     target: 'chat-help',
     optional: true,
@@ -176,7 +175,7 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
 export const CHAT_REQUEST_STEPS: TourStep[] = [
   {
     id: 'card',
-    title: '💌 실제 대화 요청을 받았어요',
+    title: '실제 대화 요청을 받았어요',
     body: (
       <p>
         상대가 내 <b>AI 페르소나</b>와 나눈 대화예요. 읽어 보고 <b>오른쪽으로 밀면 수락</b>, <b>왼쪽으로 밀면 거절</b>이에요.
@@ -195,7 +194,7 @@ export const CHAT_REQUEST_STEPS: TourStep[] = [
   },
   {
     id: 'help',
-    title: '❓ 다시 설명 보기',
+    title: '다시 설명 보기',
     body: <p>이 대화방 설명을 다시 보고 싶으면 눌러요.</p>,
     target: 'chat-help',
     optional: true,
@@ -227,7 +226,7 @@ export const CHAT_REAL_STEPS: TourStep[] = [
   },
   {
     id: 'help',
-    title: '❓ 다시 설명 보기',
+    title: '다시 설명 보기',
     body: <p>이 대화방 설명을 다시 보고 싶으면 눌러요.</p>,
     target: 'chat-help',
     optional: true,
@@ -252,7 +251,7 @@ export const CHAT_REAL_STEPS: TourStep[] = [
 export const ME_STEPS: TourStep[] = [
   {
     id: 'refine',
-    title: '🐾 페르소나와 더 이야기하기',
+    title: '페르소나와 더 이야기하기',
     body: <p>질문에 더 답할수록 내 AI 페르소나가 나다워져요. 최대 5번까지 이야기할 수 있어요.</p>,
     target: 'me-refine',
     optional: true,
@@ -266,14 +265,14 @@ export const ME_STEPS: TourStep[] = [
   },
   {
     id: 'replay',
-    title: '📖 사용법 다시 보기',
+    title: '사용법 다시 보기',
     body: <p>모든 화면의 가이드를 처음부터 다시 봐요. 누르면 둘러보기에서 연습 카드부터 다시 시작해요.</p>,
     target: 'me-guide',
     optional: true,
   },
   {
     id: 'help',
-    title: '❓ 다시 설명 보기',
+    title: '다시 설명 보기',
     body: <p>이 화면 설명만 다시 보고 싶으면 위쪽 ? 버튼을 눌러요.</p>,
     target: 'me-help',
     optional: true,

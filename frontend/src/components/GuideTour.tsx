@@ -34,8 +34,8 @@ export interface TourStep {
 const PRACTICE_DEST: Record<SwipeDir, { label: string; arrow: string }> = {
   right: { label: 'YES', arrow: '→' },
   left: { label: 'NO', arrow: '←' },
-  down: { label: '💬 대화방', arrow: '↓' },
-  up: { label: '🐾 내 카드', arrow: '↑' },
+  down: { label: '대화방', arrow: '↓' },
+  up: { label: '내 카드', arrow: '↑' },
 };
 
 const DIR_WORD: Record<SwipeDir, string> = {
@@ -236,7 +236,7 @@ export function GuideTour({
       {gestureAt && (
         <span className={`tour-hand tour-hand--${step.gesture}`} style={gestureAt} aria-hidden key={`hand-${step.id}`}>
           <span className="tour-hand__trail" />
-          <span className="tour-hand__finger">👆</span>
+          <span className="tour-hand__finger" />
         </span>
       )}
 
@@ -439,13 +439,13 @@ function PracticeCard({ dir, onDone }: { dir: SwipeDir; onDone: () => void }) {
       {!dragging && result !== 'ok' && (
         <span className={`tour-hand tour-hand--${dir} tour-hand--practice`} aria-hidden>
           <span className="tour-hand__trail" />
-          <span className="tour-hand__finger">👆</span>
+          <span className="tour-hand__finger" />
         </span>
       )}
 
       <p className={`tour-practice__feedback${result ? ` is-${result}` : ''}${dragging ? ' is-hidden' : ''}`} role="status">
         {result === 'ok'
-          ? '잘했어요! 👏'
+          ? '잘했어요!'
           : result === 'wrong'
             ? `반대 방향이에요. ${DIR_WORD[dir]}쪽으로 밀어 보세요 ${dest.arrow}`
             : `카드를 ${DIR_WORD[dir]}쪽으로 밀어 보세요 ${dest.arrow}`}

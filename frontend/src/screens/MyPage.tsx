@@ -269,7 +269,7 @@ export function MyPage({
             🐾 페르소나와 더 이야기하기
           </button>
           <button className="btn btn--ghost btn--block" data-tour="me-guide" onClick={onReplayGuide}>
-            📖 사용법 다시 보기
+            사용법 다시 보기
           </button>
           <button className="btn btn--ghost btn--block" onClick={openBlocks}>
             🚫 차단한 사람
