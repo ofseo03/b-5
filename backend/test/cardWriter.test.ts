@@ -88,7 +88,8 @@ describe('카드 작성 프롬프트', () => {
   it('섹션 분량은 개수가 아니라 글자 수로 알려 준다 (목록은 문자열 배열, 말투·하루는 문자열 하나)', () => {
     const base = { question: { id: 'q', title: '질문' }, answer: { questionId: 'q', text: '답변' }, draft: {}, allowFollowUp: false } as unknown as Parameters<typeof sectionSystemPrompt>[0];
     const of = (section: string, mode?: 'refine') => sectionSystemPrompt({ ...base, section, mode } as Parameters<typeof sectionSystemPrompt>[0]);
-    expect(of('hobbies')).toContain('(문자열 배열, 문장들을 합쳐 240자 이내)');
+    // 취미·성격은 가입 질문 두 개가 나눠 채운다
+    expect(of('hobbies')).toContain('(문자열 배열, 문장들을 합쳐 160자 이내)');
     expect(of('personality')).toContain('(문자열 배열, 문장들을 합쳐 160자 이내)');
     expect(of('values')).toContain('(문자열 배열, 문장들을 합쳐 240자 이내)');
     expect(of('tone')).toContain('(문자열 하나, 120자 이내)');
@@ -98,7 +99,7 @@ describe('카드 작성 프롬프트', () => {
     for (const section of ['hobbies', 'personality', 'values', 'tone', 'ideal']) expect(of(section)).not.toMatch(/\d+~\d+개|최대 \d+개/);
   });
 
-  it('말투는 답변 내용이 아니라 직접 쓴 답변 원문의 글투에서 뽑고, 말투 질문의 답은 상대에게 바라는 선호로 다룬다', () => {
+  it('말투는 따로 묻지 않고 직접 쓴 답변 원문의 글투에서 뽑는다', () => {
     const input = {
       question: { id: 'tone', title: '대화할 때 어떤 말투가 편해요?' },
       answer: { questionId: 'tone', text: '다정한 말투가 편해요' },
@@ -109,7 +110,7 @@ describe('카드 작성 프롬프트', () => {
     };
     const system = sectionSystemPrompt(input as Parameters<typeof sectionSystemPrompt>[0]);
     expect(system).toContain('글투를 프로파일링');
-    expect(system).toContain('선호이지 이 사람의 말투가 아니다');
+    expect(system).toContain('말투는 따로 묻지 않고');
     const user = buildSectionPrompt(input as Parameters<typeof buildSectionPrompt>[0]);
     expect(user).toContain('## 이 사람이 직접 쓴 답변 원문 (말투를 뽑을 자료)\n- 주말엔 걍 집에서 넷플 봄 ㅋㅋ\n- 다정한 말투가 편해요');
     // 다른 섹션에는 원문 묶음을 싣지 않는다
@@ -131,14 +132,47 @@ describe('카드 작성 프롬프트', () => {
     expect(refineQuestionSystemPrompt()).toContain("말투를 직접 묻지 말고");
   });
 
-  it('가입 질문의 말투 섹션을 쓸 때 앞 답변들의 원문을 함께 넘긴다', async () => {
+  it('마지막 말투 작성이 실패하면 마지막 답변을 저장하지 않아 다시 보낼 수 있다', async () => {
+    let failTone = true;
+    const create = async (req: { system: string; messages: { content: string }[] }) => {
+      const section = /이번에 작성할 섹션: (\w+)/.exec(req.system)?.[1];
+      if (section === 'tone' && failTone) {
+        failTone = false;
+        throw new Error('잠시 후 다시 시도해 주세요');
+      }
+      const content = section === 'hobbies' || section === 'personality' || section === 'values' ? ['문장이에요.'] : '문장이에요.';
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ content }) }] };
+    };
+    const store = new MemoryStore();
+    const app = createApp(
+      new BFiveService(store, new MockPersonaEngine(), new ClaudeCardWriter({ beta: { messages: { create } } } as unknown as Anthropic)),
+      new TokenSigner('t'),
+    );
+    const { auth, user } = await signUp(app);
+    for (const answer of ANSWERS.slice(0, -1)) await answerOnboarding(app, auth, answer).expect(200);
+    await answerOnboarding(app, auth, ANSWERS.at(-1)!).expect(503);
+    expect(await store.getPersona(user.id)).toBeNull();
+    const done = await answerOnboarding(app, auth, ANSWERS.at(-1)!).expect(200);
+    expect(done.body.step).toBe('done');
+    expect((await store.getPersona(user.id))!.tone).toBe('문장이에요.');
+  });
+
+  it('말투는 가입 질문을 모두 마친 뒤 답변 원문 전체로 쓰고, 꼬리 질문은 다른 질문과 겹치지 않게 한다', async () => {
     const requests: Array<{ system: string; messages: Array<{ content: string }> }> = [];
     const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(requests)), new TokenSigner('t'));
     const { auth } = await signUp(app);
     for (const answer of ANSWERS) await answerOnboarding(app, auth, answer).expect(200);
-    const tone = requests.find((r) => r.system.includes('이번에 작성할 섹션: tone'))!;
-    for (const answer of ANSWERS.slice(0, 3)) expect(tone.messages[0].content).toContain(`- ${answer.text}`);
+    // 말투는 모든 질문을 마친 뒤 한 번, 답변 원문 전체로 쓴다 (질문·답변 칸 없이)
+    const tones = requests.filter((r) => r.system.includes('이번에 작성할 섹션: tone'));
+    expect(tones).toHaveLength(1);
+    expect(requests.at(-1)).toBe(tones[0]);
+    for (const answer of ANSWERS) expect(tones[0].messages[0].content).toContain(`- ${answer.text}`);
+    expect(tones[0].messages[0].content).not.toContain('## 질문');
     const hobbies = requests.find((r) => r.system.includes('이번에 작성할 섹션: hobbies'))!;
     expect(hobbies.messages[0].content).not.toContain('답변 원문');
+    // 꼬리 질문이 다른 가입 질문과 겹치지 않게 다른 질문들을 싣는다
+    expect(hobbies.system).toContain('다른 가입 질문이 따로 묻는 내용은 꼬리 질문으로 묻지 않는다');
+    expect(hobbies.system).toContain('아직 안 해 봤지만 해 보고 싶은 게 있어요?');
+    expect(hobbies.system).not.toContain('  - 요즘 시간 가는 줄 모르고');
   });
 });

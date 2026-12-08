@@ -9,7 +9,7 @@ import { DEMO_REFINE_QUESTIONS } from '../refine';
 const ANSWER_TEXTS: Record<string, string> = {
   weekend: '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요',
   social: '천천히 친해지는 편이에요',
-  tone: '다정하고 부드러운 말투가 편해요',
+  newhobby: '도자기 공방에 가 보고 싶어요. 손으로 뭘 만드는 게 재밌어 보여서요',
   values: '배려와 대화, 취향 공유를 소중하게 생각해요',
   conflict: '생각을 정리한 뒤 이야기하는 편이에요',
   ideal: '전시 보고 카페에서 천천히 이야기 나누기',
@@ -61,7 +61,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
 
     // 빈 답변·순서 위반·중복 답변은 백엔드와 같은 오류 코드로 거부
     await expect(api.answerOnboarding({ questionId: 'weekend', text: '' })).rejects.toMatchObject({ code: 'invalid_answer' });
-    await expect(api.answerOnboarding({ questionId: 'tone', text: '다정한 말투' })).rejects.toMatchObject({ code: 'invalid_answer' });
+    await expect(api.answerOnboarding({ questionId: 'newhobby', text: '도자기 공방' })).rejects.toMatchObject({ code: 'invalid_answer' });
     await api.answerOnboarding({ questionId: 'weekend', text: ANSWER_TEXTS.weekend });
     await expect(api.answerOnboarding({ questionId: 'weekend', text: '다시 답하기' })).rejects.toMatchObject({ code: 'invalid_answer' });
 

@@ -88,12 +88,14 @@ export function extractForSection(section: keyof PersonaCard, text: string): str
 export function buildPersona(answers: Answer[]): PersonaCard {
   const weekend = find(answers, 'weekend');
   const social = find(answers, 'social');
-  const tone = find(answers, 'tone');
   const values = find(answers, 'values');
   const conflict = find(answers, 'conflict');
   const ideal = find(answers, 'ideal');
 
-  const weekendText = [weekend?.text, find(answers, 'weekend_more')?.text].filter(Boolean).join(' ');
+  // 취미는 지금 하는 것(weekend)과 해 보고 싶은 것(newhobby) 두 질문에서 모은다
+  const weekendText = [weekend?.text, find(answers, 'weekend_more')?.text, find(answers, 'newhobby')?.text, find(answers, 'newhobby_more')?.text]
+    .filter(Boolean)
+    .join(' ');
   const hobbies = uniq(extractKeywords(weekendText).map((k) => k.hobby)).slice(0, 5);
 
   const personality = [
@@ -112,7 +114,8 @@ export function buildPersona(answers: Answer[]): PersonaCard {
   return {
     hobbies: hobbies.length > 0 ? hobbies : ['아직 탐색 중'],
     personality: personality.length > 0 ? personality : ['답변이 더 쌓이면 성격 경향을 보여 드릴게요.'],
-    tone: (tone ? TONE_TEXT.find((p) => p.re.test(tone.text))?.text : undefined) ?? '편안한 말투를 좋아하는 것 같아요.',
+    // 말투는 따로 묻지 않는다: 답변 전체에서 찾는다 (실제 서비스는 Claude가 글투를 분석한다)
+    tone: TONE_TEXT.find((p) => p.re.test(answers.map((a) => a.text).join(' ')))?.text ?? '편안한 말투를 좋아하는 것 같아요.',
     values: valueKeywords,
     ideal: ideal?.text.trim() || '아직 그려 보지 못한 하루예요.',
   };

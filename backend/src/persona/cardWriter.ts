@@ -61,22 +61,21 @@ export interface SectionInput {
   /** 'refine': 구체화 대화. 기존 내용은 두고, 이번 답변에서 새로 드러난 내용만 쓴다 */
   mode?: 'refine';
   /**
-   * 말투(tone) 섹션을 쓸 때: 이 사람이 지금까지 직접 쓴 답변 원문들.
+   * 말투(tone) 섹션을 쓸 때: 이 사람이 직접 쓴 답변 원문들.
    * 말투는 답변 내용이 아니라 글투에서 뽑는다 (AI 페르소나가 이 사람처럼 말하는 데 쓴다).
    */
   samples?: string[];
+  /** 꼬리 질문을 할 수 있을 때: 다른 가입 질문들. 꼬리 질문이 이 질문들과 겹치지 않게 한다 */
+  otherQuestions?: string[];
 }
 
 /** 유저 프롬프트: 질문과 답변을 정리해 넘긴다 */
 export function buildSectionPrompt(input: SectionInput): string {
   const question = input.question;
+  // 가입 질문의 말투는 질문 없이 답변 원문 전체에서 뽑으므로 질문·답변 칸이 없다
+  const toneOnly = input.section === 'tone' && input.mode !== 'refine';
   return [
-    `## 질문 (${question.id})`,
-    question.title,
-    '',
-    '## 사용자의 답변',
-    input.answer.text,
-    '',
+    ...(toneOnly ? [] : [`## 질문 (${question.id})`, question.title, '', '## 사용자의 답변', input.answer.text, '']),
     ...(input.samples?.length
       ? ['## 이 사람이 직접 쓴 답변 원문 (말투를 뽑을 자료)', ...input.samples.map((text) => `- ${text}`), '']
       : []),
@@ -93,9 +92,9 @@ const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
 /**
  * 한 번의 답변으로 쓰는 분량 (글자 수). 모든 섹션을 글자 수로 정한다.
  * 목록 섹션은 문장들의 글자 수를 더한 값이고, 섹션 전체 한도는 domain/refine.ts가 지킨다
- * (성격은 질문 두 개가 나눠 채우므로 가입 한도 320자의 절반씩. 말투는 구체화 대화로 80자를 더해도 한도 200자 안에 든다).
+ * (취미·성격은 질문 두 개가 나눠 채우므로 가입 한도 320자의 절반씩. 말투는 구체화 대화로 80자를 더해도 한도 200자 안에 든다).
  */
-const ANSWER_CHARS: Record<Section, number> = { hobbies: 240, personality: 160, values: 240, tone: 120, ideal: 80 };
+const ANSWER_CHARS: Record<Section, number> = { hobbies: 160, personality: 160, values: 240, tone: 120, ideal: 80 };
 /** 구체화 대화에서 한 번에 덧붙이는 분량 (글자 수) */
 const REFINE_ANSWER_CHARS: Record<Section, number> = { hobbies: 160, personality: 160, values: 160, tone: 80, ideal: 80 };
 
@@ -103,9 +102,8 @@ const SECTION_GUIDE: Record<Section, string> = {
   hobbies: '취미·여가. 답변에서 드러난 취미마다 한 문장씩 쓴다. 무엇을 좋아하는지와 함께, 답변에 나온 만큼 어떻게·왜 즐기는지를 담는다',
   personality: "성격. 답변에서 드러난 성향마다 한 문장씩 쓴다. '○○형'처럼 유형으로 단정하지 않는다",
   tone:
-    "이 사람의 말투. AI 페르소나가 이 사람처럼 말하는 데 쓴다. 답변 내용이 아니라 '이 사람이 직접 쓴 답변 원문'의 글투를 프로파일링해서 뽑는다: " +
-    '존댓말·반말, 끝맺음, 문장 길이, 웃음·감탄 표현과 이모티콘, 자주 쓰는 표현. 원문에서 실제로 보이는 특징만 쓴다. ' +
-    "말투 질문('어떤 말투가 편해요?')의 답은 상대가 그렇게 말해 주면 편하다는 선호이지 이 사람의 말투가 아니다. 그 선호는 문장 끝에 짧게 덧붙인다. 한 문장으로 쓴다",
+    "이 사람의 말투. AI 페르소나가 이 사람처럼 말하는 데 쓴다. 말투는 따로 묻지 않고, 답변 내용이 아니라 '이 사람이 직접 쓴 답변 원문'의 글투를 프로파일링해서 뽑는다: " +
+    '존댓말·반말, 끝맺음, 문장 길이, 웃음·감탄 표현과 이모티콘, 자주 쓰는 어휘와 표현. 원문에서 실제로 보이는 특징만 한 문장으로 쓴다',
   values: '관계에서 소중히 여기는 것. 답변에서 드러난 가치관마다 한 문장씩 쓴다',
   ideal: '마음 맞는 사람과 보내고 싶은 하루. 사용자의 서술을 다듬어 한 문장으로 쓴다',
 };
@@ -135,6 +133,10 @@ export function sectionSystemPrompt(input: SectionInput): string {
         '- 답변이 명확하지 않아 섹션을 채우기 어렵다면, 대신 다음 JSON으로 응답한다:',
         '  {"followUp": {"questionId": "' + input.question.id + '_more", "text": "<사용자에게 던질 한국어 질문>"}}',
         '- 꼬리 질문은 한 번에 하나만 요청한다.',
+        '- 꼬리 질문은 이번 질문이 묻는 범위 안에서 더 구체적으로 묻는다.',
+        ...(input.otherQuestions?.length
+          ? ['- 아래 다른 가입 질문이 따로 묻는 내용은 꼬리 질문으로 묻지 않는다:', ...input.otherQuestions.map((title) => `  - ${title}`)]
+          : []),
         '- 답변으로 섹션을 채울 수 있다면 꼬리 질문 없이 바로 작성한다.',
       ].join('\n')
     : '## 꼬리 질문\n- 추가 질문 없이, 지금 답변만으로 섹션을 작성한다. followUp으로 응답하지 않는다.';
@@ -268,7 +270,7 @@ export function createCardWriter(): CardWriter {
 export const QUESTION_SECTION: Record<string, Section> = {
   weekend: 'hobbies',
   social: 'personality',
-  tone: 'tone',
+  newhobby: 'hobbies',
   values: 'values',
   conflict: 'personality',
   ideal: 'ideal',

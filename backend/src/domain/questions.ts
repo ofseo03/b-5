@@ -6,6 +6,7 @@ export const MAX_FOLLOW_UPS = 2;
 /**
  * 가입 질문. 메인 질문은 정해져 있고, 답변은 사용자가 직접 입력한 자연어로만 받는다.
  * 답변 텍스트는 페르소나 카드 작성(LLM)과 명사 추출 코사인 매칭에 그대로 쓰인다.
+ * 말투는 따로 묻지 않는다: 모든 질문을 마친 뒤 답변 원문 전체의 글투에서 뽑는다 (service.answerOnboarding).
  */
 export const QUESTIONS: Question[] = [
   {
@@ -19,15 +20,14 @@ export const QUESTIONS: Question[] = [
     textPlaceholder: '예: 조용한데 은근 웃기대요. 처음엔 말이 없다가 친해지면 장난을 많이 쳐서요',
   },
   {
-    id: 'tone',
-    title: '대화할 때 어떤 말투가 편해요?',
-    helper: '상대가 어떤 말투로 말해 주면 편한지 적어 주세요.',
-    textPlaceholder: '예: 다정하고 부드러운 말투가 편해요',
+    id: 'newhobby',
+    title: '아직 안 해 봤지만 해 보고 싶은 게 있어요? 왜 끌리는지도 알려 주세요.',
+    textPlaceholder: '예: 도자기 공방에 가 보고 싶어요. 손으로 뭘 만드는 게 재밌어 보여서요',
   },
   {
     id: 'values',
-    title: '관계에서 소중하게 생각하는 건 뭐예요?',
-    textPlaceholder: '예: 솔직함과 배려를 소중하게 생각해요',
+    title: '상대방이 이것만큼은 지켜 줬으면 좋겠다거나, 이것만큼은 안 했으면 좋겠다 싶은 게 있을까요?',
+    textPlaceholder: '예: 약속 시간은 꼭 지켜 줬으면 좋겠어요. 남한테 함부로 말하는 건 정말 별로예요',
   },
   {
     id: 'conflict',
