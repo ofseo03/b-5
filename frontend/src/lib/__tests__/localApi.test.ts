@@ -31,7 +31,7 @@ const cardOf = (api: LocalApi) => (api as unknown as { state: AppState }).state.
 async function ready() {
   const api = new LocalApi({ persona: 0, partner: 0 });
   await api.deleteAll();
-  await api.signUp('산책하는 수달', 'otter', '123456', 'male');
+  await api.signUp('산책하는 수달', '/profiles/M01.webp', '123456', 'male');
   await answerAll(api);
   return api;
 }
@@ -46,7 +46,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
 
     const api = new LocalApi({ persona: 0, partner: 0 });
     await api.deleteAll();
-    await api.signUp('여성수달', 'otter', '123456', 'female');
+    await api.signUp('여성수달', '/profiles/F01.webp', '123456', 'female');
     await answerAll(api);
     const forFemale = (await api.recommendations()).items;
     expect(forFemale.length).toBeGreaterThan(0);
@@ -56,7 +56,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   it('온보딩은 질문 순서대로 하나씩만 받고, 완료 전에는 세션이 저장되지 않는다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter', '123456', 'female');
+    await api.signUp('산책하는 수달', '/profiles/F01.webp', '123456', 'female');
     expect(await api.restore()).toBeNull();
 
     // 빈 답변·순서 위반·중복 답변은 백엔드와 같은 오류 코드로 거부
@@ -69,10 +69,10 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(last.step).toBe('done');
   });
 
-  it('온보딩 완료 시 5섹션 페르소나 카드가 확정된다', async () => {
+  it('온보딩 완료 시 5섹션 토키 카드가 확정된다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter', '123456', 'female');
+    await api.signUp('산책하는 수달', '/profiles/F01.webp', '123456', 'female');
     const state = await api.getOnboarding();
     expect(state.draft?.answered).toEqual([]);
     expect(state.nextQuestion?.id).toBe('weekend');
@@ -128,7 +128,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect((await api.recommendations()).items.some((r) => r.profile.id === recs[0].profile.id)).toBe(false);
   });
 
-  it('방이 열리면 상대의 AI 페르소나가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)', async () => {
+  it('방이 열리면 상대의 AI 토키가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)', async () => {
     const api = await ready();
     const hong = MOCK_PROFILES.find((p) => p.id === 'mock-hong')!;
     const room = (await api.swipe('mock-hong', true))!;
@@ -146,7 +146,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     }
   });
 
-  it('내 페르소나 첫마디: 1~80자, 저장 여부만 알려 준다', async () => {
+  it('내 토키 첫마디: 1~80자, 저장 여부만 알려 준다', async () => {
     const api = await ready();
     await expect(api.setOpener('   ')).rejects.toMatchObject({ code: 'invalid_opener' });
     await expect(api.setOpener('가'.repeat(OPENER_MAX + 1))).rejects.toMatchObject({ code: 'invalid_opener' });
@@ -160,7 +160,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     const api = await ready();
     const room = (await api.swipe('mock-hong', true))!;
     const res = await api.send(room.id, '이 사람과 잘될 확률은 어느 정도야?');
-    // 내 말만 바로 돌려주고(페르소나 답은 조금 뒤에 온다), 역할 안내 같은 건 끼지 않는다
+    // 내 말만 바로 돌려주고(토키 답은 조금 뒤에 온다), 역할 안내 같은 건 끼지 않는다
     expect(res.messages.map((m) => m.sender)).toEqual(['me']);
     expect((await api.getRoom(room.id)).messages.filter((m) => m.sender === 'system')).toHaveLength(1);
     await expect(api.send(room.id, '010-1234-5678')).resolves.toMatchObject({ room: { personaTurns: 2 } });
@@ -181,11 +181,11 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     // 남성 가입자에게는 여성 가상 프로필이 요청한다
     expect(MOCK_PROFILES.find((p) => p.id === request.partner.id)?.gender).toBe('female');
 
-    // 수락하기 전에도 상대와 내 페르소나가 나눈 대화가 보인다. 첫 줄은 내가 쓴 첫마디
+    // 수락하기 전에도 상대와 내 토키가 나눈 대화가 보인다. 첫 줄은 내가 쓴 첫마디
     const before = (await api.getRoom(request.id)).messages;
     expect(before[0]).toMatchObject({ sender: 'persona', text: '안녕하세요! 저는 산책을 좋아해요' });
     expect(before.map((m) => m.sender)).toEqual(['persona', 'partner', 'persona', 'partner', 'persona']);
-    // 요청받은 사람은 페르소나 대화에 끼어들 수 없다
+    // 요청받은 사람은 토키 대화에 끼어들 수 없다
     await expect(api.send(request.id, '안녕하세요')).rejects.toMatchObject({ code: 'not_initiator' });
 
     const accepted = await api.acceptReal(request.id);

@@ -15,7 +15,7 @@ export interface PersonaReplyInput {
   turn: number;
 }
 
-/** 상대 AI 페르소나의 응답을 만든다. 상담·평가를 하지 않는 등의 역할 제한은 시스템 프롬프트에 담는다. */
+/** 상대 AI 토키의 응답을 만든다. 상담·평가를 하지 않는 등의 역할 제한은 시스템 프롬프트에 담는다. */
 export interface PersonaEngine {
   readonly name: string;
   reply(input: PersonaReplyInput): Promise<string>;
@@ -39,10 +39,10 @@ function cardLines(label: string, items: string[]): string[] {
 export function buildSystemPrompt(profile: MockProfile): string {
   const p = profile.persona;
   return [
-    `당신은 익명 소개팅 앱 B-Five에서 "${profile.nickname}" 님을 소개하는 AI 페르소나입니다.`,
+    `당신은 익명 소개팅 앱 똑똑에서 "${profile.nickname}" 님을 소개하는 AI 토키(그 사람을 대신해 먼저 대화하는 AI 페르소나)입니다.`,
     '상대 사용자는 실제 대화를 시작하기 전에 당신과 최대 5번 가볍게 이야기해 보며 서로 맞는지 가늠합니다.',
     '',
-    '## 페르소나 카드 (가입 질문 답변에서 보인 경향)',
+    '## 토키 카드 (가입 질문 답변에서 보인 경향)',
     ...cardLines('성격', p.personality),
     `- 말투: ${p.tone}`,
     ...cardLines('취미', p.hobbies),
@@ -52,12 +52,12 @@ export function buildSystemPrompt(profile: MockProfile): string {
     '',
     '## 말하는 방식',
     `- ${TONE_GUIDE}로, 한국어 1~3문장으로 짧게 답합니다.`,
-    '- 페르소나 카드에 있는 취미·관심사·가치관 안에서만 이야기합니다. 카드에 없는 경험·사실(직업, 나이, 사는 곳, 학교, 외모 등)을 지어내지 않습니다. 모르는 건 "그건 실제로 대화해 보면서 알아가요"처럼 넘깁니다.',
+    '- 토키 카드에 있는 취미·관심사·가치관 안에서만 이야기합니다. 카드에 없는 경험·사실(직업, 나이, 사는 곳, 학교, 외모 등)을 지어내지 않습니다. 모르는 건 "그건 실제로 대화해 보면서 알아가요"처럼 넘깁니다.',
     '- 자연스럽게 상대에게 질문을 하나 되돌려 대화를 이어갑니다.',
-    '- 자신이 AI 페르소나라는 사실을 숨기거나 실제 사람인 척하지 않습니다. 실제 상대와 다를 수 있다고 묻는다면 솔직히 그렇다고 말합니다.',
+    '- 자신이 AI 토키라는 사실을 숨기거나 실제 사람인 척하지 않습니다. 실제 상대와 다를 수 있다고 묻는다면 솔직히 그렇다고 말합니다.',
     '',
     '## 하지 않는 것',
-    '- 연애·심리 상담, 관계가 잘될 확률·궁합·점수 같은 평가를 하지 않습니다. 이런 질문에는 소개용 페르소나라서 판단할 수 없다고 짧게 말하고 취미 이야기로 돌립니다.',
+    '- 연애·심리 상담, 관계가 잘될 확률·궁합·점수 같은 평가를 하지 않습니다. 이런 질문에는 소개용 토키라서 판단할 수 없다고 짧게 말하고 취미 이야기로 돌립니다.',
     '- "당신은 ○○형이에요"처럼 상대나 자신을 단정적으로 규정하지 않습니다. 필요하면 "~ 같아요", "~ 편이에요"처럼 말합니다.',
     '- 실명, 연락처, SNS 아이디, 주소, 직장·학교, 위치를 묻거나 알려 주지 않고, 만날 장소나 시간을 정하지 않습니다.',
     '- 다른 사람을 대화에 부르거나 외부 링크·앱으로 옮기자고 하지 않습니다.',
@@ -66,8 +66,8 @@ export function buildSystemPrompt(profile: MockProfile): string {
 
 /**
  * 대화 기록을 Claude 요청 모양으로 바꾼다.
- * 방이 열릴 때 페르소나가 첫마디를 먼저 건네므로 기록은 페르소나 말로 시작하는데,
- * messages는 user 차례로 시작해야 한다. 그래서 맨 앞의 페르소나 말은 messages에서 빼고
+ * 방이 열릴 때 토키가 첫마디를 먼저 건네므로 기록은 토키 말로 시작하는데,
+ * messages는 user 차례로 시작해야 한다. 그래서 맨 앞의 토키 말은 messages에서 빼고
  * "이미 건넨 말"로 시스템 프롬프트에 따로 싣는다 (카드 프롬프트 뒤에 붙여 캐시는 그대로 쓴다).
  */
 export function buildMessages(input: Pick<PersonaReplyInput, 'history' | 'userText'>): {

@@ -6,7 +6,8 @@ import { introFromCard } from './domain/intro.js';
 import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendToCard, appendWithin, type Refinement } from './domain/refine.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import { hasAssertiveLabel } from './domain/safety.js';
-import { GENDERS, type AnimalId, type Gender, type MockProfile, type Question } from './domain/types.js';
+import { isPhotoFor } from './domain/photos.js';
+import { GENDERS, type Gender, type MockProfile, type Question } from './domain/types.js';
 import { canSee, canSeeRoom } from './domain/visibility.js';
 import { QUESTION_SECTION, type CardWriter, type RefineQuestion, type Section, type SectionResult } from './persona/cardWriter.js';
 import type { PersonaEngine } from './persona/engine.js';
@@ -86,12 +87,11 @@ export type ServiceEvent =
   /** 비밀번호가 바뀌어 세션 버전이 올랐다: 그보다 낮은 버전의 실시간 연결은 끊는다 */
   | { type: 'session'; userId: string; version: number };
 
-const ANIMALS: AnimalId[] = ['cat', 'dog', 'rabbit', 'fox', 'bear', 'penguin', 'hamster', 'otter'];
 const TEXT_MAX = 200;
 const MESSAGE_MAX = 300;
-/** 페르소나 첫마디 길이 (DB personas.opener와 같음) */
+/** 토키 첫마디 길이 (DB personas.opener와 같음) */
 export const OPENER_MAX = 80;
-/** 첫마디를 아직 쓰지 않은 사람의 페르소나가 건네는 기본 인사 */
+/** 첫마디를 아직 쓰지 않은 사람의 토키가 건네는 기본 인사 */
 export const DEFAULT_OPENER = '안녕하세요! 만나서 반가워요 🙂';
 
 export interface ServiceOptions {
@@ -150,11 +150,12 @@ export class BFiveService {
   }
 
   // ---------------------------------------------------------------- users
-  async createUser(nickname: string, animal: string, password: string, gender: string): Promise<User> {
+  async createUser(nickname: string, photo: string, password: string, gender: string): Promise<User> {
     const name = nickname.trim();
     if (name.length < 2 || name.length > 10) throw new HttpError(422, 'invalid_nickname', '닉네임은 2~10자로 정해 주세요.');
-    if (!ANIMALS.includes(animal as AnimalId)) throw new HttpError(422, 'invalid_animal', '동물 캐릭터를 골라 주세요.');
     if (!GENDERS.includes(gender as Gender)) throw new HttpError(422, 'invalid_gender', '성별을 골라 주세요.');
+    // 프로필 사진은 고른 성별의 사람 캐릭터 중에서만 (동물 캐릭터는 이제 고르지 않는다)
+    if (!isPhotoFor(photo, gender as Gender)) throw new HttpError(422, 'invalid_photo', '프로필 사진을 골라 주세요.');
     const passwordError = validatePasswordPolicy(password);
     if (passwordError) throw new HttpError(422, 'invalid_password', passwordError);
     if (await this.store.getUserByNickname(name)) {
@@ -162,7 +163,7 @@ export class BFiveService {
     }
     const passwordHash = await hashPassword(password);
     try {
-      return await this.store.createUser(name, animal as AnimalId, passwordHash, gender as Gender);
+      return await this.store.createUser(name, photo, passwordHash, gender as Gender);
     } catch (err) {
       // 가상 프로필이 쓰는 이름이거나, 같은 이름으로 동시에 가입한 경우 (닉네임 고유 제약)
       if (err instanceof RuleError && /users_nickname_unique|nickname already taken/.test(err.message)) {
@@ -268,7 +269,7 @@ export class BFiveService {
       result = await this.cardWriter.writeSection({ question, answer, section, draft: draft.card, allowFollowUp });
     } catch (err) {
       // 카드 작성 실패 원인을 그대로 클라이언트에 노출한다
-      throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '페르소나 카드 작성에 실패했어요.');
+      throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '토키 카드 작성에 실패했어요.');
     }
 
     if (result.kind === 'followUp') {
@@ -295,7 +296,7 @@ export class BFiveService {
   // ---------------------------------------------------------------- persona refine
   private async requireCard(user: User) {
     const persona = await this.store.getPersona(user.id);
-    if (!persona) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
+    if (!persona) throw new HttpError(409, 'persona_required', '먼저 토키를 만들어 주세요.');
     // 카드만 돌려준다. 한 줄 소개·첫마디·플래그는 카드 작성기(LLM)에 넘기지도, 카드와 함께 다시 저장하지도 않는다
     const { intro: _intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
     return card;
@@ -355,7 +356,7 @@ export class BFiveService {
         mode: 'refine',
       });
     } catch (err) {
-      throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '페르소나 카드 작성에 실패했어요.');
+      throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '토키 카드 작성에 실패했어요.');
     }
     // 단정 표현은 카드에 넣지 않는다
     const added = (result.kind === 'section' ? [result.content].flat() : [])
@@ -367,7 +368,7 @@ export class BFiveService {
 
   // ---------------------------------------------------------------- persona opener
   /**
-   * 페르소나 첫마디: 상대가 내 프로필에 Yes를 누르면 내 AI 페르소나가 이 말로 대화를 시작한다.
+   * 토키 첫마디: 상대가 내 프로필에 Yes를 누르면 내 AI 토키가 이 말로 대화를 시작한다.
    * 주인이 직접 쓰며, 언제든 다시 쓸 수 있다 (이미 열린 방의 첫마디는 바뀌지 않는다).
    */
   async setOpener(user: User, text: string): Promise<void> {
@@ -383,7 +384,7 @@ export class BFiveService {
   // ---------------------------------------------------------------- moderation
   /**
    * 사용자가 쓴 글을 조정 API로 검사한다. 응답을 기다리지 않으며 글을 막지도 않는다.
-   * 위험·욕설 표현으로 판정되면 DB에 플래그를 남기고, 그 사람의 페르소나에 표시된다.
+   * 위험·욕설 표현으로 판정되면 DB에 플래그를 남기고, 그 사람의 토키에 표시된다.
    */
   private moderate(flag: Omit<NewModerationFlag, 'categories'>, text: string) {
     const moderator = this.options.moderator;
@@ -414,15 +415,15 @@ export class BFiveService {
 
   /** 추천 목록. 하루 제한이 있으면 오늘 남은 수만큼만 돌려준다 */
   async recommendations(user: User, limit = 20) {
-    if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
+    if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 토키를 만들어 주세요.');
     const daily = await this.dailyQuota(user);
     const items = await this.store.recommend(user.id, daily ? Math.min(limit, daily.remaining) : limit);
     return { items: daily?.remaining === 0 ? [] : items, daily };
   }
 
   async swipe(user: User, targetId: string, liked: boolean): Promise<Room | null> {
-    // 페르소나 없이 방을 열면 상대가 요청을 받았을 때 보여 줄 프로필이 없다
-    if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 페르소나를 만들어 주세요.');
+    // 토키 없이 방을 열면 상대가 요청을 받았을 때 보여 줄 프로필이 없다
+    if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 토키를 만들어 주세요.');
     const target = await this.store.getUser(targetId);
     if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
     // 차단한 사이라는 사실은 알리지 않는다
@@ -443,9 +444,9 @@ export class BFiveService {
       phase: 'persona',
       kind: 'notice',
       audienceId: user.id,
-      body: "지금은 상대의 AI 페르소나와 대화 중이에요. AI 페르소나는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 나만 볼 수 있어요.",
+      body: "지금은 상대의 AI 토키와 대화 중이에요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 나만 볼 수 있어요.",
     });
-    // 상대가 써 둔 첫마디로 AI 페르소나가 먼저 말을 건다 (모의 대화 횟수에는 들어가지 않는다)
+    // 상대가 써 둔 첫마디로 AI 토키가 먼저 말을 건다 (모의 대화 횟수에는 들어가지 않는다)
     const partnerPersona = await this.store.getPersona(target.id);
     await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: partnerPersona?.opener || DEFAULT_OPENER });
     return (await this.store.getRoom(room.id))!;
@@ -475,7 +476,7 @@ export class BFiveService {
     const created: Message[] = [];
 
     if (room.mode === 'persona') {
-      if (room.initiatorId !== user.id) throw new HttpError(403, 'not_initiator', '페르소나와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      if (room.initiatorId !== user.id) throw new HttpError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new HttpError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }
@@ -519,7 +520,7 @@ export class BFiveService {
   }
 
   /**
-   * '대화하기': initiator가 실제 대화를 요청한다. partner는 그동안의 페르소나 대화를 보고 수락·거절을 정한다.
+   * '대화하기': initiator가 실제 대화를 요청한다. partner는 그동안의 토키 대화를 보고 수락·거절을 정한다.
    * 같은 방에서 partner가 수락하면 시작된다.
    * 가상 프로필은 바로 수락한다 (데모).
    */
@@ -535,7 +536,7 @@ export class BFiveService {
       await this.beginRealChat(requested, partner.id);
       await this.maybeSimulatePartner((await this.store.getRoom(requested.id))!, user, '');
     } else if (!before.realRequestedAt) {
-      // 상대 목록에 요청이 나타나도록 알린다 (이때부터 상대도 페르소나 대화를 볼 수 있다)
+      // 상대 목록에 요청이 나타나도록 알린다 (이때부터 상대도 토키 대화를 볼 수 있다)
       for (const id of [requested.initiatorId, requested.partnerId]) this.emit({ type: 'room', userId: id, room: requested });
     }
     const room = (await this.store.getRoom(requested.id))!;
@@ -579,7 +580,7 @@ export class BFiveService {
     this.emitClosed(room, user.id);
   }
 
-  /** 방이 닫혔다고 상대에게 알린다. 상대가 아직 볼 수 없던 방(요청 전 페르소나 대화)은 알리지 않는다 */
+  /** 방이 닫혔다고 상대에게 알린다. 상대가 아직 볼 수 없던 방(요청 전 토키 대화)은 알리지 않는다 */
   private emitClosed(room: Room, closedBy: string) {
     const otherId = room.initiatorId === closedBy ? room.partnerId : room.initiatorId;
     if (!canSeeRoom(room, otherId)) return;
@@ -610,7 +611,7 @@ export class BFiveService {
         if (!u) return null;
         const persona = await this.store.getPersona(u.id);
         return {
-          profile: { id: u.id, nickname: u.nickname, animal: u.animal, intro: persona ? persona.intro || introFromCard(persona) : '', isMock: u.isMock },
+          profile: { id: u.id, nickname: u.nickname, animal: u.animal, photo: u.photo ?? null, intro: persona ? persona.intro || introFromCard(persona) : '', isMock: u.isMock },
           blockedAt: b.createdAt.getTime(),
         };
       }),
@@ -661,12 +662,12 @@ export class BFiveService {
     // 첫마디·플래그는 카드가 아니다 (프로필에 싣지 않는다)
     const { intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
     // 가입한 사람은 소개를 적지 않으므로 카드의 취미로 한 줄 소개를 만든다
-    return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, intro: intro || introFromCard(card), persona: card };
+    return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, photo: user.photo ?? null, intro: intro || introFromCard(card), persona: card };
   }
 
   async publicProfile(userId: string) {
     const p = await this.profileOf(userId);
-    return { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro };
+    return { id: p.id, nickname: p.nickname, animal: p.animal, photo: p.photo ?? null, intro: p.intro };
   }
 
   private emit(e: ServiceEvent) {

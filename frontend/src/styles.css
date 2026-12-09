@@ -86,10 +86,11 @@
   --sheet-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 -12px 36px rgba(0, 0, 0, 0.5);
   --input-sunken: rgba(16, 16, 21, 0.65);
   --focus-ring: none;
-  --guide-bg: rgba(20, 20, 26, 0.34);
-  --guide-ink: rgba(240, 240, 245, 0.85);
-  --guide-line: rgba(255, 255, 255, 0.32);
-  --guide-blur: none;
+  /* 사용법 가이드: 어두운 막 + 비춘 곳 테두리 */
+  --tour-scrim: rgba(6, 6, 10, 0.72);
+  --tour-ring: rgba(255, 255, 255, 0.9);
+  --tour-glow: rgba(255, 93, 115, 0.35);
+  --tour-bubble-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 18px 44px rgba(0, 0, 0, 0.55);
   /* 첫 화면 테마 토글: 테두리 없는 유리 원 */
   --toggle-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.04) 100%);
   --toggle-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 22px rgba(0, 0, 0, 0.38);
@@ -192,11 +193,11 @@ html[data-appearance='light'] {
   --sheet-shadow: inset 0 1px 0 #fff, 0 -10px 40px rgba(60, 30, 70, 0.14);
   --input-sunken: #fff;
   --focus-ring: 0 0 0 3px rgba(217, 54, 83, 0.14);
-  /* 코치마크: 다크처럼 칸 면은 카드와 거의 같고(밝기 2~3 차이), 중앙 쪽 점선만 얼핏 보이게 */
-  --guide-bg: rgba(34, 30, 41, 0.012);
-  --guide-ink: rgba(34, 30, 41, 0.62);
-  --guide-line: rgba(34, 30, 41, 0.2);
-  --guide-blur: none;
+  /* 사용법 가이드: 라이트에서는 보랏빛 막으로 덜 무겁게 */
+  --tour-scrim: rgba(40, 30, 56, 0.6);
+  --tour-ring: #fff;
+  --tour-glow: rgba(217, 54, 83, 0.32);
+  --tour-bubble-shadow: inset 0 1px 0 #fff, 0 18px 44px rgba(40, 20, 60, 0.28);
   --toggle-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.55) 100%);
   --toggle-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(110, 80, 140, 0.05), 0 8px 22px rgba(60, 30, 70, 0.12);
   --toggle-icon: #c4741c;
@@ -250,7 +251,7 @@ html[data-appearance='light'] .gender-toggle__btn,
 html[data-appearance='light'] .round-close {
   box-shadow: 0 1px 2px rgba(60, 30, 70, 0.05);
 }
-/* 페르소나 완성 화면: 라이트에서는 보라 대신 브랜드 붉은 계열로 — 밝은 배경에서 더 따뜻하게 */
+/* 토키 완성 화면: 라이트에서는 보라 대신 브랜드 붉은 계열로 — 밝은 배경에서 더 따뜻하게 */
 html[data-appearance='light'] .q-orbit {
   --ai: var(--primary);
   --ai-rgb: var(--primary-rgb);
@@ -529,6 +530,18 @@ p {
   animation: orbit-counter 60s linear infinite;
   animation-delay: calc(var(--step) * -12s);
 }
+/* 인트로 궤도의 사람 캐릭터 사진 */
+.hero__orbit-item--photo {
+  overflow: hidden;
+}
+.hero__orbit-item--photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+}
 /* intro 콘텐츠는 궤도 앞에. 버튼은 하단 고정이라 hero가 항상 궤도 정중앙에 온다 */
 .screen--center .hero,
 .screen--center .steps,
@@ -727,58 +740,25 @@ p {
   background: var(--primary-soft);
 }
 
-/* ---------- 동물 캐릭터 8방위 휠 (회원가입) ---------- */
-/* 중앙 프리뷰 + 12시 방향부터 시계 방향 8등분 배치 */
-.animal-wheel {
-  --wheel-size: 240px;
-  --wheel-r: 92px;
+/* ---------- 프로필 사진 고르기 (회원가입) ---------- */
+/* 고른 성별의 사람 캐릭터 30장을 원형 썸네일 격자로. 위에는 고른 사진을 크게 보여 준다 */
+.photo-pick__preview {
   position: relative;
-  width: var(--wheel-size);
-  height: var(--wheel-size);
-  margin: 4px auto 0;
+  display: grid;
+  place-items: center;
+  height: 96px;
+  margin: 2px 0 12px;
 }
-.animal-wheel__ring {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: calc(var(--wheel-r) * 2);
-  height: calc(var(--wheel-r) * 2);
-  transform: translate(-50%, -50%);
-  border: 1px dashed var(--orbit-line);
-  border-radius: 50%;
-  pointer-events: none;
-}
-.animal-wheel__center {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-.animal-wheel__center-pick {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
+.photo-pick__preview-pick {
+  display: inline-flex;
   animation: wheel-pick var(--dur-enter) var(--ease-spring);
 }
-.animal-wheel__center-pick .avatar {
-  box-shadow:
-    var(--avatar-ring-lg);
+.photo-pick__preview-pick .avatar {
+  box-shadow: var(--avatar-ring-lg);
 }
-.animal-wheel__placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-.animal-wheel__placeholder-mark {
-  width: 78px;
-  height: 78px;
+.photo-pick__placeholder {
+  width: 84px;
+  height: 84px;
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -788,51 +768,77 @@ p {
   font-size: 26px;
   font-weight: 800;
 }
-.animal-wheel__center-name {
+/* 랜덤으로 고르기: 큰 미리보기 오른쪽 아래 작은 알약 버튼 */
+.photo-pick__random {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
   font-size: 13px;
   font-weight: 700;
-  line-height: 1.2;
+  box-shadow: var(--wheel-shadow);
+  transition: transform var(--dur-fast) ease;
 }
-.animal-wheel__item {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 46px;
-  height: 46px;
-  margin: -23px 0 0 -23px;
+.photo-pick__random:active {
+  transform: scale(0.94);
+}
+.photo-pick__random:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.photo-grid__item {
+  position: relative;
+  aspect-ratio: 1;
   padding: 0;
   border-radius: 50%;
   border: 2px solid transparent;
-  background: var(--surface);
-  display: grid;
-  place-items: center;
+  overflow: hidden;
   box-shadow: var(--wheel-shadow);
-  transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1));
   transition:
     transform var(--dur-base) var(--ease-spring),
     opacity var(--dur-base) ease,
     border-color var(--dur-fast) ease,
     box-shadow var(--dur-base) ease;
 }
-.animal-wheel__item:active {
-  transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1)) scale(0.94);
+.photo-grid__item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
 }
-.animal-wheel.has-selection .animal-wheel__item:not(.is-selected) {
+.photo-grid__item:active {
+  transform: scale(0.94);
+}
+.photo-grid.has-selection .photo-grid__item:not(.is-selected) {
   opacity: 0.6;
 }
-.animal-wheel__item:hover {
+.photo-grid__item:hover {
   opacity: 1;
 }
-.animal-wheel__item.is-selected {
+.photo-grid__item.is-selected {
   opacity: 1;
-  z-index: 2;
+  z-index: 1;
   border-color: var(--primary);
   box-shadow:
     0 0 0 3px var(--primary-soft),
     var(--wheel-shadow-on);
-  transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1)) scale(1.12);
+  transform: scale(1.08);
 }
-.animal-wheel__item:focus-visible {
+.photo-grid__item:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -849,6 +855,19 @@ p {
   border-radius: 50%;
   flex: none;
   line-height: 1;
+}
+/* 사람 캐릭터 사진: 1:1 이미지를 원형으로 자른다 (여백은 이미지 쪽에서 미리 잘라 둠) */
+.avatar--photo {
+  overflow: hidden;
+}
+.avatar--photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 /* ---------- notices ---------- */
@@ -1262,6 +1281,20 @@ p {
   position: relative;
   z-index: 1;
 }
+/* 대화방 목록: 내용이 짧아도 화면 높이를 채워, 맨 아래 ✕ 닫기가 화면 바닥에 붙게 한다 */
+.nav-content--fill {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+/* 아래쪽에 있는 .round-close의 margin-top: 8px보다 우선하도록 두 클래스로 지정한다 */
+.round-close.round-close--bottom {
+  margin-top: auto;
+}
+/* 목록과 맨 아래 ✕ 사이가 붙지 않게 최소 간격을 둔다 */
+.nav-content--fill > .room-list {
+  margin-bottom: 16px;
+}
 .nav-preview__title {
   font-size: 12px;
   font-weight: 800;
@@ -1348,19 +1381,6 @@ p {
   flex-direction: column;
   gap: 10px;
   align-items: center;
-}
-.empty__emoji {
-  font-size: 56px;
-  animation: empty-float 3.6s ease-in-out infinite;
-}
-@keyframes empty-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-5px);
-  }
 }
 
 /* ---------- tab bar ---------- */
@@ -1784,7 +1804,7 @@ p {
   align-items: center;
   min-height: 40px;
 }
-/* 질문 채팅: 왼쪽 페르소나 아바타 + 말풍선 */
+/* 질문 채팅: 왼쪽 토키 아바타 + 말풍선 */
 .q-ask {
   flex-direction: row;
   align-items: flex-end;
@@ -2318,74 +2338,472 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
   }
 }
 
-/* ---------- 둘러보기 첫 진입 가이드: 카드에 딱 맞는 무채색 코치마크 ---------- */
-/* deck(카드 영역) 안에 렌더링되어 카드와 정확히 같은bounds — 좌우·상하 대칭.
-   아무 곳이나 터치하면 사라진다 */
-.guide-overlay {
+/* ---------- 사용법 가이드 (GuideTour) ----------
+   body에 포털로 띄운다. 어두운 막이 뒤 화면을 덮어 가이드 중에는 실수로 눌리지 않고,
+   비출 요소가 있으면 그 자리만 뚫어 테두리로 표시한다. 색은 모두 테마 토큰(--tour-*)을 쓴다 */
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  touch-action: none;
+  overscroll-behavior: contain;
+  animation: tour-fade 220ms ease-out both;
+}
+.tour__scrim {
   position: absolute;
   inset: 0;
-  z-index: 40;
-  border-radius: 24px; /* 카드 모서리에 맞춘다 */
-  cursor: pointer;
-  animation: guide-fade 240ms ease-out both;
+  background: var(--tour-scrim);
 }
-/* 점선은 화면 중앙을 향한 변에만 — 바깥쪽 변은 테두리 없음 */
-.guide-zone {
+.tour__hole {
   position: absolute;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 2px var(--tour-ring),
+    0 0 0 7px var(--tour-glow),
+    0 0 0 200vmax var(--tour-scrim);
+  transition:
+    top var(--dur-transition) var(--ease-standard),
+    left var(--dur-transition) var(--ease-standard),
+    width var(--dur-transition) var(--ease-standard),
+    height var(--dur-transition) var(--ease-standard);
+}
+/* 비춘 곳 테두리가 천천히 숨 쉬듯 퍼진다 */
+.tour__hole::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 2px solid var(--tour-ring);
+  animation: tour-pulse 1.8s var(--ease-out) infinite;
+}
+
+.tour__bubble {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px 16px 10px;
+  border-radius: 20px;
+  background: var(--sheet-sheen), var(--surface);
+  border: 1px solid var(--sheet-border);
+  box-shadow: var(--tour-bubble-shadow);
+  color: var(--ink);
+  outline: none;
+  animation: tour-pop 260ms var(--ease-out) both;
+}
+.tour__progress {
+  display: flex;
+  gap: 5px;
+  margin: 0 0 8px;
+}
+.tour__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  transition:
+    width var(--dur-base) var(--ease-standard),
+    background var(--dur-base) ease;
+}
+.tour__dot.is-done {
+  background: var(--muted);
+}
+.tour__dot.is-on {
+  width: 18px;
+  background: var(--primary);
+}
+.tour__title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+.tour__body {
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+.tour__body p {
+  margin: 0 0 4px;
+}
+.tour__body .muted {
+  font-size: 13.5px;
+}
+.tour__actions {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 8px;
-  border-radius: 10px;
-  background: var(--guide-bg);
-  color: var(--guide-ink);
-  -webkit-backdrop-filter: var(--guide-blur);
-  backdrop-filter: var(--guide-blur);
+  margin-top: 10px;
+}
+.tour__skip {
+  color: var(--muted);
+  min-height: 40px;
+}
+.tour__nav {
+  display: flex;
+  gap: 8px;
+}
+.tour__btn {
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 15px;
+}
+
+/* 손가락: 밀 방향으로 반복해서 움직인다 */
+.tour-hand {
+  position: fixed;
+  width: 0;
+  height: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.tour-hand--practice {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+.tour-hand--right {
+  --hx: 72px;
+  --hy: 0px;
+  --hrot: 0deg;
+}
+.tour-hand--left {
+  --hx: -72px;
+  --hy: 0px;
+  --hrot: 180deg;
+}
+.tour-hand--up {
+  --hx: 0px;
+  --hy: -72px;
+  --hrot: -90deg;
+}
+.tour-hand--down {
+  --hx: 0px;
+  --hy: 72px;
+  --hrot: 90deg;
+}
+.tour-hand__trail {
+  position: absolute;
+  left: 0;
+  top: -1.5px;
+  width: 72px;
+  border-top: 3px dashed var(--tour-ring);
+  opacity: 0.6;
+  transform-origin: 0 50%;
+  transform: rotate(var(--hrot));
+}
+/* 밀 방향을 보여 주는 터치 표시: 손가락 이모티콘 대신 손끝 크기의 동그라미가 점선을 따라 움직인다 */
+.tour-hand__finger {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  /* 흰 연습 카드 위에서도 보이도록 브랜드 강조색으로 채우고 흰 테두리를 두른다 */
+  background: var(--primary);
+  border: 3px solid #fff;
+  box-shadow:
+    0 0 0 6px rgb(var(--primary-rgb) / 0.3),
+    0 4px 10px rgba(0, 0, 0, 0.3);
+  transform: translate(-50%, -50%);
+  animation: tour-hand-move 1.7s var(--ease-standard) infinite;
+}
+
+/* 연습 카드 */
+.tour-practice {
+  /* transform을 쓰지 않는다 — 안쪽 .tour-edge(position: fixed)가 화면 기준으로 깔리도록 */
+  --practice-w: min(340px, calc(100vw - 24px));
+  position: fixed;
+  left: 50%;
+  margin-left: calc(var(--practice-w) / -2);
+  bottom: max(calc(20px + env(safe-area-inset-bottom)), calc(50dvh - 250px));
+  width: var(--practice-w);
+  height: 360px;
+}
+/* 밀고 있는 방향의 화면 가장자리 색: YES 초록, NO 빨강, 대화방 보라, 내 카드 분홍 */
+.tour-edge {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) linear;
+}
+.tour-edge--right {
+  background: linear-gradient(to left, rgb(var(--real-rgb) / 0.75), rgb(var(--real-rgb) / 0.18) 45%, transparent 75%);
+}
+.tour-edge--left {
+  background: linear-gradient(to right, rgb(var(--danger-rgb) / 0.75), rgb(var(--danger-rgb) / 0.18) 45%, transparent 75%);
+}
+/* 위·아래도 좌우와 같이 '미는 쪽' 가장자리가 물든다: 아래로 밀면 아래쪽, 위로 밀면 위쪽 */
+.tour-edge--down {
+  background: linear-gradient(to top, rgb(var(--ai-rgb) / 0.7), rgb(var(--ai-rgb) / 0.16) 40%, transparent 70%);
+}
+.tour-edge--up {
+  background: linear-gradient(to bottom, rgb(var(--primary-rgb) / 0.7), rgb(var(--primary-rgb) / 0.16) 40%, transparent 70%);
+}
+.tour-edge.is-flash {
+  animation: tour-edge-flash 700ms var(--ease-out) both;
+}
+@keyframes tour-edge-flash {
+  0% {
+    opacity: 0.85;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.tour-practice__card {
+  position: absolute;
+  top: 65px;
+  left: 50%;
+  margin-left: -105px;
+  width: 210px;
+  height: 230px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  border-radius: 24px;
+  /* 연습 카드는 불투명하게 — 뒤의 실제 카드가 비쳐 보이지 않게 */
+  background: var(--glass-sheen), var(--surface);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  transition:
+    transform var(--dur-transition) var(--ease-spring),
+    opacity var(--dur-leave) ease;
+}
+.tour-practice__card.is-dragging {
+  transition: none;
+  cursor: grabbing;
+}
+.tour-practice__card.is-wrong {
+  animation: tour-shake 380ms ease;
+}
+.tour-practice__card .stamp {
+  top: 14px;
+  font-size: 18px;
+}
+.tour-practice__card .avatar {
+  box-shadow: var(--avatar-ring);
+}
+.tour-practice__name {
+  font-size: 18px;
+  font-weight: 800;
+}
+.tour-practice__intro {
   font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.tour-practice__tag {
+  margin-top: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--muted);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+}
+/* 밀면 드러나는 곳: 실제 화면과 같은 쪽 (YES 오른쪽, NO 왼쪽, 대화방 위, 내 카드 아래) */
+.tour-practice__dest {
+  position: absolute;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  color: #fff;
   white-space: nowrap;
-  animation: guide-fade 320ms ease-out both;
+  transition:
+    transform var(--dur-base) var(--ease-spring),
+    opacity var(--dur-fast) ease;
 }
-.guide-zone--top {
-  border-bottom: 1px dashed var(--guide-line);
+.tour-practice__dest.is-ready {
+  transform: scale(1.12);
+}
+.tour-practice__dest--right {
+  right: 0;
+  top: 180px;
+  translate: 0 -50%;
+  background: rgb(var(--real-rgb) / 0.92);
+}
+.tour-practice__dest--left {
+  left: 0;
+  top: 180px;
+  translate: 0 -50%;
+  background: rgb(var(--danger-rgb) / 0.92);
+}
+.tour-practice__dest--up,
+.tour-practice__dest--down {
+  left: 50%;
+  translate: -50% 0;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px dashed rgba(255, 255, 255, 0.55);
+}
+.tour-practice__dest--down {
+  top: 16px;
+}
+.tour-practice__dest--up {
+  bottom: 28px;
+}
+.tour-practice__feedback {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  text-align: center;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+.tour-practice__feedback.is-hidden {
+  opacity: 0; /* 밀고 있는 동안에는 카드에 가리지 않게 숨긴다 */
+}
+.tour-practice__feedback.is-ok {
+  font-size: 16px;
+}
+
+/* 둘러보기 ? 버튼: 사용법 다시 보기 */
+.help-btn {
+  position: absolute;
   top: 8px;
-  left: 25%;
-  right: 25%;
-  height: 28px;
-}
-.guide-zone--bottom {
-  border-top: 1px dashed var(--guide-line);
-  bottom: 8px;
-  left: 25%;
-  right: 25%;
-  height: 28px;
-}
-.guide-zone--left {
-  border-right: 1px dashed var(--guide-line);
-  left: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 36px;
-  height: 34%;
-}
-.guide-zone--right {
-  border-left: 1px dashed var(--guide-line);
   right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 36px;
-  height: 34%;
+  z-index: 3;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
 }
-@keyframes guide-fade {
+.help-btn:hover,
+.help-btn:focus-visible {
+  color: var(--ink);
+  border-color: var(--muted);
+}
+.tab-body--center > .help-btn {
+  top: calc(16px + env(safe-area-inset-top));
+  right: 16px;
+}
+/* 제목 줄 안에 들어가는 ? (대화방 목록) */
+.help-btn--inline {
+  position: static;
+  width: 36px;
+  height: 36px;
+  font-size: 15px;
+}
+.screen__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.screen__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.round-close--inline {
+  width: 36px;
+  height: 36px;
+  margin-top: 0;
+}
+/* 대화방 머리줄 아이콘 버튼(?, ⋯, ✕): 같은 크기로 */
+.chat__icon-btn {
+  min-width: 36px;
+  padding-left: 0;
+  padding-right: 0;
+  font-weight: 800;
+}
+
+@keyframes tour-fade {
   from {
     opacity: 0;
   }
 }
+@keyframes tour-pop {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes tour-pulse {
+  0% {
+    opacity: 0.9;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.08;
+  }
+}
+@keyframes tour-hand-move {
+  0% {
+    translate: 0 0;
+    opacity: 0;
+  }
+  15% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  70% {
+    translate: var(--hx) var(--hy);
+    opacity: 1;
+  }
+  100% {
+    translate: var(--hx) var(--hy);
+    opacity: 0;
+  }
+}
+@keyframes tour-shake {
+  20% {
+    translate: -8px 0;
+  }
+  40% {
+    translate: 8px 0;
+  }
+  60% {
+    translate: -5px 0;
+  }
+  80% {
+    translate: 4px 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .guide-overlay,
-  .guide-zone {
+  .tour,
+  .tour__bubble,
+  .tour__hole::after,
+  .tour-practice__card.is-wrong {
     animation: none !important;
+  }
+  .tour__hole,
+  .tour-practice__card,
+  .tour-practice__dest {
+    transition: none !important;
+  }
+  /* 움직이지 않고 밀 방향 끝에 손가락만 보여 준다 */
+  .tour-hand__finger {
+    animation: none !important;
+    translate: var(--hx) var(--hy);
   }
   .swipe-card--enter {
     animation: none !important;
@@ -2460,7 +2878,7 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
   color: var(--muted);
 }
 
-/* 페르소나 첫마디 쓰기 */
+/* 토키 첫마디 쓰기 */
 .opener {
   gap: 18px;
 }

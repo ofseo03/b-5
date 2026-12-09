@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties } from 'react';
-import { ANIMALS, getAnimal } from '../data/animals';
-import { AnimalAvatar, StarDust, ThemeToggle } from '../components/ui';
+import { findPhoto, photosFor, randomPhoto } from '../data/photos';
+import { ProfileAvatar, StarDust, ThemeToggle, photoSrc } from '../components/ui';
 import {
   DRAG_SLOP,
   REVEAL_MAX,
@@ -13,7 +13,10 @@ import {
   updateGestureVelocity,
   type GestureTrack,
 } from '../lib/motion';
-import type { AnimalId, Gender } from '../types';
+import type { Gender } from '../types';
+
+/** 인트로 궤도를 도는 사람 캐릭터 (남녀 번갈아) */
+const ORBIT_PHOTOS = ['/profiles/F01.webp', '/profiles/M01.webp', '/profiles/F23.webp', '/profiles/M21.webp', '/profiles/F07.webp'];
 
 const NICK_MIN = 2;
 const NICK_MAX = 10;
@@ -46,12 +49,13 @@ export function Onboarding({
   onSignUp,
   onLogin,
 }: {
-  onSignUp: (nickname: string, animal: AnimalId, password: string, gender: Gender) => Promise<void> | void;
+  onSignUp: (nickname: string, photo: string, password: string, gender: Gender) => Promise<void> | void;
   onLogin: (nickname: string, password: string) => Promise<void> | void;
 }) {
   const [step, setStep] = useState<'intro' | 'signup' | 'login'>('intro');
   const [nickname, setNickname] = useState('');
-  const [animal, setAnimal] = useState<AnimalId | null>(null);
+  /** 고른 프로필 사진 경로 (예: /profiles/F12.webp). 성별을 고른 뒤 그 성별의 사진 중에서 고른다 */
+  const [photo, setPhoto] = useState<string | null>(null);
   const [gender, setGender] = useState<Gender | null>(null);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -69,7 +73,6 @@ export function Onboarding({
   const heroRef = useRef<HTMLDivElement | null>(null);
   /** 히어로 텍스트가 화면 밖으로 잘리지 않는 최대 이동폭 */
   const heroMaxShift = useRef(REVEAL_MAX);
-  const selectedAnimal = animal ? getAnimal(animal) : null;
 
   const measureHeroShift = () => {
     const screen = screenRef.current;
@@ -92,7 +95,7 @@ export function Onboarding({
   const trimmed = nickname.trim();
   const lengthOk = trimmed.length >= NICK_MIN && trimmed.length <= NICK_MAX;
   const passwordOk = password.length >= PASSWORD_MIN;
-  const canSignUp = lengthOk && animal !== null && gender !== null && passwordOk;
+  const canSignUp = lengthOk && photo !== null && gender !== null && passwordOk;
   const canLogin = lengthOk && passwordOk;
 
   const run = (fn: () => Promise<void> | void) => {
@@ -211,21 +214,13 @@ export function Onboarding({
             transform: `translateX(${snapping ? 0 : (-heroDx * 0.28).toFixed(1)}px) scale(${snapping ? 1 : (1 - 0.06 * progress).toFixed(3)})`,
           }}
         >
-          <span className="hero__orbit-pos" style={{ '--step': '0' } as CSSProperties}>
-            <span className="hero__orbit-item">🐱</span>
-          </span>
-          <span className="hero__orbit-pos" style={{ '--step': '1' } as CSSProperties}>
-            <span className="hero__orbit-item">🐶</span>
-          </span>
-          <span className="hero__orbit-pos" style={{ '--step': '2' } as CSSProperties}>
-            <span className="hero__orbit-item">🐰</span>
-          </span>
-          <span className="hero__orbit-pos" style={{ '--step': '3' } as CSSProperties}>
-            <span className="hero__orbit-item">🦊</span>
-          </span>
-          <span className="hero__orbit-pos" style={{ '--step': '4' } as CSSProperties}>
-            <span className="hero__orbit-item">🐻</span>
-          </span>
+          {ORBIT_PHOTOS.map((path, i) => (
+            <span key={path} className="hero__orbit-pos" style={{ '--step': String(i) } as CSSProperties}>
+              <span className="hero__orbit-item hero__orbit-item--photo" style={{ background: findPhoto(path)?.tint }}>
+                <img src={photoSrc(path)} alt="" decoding="async" draggable={false} />
+              </span>
+            </span>
+          ))}
           <span className="hero__orbit-ring" />
         </div>
         <div
@@ -233,8 +228,8 @@ export function Onboarding({
           className={`hero nav-content${snapping ? ' nav-content--snap' : ''}`}
           style={{ transform: `translateX(${snapping ? 0 : heroDx}px)` }}
         >
-          <h1 className="hero__title">B-Five</h1>
-          <p className="hero__sub">페르소나부터 만나는 새로운 시작</p>
+          <h1 className="hero__title">똑똑</h1>
+          <p className="hero__sub">토키부터 만나는 새로운 시작</p>
           <p
             className="muted small hero__hint"
             style={{ opacity: navDx === 0 || snapping ? 1 : Math.max(0, 1 - Math.abs(navDx) / 50) }}
@@ -339,8 +334,8 @@ export function Onboarding({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!canSignUp || !animal || !gender || busy) return;
-          run(() => onSignUp(trimmed, animal, password, gender));
+          if (!canSignUp || !photo || !gender || busy) return;
+          run(() => onSignUp(trimmed, photo, password, gender));
         }}
       >
         <label className="field">
@@ -375,7 +370,11 @@ export function Onboarding({
                 role="radio"
                 aria-checked={gender === g.id}
                 className={`gender-toggle__btn${gender === g.id ? ' is-selected' : ''}`}
-                onClick={() => setGender(g.id)}
+                onClick={() => {
+                  setGender(g.id);
+                  // 사진은 성별마다 다르다: 다른 성별의 사진을 골라 두었으면 비운다
+                  if (photo && !photosFor(g.id).some((p) => p.path === photo)) setPhoto(null);
+                }}
               >
                 {g.label}
               </button>
@@ -384,44 +383,57 @@ export function Onboarding({
         </fieldset>
 
         <fieldset className="field">
-          <legend className="field__label">동물 캐릭터</legend>
-          <div className={`animal-wheel${selectedAnimal ? ' has-selection' : ''}`} role="radiogroup" aria-label="동물 캐릭터 선택">
-            <span className="animal-wheel__ring" aria-hidden />
-            <div className="animal-wheel__center" aria-hidden>
-              {selectedAnimal ? (
-                <div key={selectedAnimal.id} className="animal-wheel__center-pick">
-                  <AnimalAvatar animal={selectedAnimal.id} size={78} />
-                  <span className="animal-wheel__center-name">{selectedAnimal.name}</span>
-                </div>
-              ) : (
-                <div className="animal-wheel__placeholder">
-                  <span className="animal-wheel__placeholder-mark">?</span>
-                  <span className="animal-wheel__center-name muted">선택</span>
-                </div>
-              )}
-            </div>
-            {ANIMALS.map((a, i) => {
-              const selected = animal === a.id;
-              return (
+          <legend className="field__label">프로필 사진</legend>
+          {gender ? (
+            <>
+              {/* 고른 사진을 크게: 둘러보기·대화방에서 상대에게 이렇게 보인다 */}
+              <div className="photo-pick__preview">
+                {photo ? (
+                  <span key={photo} className="photo-pick__preview-pick" aria-hidden>
+                    <ProfileAvatar photo={photo} size={84} />
+                  </span>
+                ) : (
+                  <span className="photo-pick__placeholder" aria-hidden>?</span>
+                )}
+                {/* 고르기 어려우면 그 성별의 사진 중 하나를 무작위로 (지금 고른 사진은 빼고) */}
                 <button
                   type="button"
-                  key={a.id}
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={a.name}
-                  title={a.name}
-                  className={`animal-wheel__item${selected ? ' is-selected' : ''}`}
-                  style={{ '--angle': `${(360 / ANIMALS.length) * i}deg` } as CSSProperties}
+                  className="photo-pick__random"
                   onClick={() => {
                     haptic(8);
-                    setAnimal(a.id);
+                    setPhoto(randomPhoto(gender, photo));
                   }}
+                  aria-label="프로필 사진 랜덤으로 고르기"
                 >
-                  <AnimalAvatar animal={a.id} size={40} />
+                  <span aria-hidden>🎲</span> 랜덤
                 </button>
-              );
-            })}
-          </div>
+              </div>
+              <div className={`photo-grid${photo ? ' has-selection' : ''}`} role="radiogroup" aria-label="프로필 사진 선택">
+                {photosFor(gender).map((p, i) => {
+                  const selected = photo === p.path;
+                  return (
+                    <button
+                      type="button"
+                      key={p.id}
+                      role="radio"
+                      aria-checked={selected}
+                      aria-label={`사진 ${i + 1}`}
+                      className={`photo-grid__item${selected ? ' is-selected' : ''}`}
+                      style={{ background: p.tint }}
+                      onClick={() => {
+                        haptic(8);
+                        setPhoto(p.path);
+                      }}
+                    >
+                      <img src={photoSrc(p.path)} alt="" loading="lazy" decoding="async" draggable={false} />
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <p className="field__help">성별을 고르면 고를 수 있는 사진이 나와요.</p>
+          )}
         </fieldset>
 
         <label className="field">
@@ -458,7 +470,7 @@ export function Onboarding({
 
         {serverError && <p className="field__help field__help--error">{serverError}</p>}
         <button className="btn btn--primary btn--block" type="submit" disabled={!canSignUp || busy}>
-          다음: 페르소나 질문
+          다음: 토키 질문
         </button>
       </form>
     </main>

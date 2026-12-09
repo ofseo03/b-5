@@ -5,14 +5,19 @@ import type { AnimalId, Answer, ChatMessage, Gender } from '../types';
 export interface Me {
   id: string;
   nickname: string;
-  animal: AnimalId;
+  /** 동물 캐릭터. 사진을 고른 새 가입자는 null */
+  animal: AnimalId | null;
+  /** 가입할 때 고른 사람 캐릭터 사진 (예: /profiles/F12.webp). 사진이 없는 이전 가입자는 null */
+  photo?: string | null;
   gender?: Gender | null;
 }
 
 export interface PublicProfile {
   id: string;
   nickname: string;
-  animal: AnimalId;
+  animal: AnimalId | null;
+  /** 프로필 사진 (사람 캐릭터 이미지 경로, 예: /profiles/M01.webp). 없으면(이전 가입자) 동물 캐릭터 */
+  photo?: string | null;
   intro: string;
   isMock?: boolean;
 }
@@ -42,7 +47,7 @@ export interface RecommendationPage {
 export interface RoomView {
   id: string;
   partner: PublicProfile;
-  /** initiator: 상대 페르소나와 대화를 시작한 사람, partner: 페르소나의 주인 */
+  /** initiator: 상대 토키와 대화를 시작한 사람, partner: 토키의 주인 */
   role: 'initiator' | 'partner';
   mode: 'persona' | 'real';
   personaTurns: number;
@@ -56,14 +61,14 @@ export interface RoomView {
 
 export interface Session {
   user: Me;
-  /** 페르소나 카드를 만들었는지. 카드 내용은 본인에게 보여 주지 않는다 */
+  /** 토키 카드를 만들었는지. 카드 내용은 본인에게 보여 주지 않는다 */
   hasPersona: boolean;
-  /** 내 페르소나가 건넬 첫마디를 썼는지 */
+  /** 내 토키가 건넬 첫마디를 썼는지 */
   hasOpener: boolean;
 }
 
 /**
- * 페르소나 구체화 대화 진행 상태 (카드 내용은 담기지 않는다).
+ * 토키 구체화 대화 진행 상태 (카드 내용은 담기지 않는다).
  * turns: 답한 횟수, question: 지금 답할 질문 (없으면 null)
  */
 export interface RefineState {
@@ -124,7 +129,7 @@ export type OnboardingResult =
 export interface Api {
   readonly mode: 'local' | 'remote';
   restore(): Promise<Session | null>;
-  signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me>;
+  signUp(nickname: string, photo: string, password: string, gender: Gender): Promise<Me>;
   login(nickname: string, password: string): Promise<Session>;
   /** 온보딩 진행 상태: 대기 중 꼬리 질문 또는 다음 질문 */
   getOnboarding(): Promise<OnboardingState>;
@@ -134,11 +139,11 @@ export interface Api {
   getRefine(): Promise<RefineState>;
   /** 구체화 대화의 다음 질문 (답하지 않은 질문이 있으면 그 질문). 5회를 모두 썼으면 refine_limit */
   nextRefineQuestion(): Promise<RefineState>;
-  /** 구체화 대화 답변: 새로 드러난 내용이 페르소나에 덧붙는다 */
+  /** 구체화 대화 답변: 새로 드러난 내용이 토키에 덧붙는다 */
   answerRefine(text: string): Promise<RefineState>;
   /** 추천 목록과 오늘 남은 프로필 수 (하루 제한이 있으면 남은 수만큼만) */
   recommendations(): Promise<RecommendationPage>;
-  /** 내 페르소나가 상대에게 건넬 첫마디를 저장한다 (1~80자) */
+  /** 내 토키가 상대에게 건넬 첫마디를 저장한다 (1~80자) */
   setOpener(text: string): Promise<void>;
   swipe(targetId: string, liked: boolean): Promise<RoomView | null>;
   resetPassed(): Promise<void>;

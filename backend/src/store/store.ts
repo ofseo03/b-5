@@ -1,11 +1,11 @@
 import type { Answer, Message, NewMessage, NewModerationFlag, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
 import type { CardSection, Refinement } from '../domain/refine.js';
-import type { AnimalId, Gender, PersonaCard } from '../domain/types.js';
+import type { Gender, PersonaCard } from '../domain/types.js';
 
 /**
  * 저장소 인터페이스.
  * 구현체(MemoryStore, PgStore)는 모두 같은 서비스 규칙을 지킨다:
- * 꼬리 질문 2개, 구체화 대화 5회, 1:1 방, 페르소나 모의 대화 5회, 같은 방 전환, 공개 규칙(요청받은 뒤부터 상대도 본다).
+ * 꼬리 질문 2개, 구체화 대화 5회, 1:1 방, 토키 모의 대화 5회, 같은 방 전환, 공개 규칙(요청받은 뒤부터 상대도 본다).
  */
 /** 온보딩 진행 상태: 지금까지 답변과 섹션별로 채워진 카드 초안 */
 export interface OnboardingDraft {
@@ -21,7 +21,8 @@ export interface OnboardingDraft {
 
 export interface Store {
   /** 비밀번호 해시를 받아 사용자를 만든다. 닉네임은 고유해야 한다 */
-  createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender): Promise<User>;
+  /** 새 가입자: 사람 캐릭터 사진을 고르고 동물 캐릭터는 비워 둔다 */
+  createUser(nickname: string, photo: string, passwordHash: string, gender: Gender): Promise<User>;
   /** 닉네임(ID)으로 자격 증명 조회. 없으면 null */
   getUserByNickname(nickname: string): Promise<{ user: User; passwordHash: string } | null>;
   getUser(id: string): Promise<User | null>;
@@ -36,7 +37,7 @@ export interface Store {
 
   savePersona(userId: string, answers: Answer[], persona: PersonaCard): Promise<void>;
   getPersona(userId: string): Promise<Persona | null>;
-  /** 페르소나 첫마디를 저장한다. 페르소나가 없으면 거절 */
+  /** 토키 첫마디를 저장한다. 토키가 없으면 거절 */
   setOpener(userId: string, opener: string): Promise<void>;
 
   /** 구체화 대화 기록 (회차 순). 답하지 않은 질문은 answer가 null */
@@ -68,7 +69,7 @@ export interface Store {
   /** partner가 요청을 수락해 같은 방에서 실제 대화를 시작한다. 요청이 없으면 거절 */
   startRealChat(roomId: string, userId: string): Promise<Room>;
   visibleMessages(roomId: string, viewerId: string): Promise<Message[]>;
-  /** 페르소나 응답 생성용: 페르소나 단계 대화 기록 */
+  /** 토키 응답 생성용: 토키 단계 대화 기록 */
   personaHistory(roomId: string): Promise<Message[]>;
 
   /**
@@ -82,7 +83,7 @@ export interface Store {
   unblock(blockerId: string, blockedId: string): Promise<void>;
   /** 두 사람 중 누구라도 상대를 차단했는지 */
   isBlocked(a: string, b: string): Promise<boolean>;
-  /** 위험·욕설 표현 플래그를 기록하고, 그 사람의 페르소나에 표시한다 (flagCount) */
+  /** 위험·욕설 표현 플래그를 기록하고, 그 사람의 토키에 표시한다 (flagCount) */
   addModerationFlag(flag: NewModerationFlag): Promise<void>;
   /** 신고 기록. 계정을 지워도 남는다 */
   addReport(report: NewReport): Promise<void>;
@@ -91,4 +92,4 @@ export interface Store {
 }
 
 export const TRANSITION_TEXT =
-  '🔔 지금부터 실제 상대와의 대화예요. 위의 AI 페르소나 대화는 이제 두 사람 모두 볼 수 있어요.';
+  '🔔 지금부터 실제 상대와의 대화예요. 위의 AI 토키 대화는 이제 두 사람 모두 볼 수 있어요.';

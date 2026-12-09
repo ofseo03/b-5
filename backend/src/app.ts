@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { z } from 'zod';
 import type { TokenSigner } from './auth.js';
 import { ANIMALS } from './domain/animals.js';
+import { PHOTO_COUNT } from './domain/photos.js';
 import { RuleError, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
@@ -74,6 +75,7 @@ export function createApp(
   app.get('/api/meta', (_req, res) => {
     res.json({
       animals: ANIMALS,
+      photoCount: PHOTO_COUNT,
       questions: QUESTIONS.map(questionDto),
       maxFollowUps: MAX_FOLLOW_UPS,
       maxPersonaTurns: MAX_PERSONA_TURNS,
@@ -87,9 +89,9 @@ export function createApp(
     '/api/users',
     wrap(async (req, res) => {
       const body = z
-        .object({ nickname: z.string(), animal: z.string(), password: z.string(), gender: z.string().optional() })
+        .object({ nickname: z.string(), photo: z.string().optional(), password: z.string(), gender: z.string().optional() })
         .parse(req.body);
-      const user = await service.createUser(body.nickname, body.animal, body.password, body.gender ?? '');
+      const user = await service.createUser(body.nickname, body.photo ?? '', body.password, body.gender ?? '');
       res.status(201).json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
@@ -165,7 +167,7 @@ export function createApp(
     }),
   );
 
-  // 페르소나 첫마디: 상대가 Yes를 누르면 내 AI 페르소나가 이 말로 대화를 시작한다
+  // 토키 첫마디: 상대가 Yes를 누르면 내 AI 토키가 이 말로 대화를 시작한다
   app.put(
     '/api/me/opener',
     authed,
@@ -242,7 +244,7 @@ export function createApp(
       const rooms = await service.listRooms(req.user);
       const items = await Promise.all(
         rooms.map(async (r) => {
-          // 상대 프로필이 없는 방(페르소나를 만들지 않은 계정 등) 하나 때문에 목록 전체가 막히지 않게 건너뛴다
+          // 상대 프로필이 없는 방(토키를 만들지 않은 계정 등) 하나 때문에 목록 전체가 막히지 않게 건너뛴다
           const partner = await partnerOf(r, req.user.id).catch((err) => {
             if (err instanceof HttpError && err.code === 'not_found') return null;
             throw err;
