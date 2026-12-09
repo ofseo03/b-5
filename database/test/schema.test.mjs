@@ -112,6 +112,35 @@ describe('스키마 가드레일', () => {
     expect(rows).toEqual([{ gender: 'female', n: 15 }, { gender: 'male', n: 15 }]);
   });
 
+  it('가상 프로필 30명은 모두 성별에 맞는 서로 다른 사진을 쓴다', async () => {
+    const { rows } = await db.query('SELECT nickname, gender, photo FROM users WHERE is_mock');
+    expect(rows).toHaveLength(30);
+    expect(new Set(rows.map((r) => r.photo)).size).toBe(30);
+    for (const r of rows) expect(r.photo).toMatch(r.gender === 'male' ? /^\/profiles\/M\d\d\.webp$/ : /^\/profiles\/F\d\d\.webp$/);
+    expect(rows.find((r) => r.nickname === '홍길동').photo).toBe('/profiles/M01.webp');
+  });
+
+  it('새 가입자는 사진만 고르고 동물 캐릭터는 비워 둔다. 사진이 없는 이전 가입자는 동물 캐릭터를 쓴다', async () => {
+    const { rows } = await db.query(
+      "INSERT INTO users (nickname, gender, photo) VALUES ('사진고른수달', 'female', '/profiles/F12.webp') RETURNING animal, photo",
+    );
+    expect(rows[0]).toEqual({ animal: null, photo: '/profiles/F12.webp' });
+    const { rows: old } = await db.query("INSERT INTO users (nickname, animal) VALUES ('사진없는수달', 'otter') RETURNING photo");
+    expect(old[0].photo).toBeNull();
+    // 사진도 동물도 없으면 보여 줄 아바타가 없다
+    await expect(db.query("INSERT INTO users (nickname, gender) VALUES ('빈아바타', 'male')")).rejects.toThrow(/users_avatar_check/);
+  });
+
+  it('사진은 M01~M30·F01~F30만, 성별이 있으면 같은 성별 사진만 저장한다', async () => {
+    const insert = (nickname, gender, photo) => db.query('INSERT INTO users (nickname, gender, photo) VALUES ($1, $2, $3)', [nickname, gender, photo]);
+    await expect(insert('없는번호', 'male', '/profiles/M31.webp')).rejects.toThrow(/users_photo_check/);
+    await expect(insert('바깥경로', 'male', 'https://example.com/M01.webp')).rejects.toThrow(/users_photo_check/);
+    await expect(insert('성별다름', 'male', '/profiles/F01.webp')).rejects.toThrow(/users_photo_gender_check/);
+    await expect(insert('성별다름2', 'female', '/profiles/M30.webp')).rejects.toThrow(/users_photo_gender_check/);
+    await expect(insert('남성사진', 'male', '/profiles/M30.webp')).resolves.toBeTruthy();
+    await expect(insert('성별없음', null, '/profiles/F01.webp')).resolves.toBeTruthy();
+  });
+
   it('닉네임은 고유하다 (로그인 ID)', async () => {
     await newUser('고유닉네임');
     await expect(newUser('고유닉네임')).rejects.toThrow();
@@ -173,10 +202,10 @@ describe('채팅방', () => {
     await expect(newRoom(HONG, me)).rejects.toThrow(/chat_rooms_one_open_pair/);
   });
 
-  it('페르소나 모의 대화는 initiator만, 최대 5회', async () => {
+  it('토키 모의 대화는 initiator만, 최대 5회', async () => {
     const me = await newUser();
     const room = await newRoom(me, HONG);
-    await expect(say(room.id, HONG, '내가 왜 내 페르소나랑?')).rejects.toThrow(/only the initiator/);
+    await expect(say(room.id, HONG, '내가 왜 내 토키랑?')).rejects.toThrow(/only the initiator/);
     for (let i = 0; i < 5; i++) {
       await say(room.id, me, `안녕 ${i}`);
       await personaSays(room.id, `반가워요 ${i}`);
@@ -192,7 +221,7 @@ describe('채팅방', () => {
     await say(room.id, me, '주말엔 뭐 하세요?');
     await db.query(
       `INSERT INTO messages (room_id, sender_type, phase, kind, audience_id, body)
-       VALUES ($1, 'system', 'persona', 'notice', $2, '지금은 상대의 AI 페르소나와 대화 중이에요.')`,
+       VALUES ($1, 'system', 'persona', 'notice', $2, '지금은 상대의 AI 토키와 대화 중이에요.')`,
       [room.id, me],
     );
     await personaSays(room.id, '산책을 자주 해요.');
@@ -221,7 +250,7 @@ describe('채팅방', () => {
 
     await say(room.id, HONG, '안녕하세요!', 'real');
     await say(room.id, me, '반가워요', 'real');
-    await expect(say(room.id, me, '페르소나에게', 'persona')).rejects.toThrow(/persona phase is over/);
+    await expect(say(room.id, me, '토키에게', 'persona')).rejects.toThrow(/persona phase is over/);
     await expect(db.query("UPDATE chat_rooms SET mode = 'persona', real_started_at = NULL WHERE id = $1", [room.id])).rejects.toThrow(
       /cannot go back/,
     );
@@ -281,7 +310,7 @@ describe('세션 버전 · 온보딩 진행 상태', () => {
   });
 });
 
-describe('페르소나 구체화 대화', () => {
+describe('토키 구체화 대화', () => {
   const ask = (user, turn, question = '요즘 새로 해 보고 싶은 게 있나요?') =>
     db.query(`INSERT INTO persona_refinements (user_id, turn, section, question) VALUES ($1, $2, 'hobbies', $3)`, [user, turn, question]);
   const reply = (user, turn, text = '등산을 시작해 보고 싶어요') =>
@@ -327,7 +356,7 @@ describe('페르소나 구체화 대화', () => {
   });
 });
 
-describe('페르소나 첫마디', () => {
+describe('토키 첫마디', () => {
   it('80자까지 저장하고, 빈 문자열은 저장할 수 없다. 가상 프로필은 모두 첫마디가 있다', async () => {
     const me = await newUser();
     await newPersona(me, ['카페 탐방'], ['배려']);
@@ -350,7 +379,7 @@ describe('페르소나 첫마디', () => {
 });
 
 describe('위험·욕설 표현 플래그', () => {
-  it('플래그를 기록하면 페르소나에 표시가 남는다', async () => {
+  it('플래그를 기록하면 토키에 표시가 남는다', async () => {
     const me = await newUser();
     await newPersona(me, ['카페 탐방'], ['배려']);
     const room = await newRoom(me, HONG);

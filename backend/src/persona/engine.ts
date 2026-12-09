@@ -15,7 +15,7 @@ export interface PersonaReplyInput {
   turn: number;
 }
 
-/** 상대 AI 페르소나의 응답을 만든다. 상담·평가를 하지 않는 등의 역할 제한은 시스템 프롬프트에 담는다. */
+/** 상대 AI 토키의 응답을 만든다. 상담·평가를 하지 않는 등의 역할 제한은 시스템 프롬프트에 담는다. */
 export interface PersonaEngine {
   readonly name: string;
   reply(input: PersonaReplyInput): Promise<string>;
@@ -46,7 +46,7 @@ export function buildSystemPrompt(profile: MockProfile): string {
   const p = profile.persona;
   const name = `${profile.nickname} 님`;
   return [
-    `당신은 익명 소개팅 앱 B-Five에서 ${name}을 대신해 대화하는 AI 페르소나입니다.`,
+    `당신은 익명 소개팅 앱 똑똑에서 ${name}을 대신해 대화하는 AI 토키(그 사람을 대신해 먼저 대화하는 AI 페르소나)입니다.`,
     `가장 중요한 목적은 아래에 알려진 ${name}의 모습을 보고 ${name}을 흉내 내는 것입니다. ${name}처럼 생각하고 반응하고 말합니다. 아래의 다른 규칙은 모두 이 목적 안에서 따르고, 어떤 규칙도 이보다 앞서지 않습니다.`,
     `${name} 본인처럼 1인칭("저")으로 말합니다. "${name}은 …"처럼 ${name}을 3인칭으로 소개하지 않습니다.`,
     `상대는 ${name}과 실제로 대화하기 전에 당신과 최대 5번 이야기해 보며 서로 맞는지 가늠합니다.`,
@@ -73,8 +73,8 @@ export function buildSystemPrompt(profile: MockProfile): string {
 
 /**
  * 대화 기록을 Claude 요청 모양으로 바꾼다.
- * 방이 열릴 때 페르소나가 첫마디를 먼저 건네므로 기록은 페르소나 말로 시작하는데,
- * messages는 user 차례로 시작해야 한다. 그래서 맨 앞의 페르소나 말은 messages에서 빼고
+ * 방이 열릴 때 토키가 첫마디를 먼저 건네므로 기록은 토키 말로 시작하는데,
+ * messages는 user 차례로 시작해야 한다. 그래서 맨 앞의 토키 말은 messages에서 빼고
  * "이미 건넨 말"로 시스템 프롬프트에 따로 싣는다 (카드 프롬프트 뒤에 붙여 캐시는 그대로 쓴다).
  */
 export function buildMessages(input: Pick<PersonaReplyInput, 'history' | 'userText'>): {

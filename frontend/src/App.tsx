@@ -4,7 +4,7 @@ import { Notice } from './components/ui';
 import { ScreenTransition, type TrDir } from './components/Transition';
 import { ChatList } from './screens/ChatList';
 import { ChatRoomScreen } from './screens/ChatRoomScreen';
-import { resetExploreGuide } from './lib/guide';
+import { resetGuides } from './lib/guide';
 import { deferProfile, orderWithDeferred } from './lib/queue';
 import { clearReadRooms } from './lib/unread';
 import { Explore } from './screens/Explore';
@@ -13,7 +13,7 @@ import { Onboarding } from './screens/Onboarding';
 import { PersonaOpener } from './screens/PersonaOpener';
 import { PersonaRefine } from './screens/PersonaRefine';
 import { Questionnaire } from './screens/Questionnaire';
-import type { AnimalId, Gender } from './types';
+import type { Gender } from './types';
 
 type Tab = 'explore' | 'chats' | 'me';
 type View =
@@ -25,7 +25,7 @@ type View =
   | { name: 'refine' }
   | { name: 'chat'; roomId: string };
 
-/** 로그인·복원 뒤 갈 곳: 페르소나가 없으면 가입 질문, 첫마디를 아직 안 썼으면 첫마디 쓰기 */
+/** 로그인·복원 뒤 갈 곳: 토키가 없으면 가입 질문, 첫마디를 아직 안 썼으면 첫마디 쓰기 */
 function homeOf(s: Session | null, fallback: View): View {
   if (!s?.hasPersona) return fallback;
   return s.hasOpener ? { name: 'main', tab: 'explore' } : { name: 'opener' };
@@ -125,8 +125,9 @@ export default function App() {
     [api, view.name],
   );
 
-  const handleSignUp = async (nickname: string, animal: AnimalId, password: string, gender: Gender) => {
-    const user = await api.signUp(nickname, animal, password, gender);
+  const handleSignUp = async (nickname: string, photo: string, password: string, gender: Gender) => {
+    const user = await api.signUp(nickname, photo, password, gender);
+    resetGuides(); // 새로 가입하면 사용법 가이드를 처음부터 보여 준다
     setHasPassed(false);
     deferredIds.current = [];
     setSession({ user, hasPersona: false, hasOpener: false });
@@ -180,7 +181,7 @@ export default function App() {
     } catch (err) {
       fail(err);
     }
-    resetExploreGuide(); // 새로 시작하면 둘러보기 가이드도 다시 보여준다
+    resetGuides(); // 새로 시작하면 사용법 가이드도 다시 보여 준다
     clearReadRooms();
     deferredIds.current = [];
     setSession(null);
@@ -207,6 +208,7 @@ export default function App() {
         <Questionnaire
           api={api}
           animal={session.user.animal}
+          photo={session.user.photo}
           nickname={session.user.nickname}
           onDone={handleAnswers}
           onBack={() => setView(session?.hasPersona ? { name: 'main', tab: 'me' } : { name: 'onboarding' })}
@@ -219,6 +221,7 @@ export default function App() {
         <PersonaOpener
           api={api}
           animal={session.user.animal}
+          photo={session.user.photo}
           nickname={session.user.nickname}
           onDone={() => {
             setSession((s) => (s ? { ...s, hasOpener: true } : s));
@@ -229,7 +232,8 @@ export default function App() {
       break;
     case 'refine':
       content = session ? (
-        <PersonaRefine api={api} animal={session.user.animal} onBack={() => setView({ name: 'main', tab: 'me' })} />
+        <PersonaRefine api={api} animal={session.user.animal}
+          photo={session.user.photo} onBack={() => setView({ name: 'main', tab: 'me' })} />
       ) : null;
       break;
     case 'chat':
@@ -239,6 +243,7 @@ export default function App() {
           roomId={view.roomId}
           myNickname={session.user.nickname}
           onBack={() => setView({ name: 'main', tab: 'chats' })}
+          onClose={() => setView({ name: 'main', tab: 'explore' })}
           onLeave={async () => {
             try {
               await api.leave(view.roomId);
@@ -273,7 +278,7 @@ export default function App() {
               }}
               queue={queue}
               rooms={rooms}
-              me={session ? { nickname: session.user.nickname, animal: session.user.animal } : null}
+              me={session ? { nickname: session.user.nickname, animal: session.user.animal, photo: session.user.photo } : null}
               onSwipe={handleSwipe}
               onDefer={handleDefer}
               hasPassed={hasPassed}
@@ -298,10 +303,16 @@ export default function App() {
             <MyPage
               nickname={session.user.nickname}
               animal={session.user.animal}
+          photo={session.user.photo}
               exploreProfile={queue[0]?.profile ?? null}
               onBack={() => setView({ name: 'main', tab: 'explore' })}
               onReset={handleReset}
               onRefine={() => setView({ name: 'refine' })}
+              onReplayGuide={() => {
+                // 모든 화면 가이드를 다시 켜고, 둘러보기에서 연습 카드부터 시작한다
+                resetGuides();
+                setView({ name: 'main', tab: 'explore' });
+              }}
               accounts={api.mode === 'remote'}
               onChangePassword={(current, next) => api.changePassword(current, next)}
               loadBlocks={() => api.listBlocks()}

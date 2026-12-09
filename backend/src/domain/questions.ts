@@ -5,7 +5,7 @@ export const MAX_FOLLOW_UPS = 2;
 
 /**
  * 가입 질문. 메인 질문은 정해져 있고, 답변은 사용자가 직접 입력한 자연어로만 받는다.
- * 답변 텍스트는 페르소나 카드 작성(LLM)과 명사 추출 코사인 매칭에 그대로 쓰인다.
+ * 답변 텍스트는 토키 카드 작성(LLM)과 명사 추출 코사인 매칭에 그대로 쓰인다.
  * 말투는 따로 묻지 않는다: 모든 질문을 마친 뒤 답변 원문 전체의 글투에서 뽑는다 (service.answerOnboarding).
  */
 export const QUESTIONS: Question[] = [

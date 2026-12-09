@@ -28,10 +28,12 @@ async function answerAll(api: LocalApi, skip: string[] = []) {
 /** 데모 모드가 기기에 저장해 둔 내 카드 (화면으로는 내려오지 않는다) */
 const cardOf = (api: LocalApi) => (api as unknown as { state: AppState }).state.user!.persona;
 
-async function ready() {
-  const api = new LocalApi({ persona: 0, partner: 0 });
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function ready(delays = { persona: 0, partner: 0 }) {
+  const api = new LocalApi(delays);
   await api.deleteAll();
-  await api.signUp('산책하는 수달', 'otter', '123456', 'male');
+  await api.signUp('산책하는 수달', '/profiles/M01.webp', '123456', 'male');
   await answerAll(api);
   return api;
 }
@@ -46,7 +48,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
 
     const api = new LocalApi({ persona: 0, partner: 0 });
     await api.deleteAll();
-    await api.signUp('여성수달', 'otter', '123456', 'female');
+    await api.signUp('여성수달', '/profiles/F01.webp', '123456', 'female');
     await answerAll(api);
     const forFemale = (await api.recommendations()).items;
     expect(forFemale.length).toBeGreaterThan(0);
@@ -56,7 +58,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   it('온보딩은 질문 순서대로 하나씩만 받고, 완료 전에는 세션이 저장되지 않는다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter', '123456', 'female');
+    await api.signUp('산책하는 수달', '/profiles/F01.webp', '123456', 'female');
     expect(await api.restore()).toBeNull();
 
     // 빈 답변·순서 위반·중복 답변은 백엔드와 같은 오류 코드로 거부
@@ -69,10 +71,10 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(last.step).toBe('done');
   });
 
-  it('온보딩 완료 시 5섹션 페르소나 카드가 확정된다', async () => {
+  it('온보딩 완료 시 5섹션 토키 카드가 확정된다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter', '123456', 'female');
+    await api.signUp('산책하는 수달', '/profiles/F01.webp', '123456', 'female');
     const state = await api.getOnboarding();
     expect(state.draft?.answered).toEqual([]);
     expect(state.nextQuestion?.id).toBe('weekend');
@@ -128,7 +130,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect((await api.recommendations()).items.some((r) => r.profile.id === recs[0].profile.id)).toBe(false);
   });
 
-  it('방이 열리면 상대의 AI 페르소나가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)', async () => {
+  it('방이 열리면 상대의 AI 토키가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)', async () => {
     const api = await ready();
     const hong = MOCK_PROFILES.find((p) => p.id === 'mock-hong')!;
     const room = (await api.swipe('mock-hong', true))!;
@@ -146,7 +148,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     }
   });
 
-  it('내 페르소나 첫마디: 1~80자, 저장 여부만 알려 준다', async () => {
+  it('내 토키 첫마디: 1~80자, 저장 여부만 알려 준다', async () => {
     const api = await ready();
     await expect(api.setOpener('   ')).rejects.toMatchObject({ code: 'invalid_opener' });
     await expect(api.setOpener('가'.repeat(OPENER_MAX + 1))).rejects.toMatchObject({ code: 'invalid_opener' });
@@ -160,7 +162,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     const api = await ready();
     const room = (await api.swipe('mock-hong', true))!;
     const res = await api.send(room.id, '이 사람과 잘될 확률은 어느 정도야?');
-    // 내 말만 바로 돌려주고(페르소나 답은 조금 뒤에 온다), 역할 안내 같은 건 끼지 않는다
+    // 내 말만 바로 돌려주고(토키 답은 조금 뒤에 온다), 역할 안내 같은 건 끼지 않는다
     expect(res.messages.map((m) => m.sender)).toEqual(['me']);
     expect((await api.getRoom(room.id)).messages.filter((m) => m.sender === 'system')).toHaveLength(1);
     await expect(api.send(room.id, '010-1234-5678')).resolves.toMatchObject({ room: { personaTurns: 2 } });
@@ -181,11 +183,11 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     // 남성 가입자에게는 여성 가상 프로필이 요청한다
     expect(MOCK_PROFILES.find((p) => p.id === request.partner.id)?.gender).toBe('female');
 
-    // 수락하기 전에도 상대와 내 페르소나가 나눈 대화가 보인다. 첫 줄은 내가 쓴 첫마디
+    // 수락하기 전에도 상대와 내 토키가 나눈 대화가 보인다. 첫 줄은 내가 쓴 첫마디
     const before = (await api.getRoom(request.id)).messages;
     expect(before[0]).toMatchObject({ sender: 'persona', text: '안녕하세요! 저는 산책을 좋아해요' });
     expect(before.map((m) => m.sender)).toEqual(['persona', 'partner', 'persona', 'partner', 'persona']);
-    // 요청받은 사람은 페르소나 대화에 끼어들 수 없다
+    // 요청받은 사람은 토키 대화에 끼어들 수 없다
     await expect(api.send(request.id, '안녕하세요')).rejects.toMatchObject({ code: 'not_initiator' });
 
     const accepted = await api.acceptReal(request.id);
@@ -262,5 +264,45 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(messages.some((m) => m.kind === 'transition')).toBe(true);
     expect(messages.at(-1)?.sender).toBe('partner');
     await expect(api.send(room.id, '제 번호 010-2222-3333')).resolves.toBeTruthy();
+  });
+
+  it("AI 페르소나의 답장을 기다리는 중에 '대화하기'를 눌러도, 답장이 전환 알림 앞에 남는다", async () => {
+    const api = await ready({ persona: 40, partner: 0 });
+    const room = (await api.swipe('mock-hong', true))!;
+    await api.send(room.id, '주말엔 뭐 하세요?');
+    // 답장(40ms 뒤)이 오기 전에 바로 전환한다
+    const sw = await api.switchToReal(room.id);
+    const order = (list: { sender: string; kind?: string }[]) => list.map((m) => m.kind ?? m.sender);
+    const mine = sw.messages.findIndex((m) => m.text === '주말엔 뭐 하세요?');
+    expect(sw.messages[mine + 1]).toMatchObject({ sender: 'persona', phase: 'persona' });
+    expect(order(sw.messages).indexOf('transition')).toBeGreaterThan(mine + 1);
+    // 늦게 온 타이머가 답장을 한 번 더 붙이지 않는다
+    await wait(100);
+    const after = (await api.getRoom(room.id)).messages;
+    expect(after.filter((m) => m.sender === 'persona')).toHaveLength(sw.messages.filter((m) => m.sender === 'persona').length);
+    expect(after.filter((m) => m.phase === 'persona' && m.sender !== 'system').every((m) => after.indexOf(m) < order(after).indexOf('transition'))).toBe(true);
+  });
+
+  it('페르소나 답장이 오기 전에 한 번 더 보내도 답장은 둘 다 온다', async () => {
+    const api = await ready({ persona: 30, partner: 0 });
+    const room = (await api.swipe('mock-hong', true))!;
+    await api.send(room.id, '안녕하세요');
+    await api.send(room.id, '영화 좋아하세요?');
+    await wait(100);
+    const { messages } = await api.getRoom(room.id);
+    // 첫마디 1 + 답장 2
+    expect(messages.filter((m) => m.sender === 'persona')).toHaveLength(3);
+  });
+
+  it('가상 프로필의 첫 인사가 나가기 전에 메시지를 보내도 첫 인사는 한 번만 한다', async () => {
+    const api = await ready({ persona: 0, partner: 40 });
+    const room = (await api.swipe('mock-hong', true))!;
+    await api.switchToReal(room.id);
+    await api.send(room.id, '반가워요');
+    await wait(120);
+    const replies = (await api.getRoom(room.id)).messages.filter((m) => m.sender === 'partner' && m.phase === 'real').map((m) => m.text);
+    expect(replies).toHaveLength(2);
+    expect(replies[0]).toContain('제 AI 토키랑 나눈 이야기');
+    expect(replies[1]).not.toContain('제 AI 토키랑 나눈 이야기');
   });
 });

@@ -2,7 +2,7 @@ import type { Question } from '../types';
 
 /**
  * 가입 질문. 메인 질문은 정해져 있고, 답변은 사용자가 직접 입력한 자연어로만 받는다.
- * 답변 텍스트는 페르소나 카드 작성(LLM)과 명사 추출 코사인 매칭에 그대로 쓰인다.
+ * 답변 텍스트는 토키 카드 작성(LLM)과 명사 추출 코사인 매칭에 그대로 쓰인다.
  * 꼬리 질문 여부는 백엔드 LLM(cardWriter)이 답변마다 판단한다 (정적 규칙 없음).
  */
 export const QUESTIONS: Question[] = [

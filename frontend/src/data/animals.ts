@@ -11,6 +11,6 @@ export const ANIMALS: Animal[] = [
   { id: 'otter', emoji: '🦦', name: '수달', color: '#dff3e4' },
 ];
 
-export function getAnimal(id: AnimalId): Animal {
+export function getAnimal(id: AnimalId | null | undefined): Animal {
   return ANIMALS.find((a) => a.id === id) ?? ANIMALS[0];
 }

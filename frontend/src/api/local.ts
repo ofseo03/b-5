@@ -1,4 +1,5 @@
 import { MOCK_PROFILES, getMockProfile } from '../data/mockProfiles';
+import { photosFor } from '../data/photos';
 import { REPORT_DETAIL_MAX, REPORT_REASONS } from '../data/reportReasons';
 import { QUESTIONS } from '../data/questions';
 import { addMessages, createRoom, makeMessage, requestRealChat, startRealChat, visibleMessages } from '../lib/chatRoom';
@@ -9,7 +10,7 @@ import { buildPersona } from '../lib/persona';
 import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, refineCard } from '../lib/refine';
 import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
-import { oppositeGender, type AnimalId, type Answer, type ChatMessage, type ChatRoom, type Gender, type MockProfile, type UserProfile } from '../types';
+import { oppositeGender, type Answer, type ChatMessage, type ChatRoom, type Gender, type MockProfile, type UserProfile } from '../types';
 import {
   ApiError,
   type Api,
@@ -18,6 +19,7 @@ import {
   type DailyQuota,
   type RecommendationPage,
   type Me,
+  type FollowUpPrompt,
   type OnboardingQuestion,
   type OnboardingResult,
   type OnboardingState,
@@ -27,6 +29,11 @@ import {
   type Session,
 } from './types';
 
+/** 데모 모드 꼬리 질문: 서버(backend/src/domain/questions.ts)와 같은 전체 한도 */
+const MAX_FOLLOW_UPS = 2;
+/** 데모 모드에서는 이 글자 수보다 짧은 답에 꼬리 질문을 한다 (서버는 LLM이 판단) */
+const DEMO_FOLLOW_UP_UNDER = 12;
+
 /** 데모 모드의 하루 프로필 제한 (서버 기본값과 같음) */
 export const DEMO_DAILY_LIMIT = 10;
 /** 한국 시간 기준 날짜 (서버 kstDay와 같음) */
@@ -34,13 +41,13 @@ export function kstDay(date = new Date()): string {
   return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 const TEXT_MAX = 200;
-/** 페르소나 첫마디 길이 (서버 OPENER_MAX와 같음) */
+/** 토키 첫마디 길이 (서버 OPENER_MAX와 같음) */
 export const OPENER_MAX = 80;
-/** 첫마디를 아직 쓰지 않았을 때 페르소나가 건네는 기본 인사 (서버 DEFAULT_OPENER와 같음) */
+/** 첫마디를 아직 쓰지 않았을 때 토키가 건네는 기본 인사 (서버 DEFAULT_OPENER와 같음) */
 export const DEFAULT_OPENER = '안녕하세요! 만나서 반가워요 🙂';
 /** 데모: 내가 말을 건 방에 처음 띄우는 안내 (서버 swipe와 같은 문구) */
 const PERSONA_NOTICE =
-  "지금은 상대의 AI 페르소나와 대화 중이에요. AI 페르소나는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 나만 볼 수 있어요.";
+  "지금은 상대의 AI 토키와 대화 중이에요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 나만 볼 수 있어요.";
 
 /**
  * 브라우저 안에서만 동작하는 데모용 데이터 계층.
@@ -55,6 +62,12 @@ export class LocalApi implements Api {
   private draftPassword: string | null = null;
   /** 온보딩 진행 초안 — 백엔드 Store의 OnboardingDraft와 같은 역할 (메모리 전용) */
   private onboardingAnswers: Answer[] = [];
+  /** 데모용 꼬리 질문 상태 (실제 서비스에서는 백엔드 LLM이 정한다) */
+  private pendingFollowUp: FollowUpPrompt | null = null;
+  private followUpsUsed = 0;
+
+  /** 아직 도착하지 않은 AI 페르소나 답장 (방 id → 지금 바로 도착시키는 함수들, 보낸 순서대로) */
+  private pendingPersonaReplies = new Map<string, Array<() => void>>();
 
   constructor(private delays = { persona: 900, partner: 1400 }) {}
 
@@ -97,7 +110,7 @@ export class LocalApi implements Api {
     const last = [...room.messages].reverse().find((m) => m.sender !== 'system') ?? null;
     return {
       id: room.id,
-      partner: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
+      partner: { id: p.id, nickname: p.nickname, animal: p.animal, photo: p.photo ?? null, intro: p.intro, isMock: true },
       role: room.role ?? 'initiator',
       mode: room.mode,
       personaTurns: room.personaTurns,
@@ -112,11 +125,13 @@ export class LocalApi implements Api {
 
   async restore(): Promise<Session | null> {
     const u = this.state.user;
-    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) } : null;
+    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal, photo: u.photo ?? null, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) } : null;
   }
 
-  async signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me> {
-    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal, gender };
+  async signUp(nickname: string, photo: string, password: string, gender: Gender): Promise<Me> {
+    // 백엔드와 같은 규칙: 고른 성별의 사람 캐릭터 사진만
+    if (!photosFor(gender).some((p) => p.path === photo)) throw new ApiError(422, 'invalid_photo', '프로필 사진을 골라 주세요.');
+    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal: null, photo, gender };
     this.draftPassword = password;
     return this.draft;
   }
@@ -126,14 +141,17 @@ export class LocalApi implements Api {
     if (!u || u.nickname !== nickname || this.state.password !== password) {
       throw new ApiError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
     }
-    return { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) };
+    return { user: { id: u.id, nickname: u.nickname, animal: u.animal, photo: u.photo ?? null, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) };
   }
 
   async getOnboarding(): Promise<OnboardingState> {
     const answered = this.onboardingAnswers.map((a) => a.questionId);
     const nextQuestion = QUESTIONS.find((q) => !answered.includes(q.id));
+    if (this.pendingFollowUp) {
+      return { draft: { answered, followUpsUsed: this.followUpsUsed }, followUp: this.pendingFollowUp };
+    }
     return {
-      draft: { answered, followUpsUsed: 0 },
+      draft: { answered, followUpsUsed: this.followUpsUsed },
       ...(nextQuestion ? { nextQuestion: nextQuestion satisfies OnboardingQuestion } : {}),
     };
   }
@@ -146,23 +164,45 @@ export class LocalApi implements Api {
     if (this.onboardingAnswers.some((a) => a.questionId === answer.questionId)) {
       throw new ApiError(422, 'invalid_answer', '이미 답한 질문이에요.');
     }
+    if (this.pendingFollowUp) {
+      // 꼬리 질문에 대한 답변 차례
+      if (answer.questionId !== this.pendingFollowUp.questionId) {
+        throw new ApiError(422, 'invalid_answer', '지금은 꼬리 질문에 답해 주세요.');
+      }
+      this.onboardingAnswers.push(answer);
+      this.pendingFollowUp = null;
+      return this.afterOnboardingAnswer(base);
+    }
     const next = QUESTIONS.find((q) => !this.onboardingAnswers.some((a) => a.questionId === q.id));
     if (!next) throw new ApiError(409, 'onboarding_done', '온보딩 질문에 모두 답했어요.');
     if (answer.questionId !== next.id) throw new ApiError(422, 'invalid_answer', '질문 순서대로 답해 주세요.');
 
     this.onboardingAnswers.push(answer);
+    // 데모: 답이 짧으면 꼬리 질문을 한다 (서버와 같은 한도: 질문당 1개, 전체 MAX_FOLLOW_UPS개)
+    if (answer.text.trim().length < DEMO_FOLLOW_UP_UNDER && this.followUpsUsed < MAX_FOLLOW_UPS) {
+      this.followUpsUsed += 1;
+      this.pendingFollowUp = { questionId: `${next.id}_more`, text: '조금만 더 들려줄래요? 예를 들면 어떤 장면이 떠올라요?' };
+      return { step: 'followUp', followUp: this.pendingFollowUp };
+    }
+    return this.afterOnboardingAnswer(base);
+  }
+
+  private afterOnboardingAnswer(base: Me): OnboardingResult {
     const after = QUESTIONS.find((q) => !this.onboardingAnswers.some((a) => a.questionId === q.id));
     if (after) return { step: 'question', nextQuestion: after satisfies OnboardingQuestion };
 
     // 모든 질문 완료: 데모용 빌더로 5섹션 카드 확정 (실제 서비스에서는 백엔드 LLM이 작성)
     const persona = buildPersona(this.onboardingAnswers);
-    const user = { id: base.id, nickname: base.nickname, animal: base.animal, gender: base.gender ?? null, persona, createdAt: Date.now() };
+    const user = { id: base.id, nickname: base.nickname, animal: base.animal, photo: base.photo ?? null, gender: base.gender ?? null, persona, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
     const isNew = this.draft && this.draft.id !== this.state.user?.id;
     this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user, refinements: [] });
     this.draft = null;
     this.draftPassword = null;
     this.onboardingAnswers = [];
+    this.pendingFollowUp = null;
+    this.followUpsUsed = 0;
+    this.followUpsUsed = 0;
     return { step: 'done' };
   }
 
@@ -233,7 +273,7 @@ export class LocalApi implements Api {
   }
 
   /**
-   * 데모: 가상 프로필 한 명이 내 AI 페르소나와 미리 대화한 뒤 실제 대화를 요청해 온 방을 한 번 만든다.
+   * 데모: 가상 프로필 한 명이 내 AI 토키와 미리 대화한 뒤 실제 대화를 요청해 온 방을 한 번 만든다.
    * (서버에서는 다른 사용자가 '대화하기'를 누르면 생기는 방. 대화를 보고 밀어서 수락·거절한다)
    */
   private seedDemoRequest() {
@@ -282,7 +322,7 @@ export class LocalApi implements Api {
     return rankProfiles(user.persona, candidates, exclude).map((m) => {
       const p = getMockProfile(m.profileId)!;
       return {
-        profile: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
+        profile: { id: p.id, nickname: p.nickname, animal: p.animal, photo: p.photo ?? null, intro: p.intro, isMock: true },
         score: m.score,
       };
     });
@@ -303,7 +343,7 @@ export class LocalApi implements Api {
       return null;
     }
     const target = getMockProfile(targetId)!;
-    // 방이 열리면 안내를 띄우고, 상대의 AI 페르소나가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)
+    // 방이 열리면 안내를 띄우고, 상대의 AI 토키가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)
     const room =
       this.state.rooms.find((r) => r.partnerId === targetId) ??
       addMessages(
@@ -336,7 +376,7 @@ export class LocalApi implements Api {
     if (!body) throw new ApiError(422, 'invalid_message', '메시지를 입력해 주세요.');
 
     if (room.mode === 'persona') {
-      if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '페르소나와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new ApiError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }
@@ -345,7 +385,11 @@ export class LocalApi implements Api {
       const updated = this.updateRoom(room.id, (r) => ({ ...addMessages(r, ...created), personaTurns: r.personaTurns + 1 }));
 
       const replyText = replyAsPersona(profile, body, turn).text;
-      this.later(() => {
+      const deliver = () => {
+        // 이미 도착시킨 답장이면 건너뛴다 ('대화하기'가 먼저 도착시킨 경우)
+        const waiting = this.pendingPersonaReplies.get(room.id) ?? [];
+        if (!waiting.includes(deliver)) return;
+        this.pendingPersonaReplies.set(room.id, waiting.filter((d) => d !== deliver));
         const reply = makeMessage('persona', replyText, 'persona');
         const extra =
           turn + 1 >= MAX_PERSONA_TURNS
@@ -361,7 +405,9 @@ export class LocalApi implements Api {
         if (!this.state.rooms.some((r) => r.id === room.id)) return;
         this.updateRoom(room.id, (r) => addMessages(r, reply, ...extra));
         for (const m of [reply, ...extra]) this.emit({ type: 'message', roomId: room.id, message: m });
-      }, this.delays.persona);
+      };
+      this.pendingPersonaReplies.set(room.id, [...(this.pendingPersonaReplies.get(room.id) ?? []), deliver]);
+      this.later(deliver, this.delays.persona);
       return { room: this.view(updated), messages: created };
     }
 
@@ -375,6 +421,8 @@ export class LocalApi implements Api {
     const room = this.requireRoom(roomId);
     if (room.mode === 'real') return { room: this.view(room), messages: visibleMessages(room, 'me') };
     if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '실제 대화 요청은 상대에게 관심을 보낸 사람만 할 수 있어요.');
+    // AI 페르소나의 답장을 기다리는 중이면 그 답장을 먼저 도착시킨다 (전환 알림 뒤로 밀리거나 빠지지 않게)
+    for (const deliver of this.pendingPersonaReplies.get(roomId) ?? []) deliver();
     const updated = this.updateRoom(roomId, (r) =>
       addMessages(
         startRealChat(requestRealChat(r)),
@@ -417,16 +465,17 @@ export class LocalApi implements Api {
   }
 
   private simulatePartner(roomId: string, text: string) {
-    const room = this.requireRoom(roomId);
-    const profile = getMockProfile(room.partnerId)!;
-    // 실제 대화에서 상대가 보낸 말만 센다 (요청받은 방의 페르소나 대화는 빼고)
-    const count = room.messages.filter((m) => m.sender === 'partner' && m.phase === 'real').length;
-    const line =
-      room.role === 'partner' && count === 0
-        ? '수락해 주셔서 고마워요! 페르소나랑 이야기해 보니 실제로도 궁금했어요 🙂'
-        : simulatePartnerReply(profile, text, room.role === 'partner' ? Math.max(1, count) : count);
+    const profile = getMockProfile(this.requireRoom(roomId).partnerId)!;
     this.later(() => {
-      if (!this.state.rooms.some((r) => r.id === roomId)) return;
+      const room = this.state.rooms.find((r) => r.id === roomId);
+      if (!room) return;
+      // 몇 번째 말인지는 보내는 순간에 센다. 미리 세어 두면, 첫 인사가 나가기 전에 온 메시지에도 첫 인사를 또 한다.
+      // 실제 대화에서 상대가 보낸 말만 센다 (요청받은 방의 토키 대화는 빼고)
+      const count = room.messages.filter((m) => m.sender === 'partner' && m.phase === 'real').length;
+      const line =
+        room.role === 'partner' && count === 0
+          ? '수락해 주셔서 고마워요! 토키랑 이야기해 보니 실제로도 궁금했어요 🙂'
+          : simulatePartnerReply(profile, text, room.role === 'partner' ? Math.max(1, count) : count);
       const m = makeMessage('partner', line, 'real');
       this.updateRoom(roomId, (r) => addMessages(r, m));
       this.emit({ type: 'message', roomId, message: m });
@@ -468,7 +517,7 @@ export class LocalApi implements Api {
       .map((id) => getMockProfile(id))
       .filter((p) => p !== undefined)
       .map((p) => ({
-        profile: { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro, isMock: true },
+        profile: { id: p.id, nickname: p.nickname, animal: p.animal, photo: p.photo ?? null, intro: p.intro, isMock: true },
         blockedAt: 0,
       }));
   }
@@ -492,6 +541,8 @@ export class LocalApi implements Api {
     this.draft = null;
     this.draftPassword = null;
     this.onboardingAnswers = [];
+    this.pendingFollowUp = null;
+    this.followUpsUsed = 0;
   }
 
   subscribe(listener: (e: ApiEvent) => void) {
@@ -502,9 +553,9 @@ export class LocalApi implements Api {
   }
 }
 
-/** 내 카드로 답하는 데모 페르소나 (가상 프로필과 같은 규칙 기반 응답을 쓴다) */
+/** 내 카드로 답하는 데모 토키 (가상 프로필과 같은 규칙 기반 응답을 쓴다) */
 function asProfile(user: UserProfile): MockProfile {
   const hobbies = user.persona.hobbies;
   const intro = hobbies.length ? `${hobbies.slice(0, 2).join('이랑 ')} 좋아해요.` : '';
-  return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, intro, opener: user.opener || DEFAULT_OPENER, persona: user.persona };
+  return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, photo: user.photo ?? null, intro, opener: user.opener || DEFAULT_OPENER, persona: user.persona };
 }
