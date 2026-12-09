@@ -29,7 +29,6 @@ const AXIS_MAX = 5;
 const fmt = (m: number | null) => (m === null ? '-' : m.toFixed(2));
 const pct = (r: number | null) => (r === null ? '-' : `${Math.round(r * 1000) / 10}%`);
 
-type Source = 'local' | 'sample';
 
 /** 오류를 화면 문구로 (비밀번호 틀림·시도 제한은 서버 문구를 그대로) */
 function messageOf(err: unknown): string {
@@ -40,7 +39,8 @@ function messageOf(err: unknown): string {
 export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
   const remote = api.mode === 'remote';
   const [range, setRange] = useState<SurveyRange>('30d');
-  const [source, setSource] = useState<Source>('local');
+  /** 예시 데이터(가짜) 사용 여부. 기본은 꺼짐이고, 화면을 열 때마다 꺼진 상태로 시작한다 */
+  const [useSample, setUseSample] = useState(false);
   /** 확인된 비밀번호. null이면 잠김 (이 화면을 닫으면 사라진다) */
   const [password, setPassword] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -48,20 +48,21 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
   const [summary, setSummary] = useState<SurveySummary | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  /** 집계 불러오기: 예시 데이터는 화면에서 바로, 아니면 API (서버 모드는 비밀번호를 함께 보낸다) */
-  const load = (pw: string, r: SurveyRange, src: Source): Promise<SurveySummary> => {
-    if (!remote && src === 'sample') {
+  /** 집계 불러오기: 예시 데이터를 켜면 화면에서 바로 만든 가짜 집계, 끄면 실제 기록 (서버 모드는 비밀번호를 함께 보낸다) */
+  const load = (pw: string, r: SurveyRange, sample: boolean): Promise<SurveySummary> => {
+    if (sample) {
       const { rows, matches } = sampleSurveyData();
       return Promise.resolve(summarizeSurvey(r, rows, matches));
     }
     return api.surveySummary(r, pw);
   };
 
+
   // 결과 칸이 열린 뒤: 기간·데이터 출처를 바꾸면 다시 집계한다
   useEffect(() => {
     if (password === null) return;
     let alive = true;
-    load(password, range, source)
+    load(password, range, useSample)
       .then((s) => {
         if (!alive) return;
         setSummary(s);
@@ -80,7 +81,7 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [password, range, source]);
+  }, [password, range, useSample]);
 
   /** 비밀번호 확인: 서버 모드는 첫 집계 요청으로 서버가 확인, 데모 모드는 해시 비교 */
   const submit = async (e: FormEvent) => {
@@ -91,7 +92,8 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
     setError(null);
     try {
       if (!remote && !(await verifyDemoPassword(pw))) throw new Error('관리자 비밀번호가 맞지 않아요.');
-      setSummary(await load(pw, range, source));
+      // 비밀번호 확인은 늘 실제 기록으로 한다 (서버 모드는 서버가 확인)
+      setSummary(await load(pw, range, false));
       setPassword(pw);
       setDraft('');
     } catch (err) {
@@ -153,28 +155,28 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
                 </button>
               ))}
             </div>
-            {!remote && (
-              // 데모 모드: 이 기기 기록 / 예시 데이터 (가짜)
-              <div className="seg seg--two" role="radiogroup" aria-label="데이터">
-                {(['local', 'sample'] as const).map((s) => (
-                  <button
-                    key={s}
-                    role="radio"
-                    aria-checked={source === s}
-                    className={`seg__opt${source === s ? ' is-on' : ''}`}
-                    onClick={() => setSource(s)}
-                  >
-                    {s === 'local' ? '이 기기 기록' : '예시 데이터'}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
+          {/* 예시 데이터 사용 켜기/끄기: 켜면 가짜 응답으로 만든 화면 확인용 집계를 보여 준다 */}
+          <button
+            type="button"
+            className={`admin-toggle${useSample ? ' is-on' : ''}`}
+            aria-pressed={useSample}
+            onClick={() => setUseSample((v) => !v)}
+          >
+            <span className="admin-toggle__track" aria-hidden="true">
+              <span className="admin-toggle__knob" />
+            </span>
+            <span className="admin-toggle__text">
+              예시 데이터 사용 <b>{useSample ? '켜짐' : '꺼짐'}</b>
+            </span>
+          </button>
 
-          {!remote && source === 'sample' && (
+          {useSample ? (
             <p className="admin__banner" role="note">
-              예시 데이터: 화면 확인용으로 만든 가짜 응답이에요. 실제 결과가 아니에요.
+              예시 데이터: 화면 확인용으로 만든 가짜 응답이에요. 실제 결과가 아니에요. 보고서나 발표에는 쓰지 마세요.
             </p>
+          ) : (
+            <p className="admin__source">{remote ? '서버에 저장된 실제 응답이에요.' : '이 기기에 저장된 실제 응답이에요.'}</p>
           )}
           {error && <p className="field__help field__help--error">{error}</p>}
           {summary && <SummaryView s={summary} />}

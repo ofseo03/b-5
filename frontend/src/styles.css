@@ -2789,8 +2789,59 @@ html[data-appearance='light'] {
   max-width: none;
   flex: 1 1 220px;
 }
-.seg--two {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* 예시 데이터 사용 켜기/끄기 (스위치 모양 버튼) */
+.admin-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 4px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  cursor: pointer;
+}
+.admin-toggle__track {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--chip);
+  border: 1px solid var(--line);
+  transition: background-color var(--dur-fast) ease;
+  flex: none;
+}
+.admin-toggle__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) ease;
+}
+.admin-toggle.is-on .admin-toggle__track {
+  background: var(--warn-soft);
+  border-color: var(--warn-text);
+}
+.admin-toggle.is-on .admin-toggle__knob {
+  transform: translateX(18px);
+  background: var(--warn-text);
+}
+.admin-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.admin-toggle__text b {
+  margin-left: 4px;
+}
+.admin__source {
+  font-size: 12px;
+  color: var(--muted);
 }
 .admin__banner {
   padding: 10px 12px;
