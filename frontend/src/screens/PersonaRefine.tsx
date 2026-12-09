@@ -45,7 +45,7 @@ export function PersonaRefine({
   const ask = async (current: RefineState, before: string[] = []) => {
     if (current.turns >= current.maxTurns) {
       setState(current);
-      say(...before, `추가 대화 ${current.maxTurns}번을 모두 마쳤어요. 들려준 이야기는 토키에 잘 더해 뒀어요 🐾`);
+      say(...before, `추가 대화 ${current.maxTurns}번을 모두 마쳤어요. 들려준 이야기는 토키에 잘 더해 뒀어요.`);
       return;
     }
     const next = current.question ? current : await api.nextRefineQuestion();

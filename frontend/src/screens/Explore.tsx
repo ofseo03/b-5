@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
+import { GuideHelpButton, GuideTour } from '../components/GuideTour';
+import { EXPLORE_STEPS } from '../components/guideSteps';
 import { AnimalAvatar, Notice, Sheet, StarDust } from '../components/ui';
 import { getAnimal } from '../data/animals';
 import { markGuideSeen, shouldShowGuide } from '../lib/guide';
@@ -83,8 +85,8 @@ export function Explore({
   const submittingRef = useRef(false);
   const suppressClickRef = useRef(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  /** 첫 진입 가이드 오버레이 (토키 생성 직후 당황하지 않게) */
-  const [showGuide, setShowGuide] = useState(shouldShowGuide);
+  /** 사용법 가이드: 가입 후 처음 들어올 때 자동으로, 이후에는 ? 버튼으로 다시 본다 */
+  const [showGuide, setShowGuide] = useState(() => shouldShowGuide('explore'));
 
   const dx = dragOffset.id === targetId ? dragOffset.x : 0;
   const dy = dragOffset.id === targetId ? dragOffset.y : 0;
@@ -96,9 +98,15 @@ export function Explore({
   const setOffset = (x: number, y: number) => setDragOffset({ id: targetId, x, y });
 
   const closeGuide = () => {
-    markGuideSeen();
+    markGuideSeen('explore');
     setShowGuide(false);
   };
+
+
+  const guide = <GuideTour open={showGuide} steps={EXPLORE_STEPS} label="똑똑 사용법 가이드" onClose={closeGuide} />;
+
+  /** ? 버튼: 둘러보기 가이드(연습 카드)를 다시 본다 */
+  const helpButton = <GuideHelpButton tour="explore-help" onClick={() => setShowGuide(true)} />;
 
   useEffect(() => {
     return () => {
@@ -161,7 +169,10 @@ export function Explore({
   };
 
   if (!top || !profile) {
+    // 가이드는 두 경우 모두 같은 자리(첫 자식)에 둔다 — 프로필이 늦게 도착해도 진행 중인 가이드가 처음으로 돌아가지 않는다
     return (
+      <>
+      {guide}
       <section
         className="tab-body tab-body--center tab-body--vnav"
         onPointerDown={(e) => {
@@ -232,10 +243,10 @@ export function Explore({
         }}
       >
         <StarDust count={10} />
+        {helpButton}
         <div className="empty">
           {daily && daily.remaining === 0 ? (
             <>
-              <div className="empty__emoji">🌙</div>
               <h2>오늘의 프로필을 모두 봤어요</h2>
               <p className="muted">
                 하루에 {daily.limit}명까지 천천히 만나요. 내일 새 프로필을 보여 드릴게요. 그동안 대화방에서 이야기를
@@ -244,7 +255,6 @@ export function Explore({
             </>
           ) : (
             <>
-              <div className="empty__emoji">🐾</div>
               <h2>지금은 더 볼 프로필이 없어요</h2>
               <p className="muted">대화방에서 이야기를 이어가거나, 넘긴 프로필을 다시 볼 수 있어요.</p>
             </>
@@ -256,6 +266,7 @@ export function Explore({
           )}
         </div>
       </section>
+      </>
     );
   }
 
@@ -299,6 +310,8 @@ export function Explore({
   );
 
   return (
+    <>
+    {guide}
     <section className="tab-body tab-body--deck">
       <div className="deck">
         {queue[1] && (
@@ -484,47 +497,33 @@ export function Explore({
           <button
             type="button"
             className="link-btn small swipe-card__report"
+            data-tour="explore-report"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => setSafety('menu')}
           >
-            🚩 이 프로필 신고·차단
+            이 프로필 신고·차단
           </button>
         </article>
 
         {/* 오늘 남은 프로필 수는 카드 위쪽에 떠 있고, 카드를 넘겨도 제자리에 남는다 */}
         {daily && (
           <p className="deck__daily">
-            오늘 남은 프로필 {daily.remaining}/{daily.limit}
+            <span data-tour="explore-daily">
+              오늘 남은 프로필 {daily.remaining}/{daily.limit}
+            </span>
           </p>
         )}
 
-        {/* 첫 진입 코치마크: 카드(deck) 영역에 정확히 맞춘다 — 위쪽 빈 공간과 무관하게 좌우 대칭 */}
-        {showGuide && (
-          <div
-            className="guide-overlay"
-            onPointerDown={closeGuide}
-            role="button"
-            tabIndex={0}
-            onClick={closeGuide}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') closeGuide();
-            }}
-          >
-            <div className="guide-zone guide-zone--top">대화방</div>
-            <div className="guide-zone guide-zone--left">NO</div>
-            <div className="guide-zone guide-zone--right">YES</div>
-            <div className="guide-zone guide-zone--bottom">내 카드</div>
-          </div>
-        )}
+        {helpButton}
       </div>
 
       <Sheet open={safety === 'menu'} title={`${profile.nickname} 님 프로필`} onClose={() => setSafety(null)}>
         <div className="menu-list">
           <button className="menu-item menu-item--danger" onClick={() => setSafety('block')}>
-            🚫 차단하기
+            차단하기
           </button>
           <button className="menu-item menu-item--danger" onClick={() => setSafety('report')}>
-            🚨 신고하기
+            신고하기
           </button>
         </div>
       </Sheet>
@@ -589,5 +588,6 @@ export function Explore({
         </div>
       </Sheet>
     </section>
+    </>
   );
 }
