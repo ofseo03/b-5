@@ -65,20 +65,27 @@ export interface SectionInput {
   allowFollowUp: boolean;
   /** 'refine': 구체화 대화. 기존 내용은 두고, 이번 답변에서 새로 드러난 내용만 쓴다 */
   mode?: 'refine';
+  /**
+   * 말투(tone) 섹션을 쓸 때: 이 사람이 직접 쓴 답변 원문들.
+   * 말투는 답변 내용이 아니라 글투에서 뽑는다 (AI 페르소나가 이 사람처럼 말하는 데 쓴다).
+   */
+  samples?: string[];
+  /** 꼬리 질문을 할 수 있을 때: 다른 가입 질문들. 꼬리 질문이 이 질문들과 겹치지 않게 한다 */
+  otherQuestions?: string[];
 }
 
 /** 유저 프롬프트: 질문과 답변을 정리해 넘긴다 */
 export function buildSectionPrompt(input: SectionInput): string {
   const question = input.question;
+  // 가입 질문의 말투는 질문 없이 답변 원문 전체에서 뽑으므로 질문·답변 칸이 없다
+  const toneOnly = input.section === 'tone' && input.mode !== 'refine';
   return [
     // 꼬리 질문에 답하는 차례면 원래 질문·답변을 먼저 보여 준다 (그 답변의 내용이 카드에서 빠지지 않게)
-    ...(input.previous ? ['## 앞선 질문', input.previous.title, '', '## 앞선 답변', input.previous.answer, ''] : []),
-    `## ${input.previous ? '꼬리 질문' : '질문'} (${question.id})`,
-    question.title,
-    '',
-    '## 사용자의 답변',
-    input.answer.text,
-    '',
+    ...(!toneOnly && input.previous ? ['## 앞선 질문', input.previous.title, '', '## 앞선 답변', input.previous.answer, ''] : []),
+    ...(toneOnly ? [] : [`## ${input.previous ? '꼬리 질문' : '질문'} (${question.id})`, question.title, '', '## 사용자의 답변', input.answer.text, '']),
+    ...(input.samples?.length
+      ? ['## 이 사람이 직접 쓴 답변 원문 (말투를 뽑을 자료)', ...input.samples.map((text) => `- ${text}`), '']
+      : []),
     '## 지금까지 작성된 카드 초안',
     ...Object.entries(input.draft).map(([section, content]) =>
       `- ${section}: ${Array.isArray(content) ? content.join(' / ') : content}`,
@@ -92,18 +99,20 @@ const LIST_SECTIONS = new Set<Section>(['hobbies', 'personality', 'values']);
 /**
  * 한 번의 답변으로 쓰는 분량 (글자 수). 모든 섹션을 글자 수로 정한다.
  * 목록 섹션은 문장들의 글자 수를 더한 값이고, 섹션 전체 한도는 domain/refine.ts가 지킨다
- * (성격은 질문 두 개가 나눠 채우므로 가입 한도 320자의 절반씩).
+ * (취미·성격은 질문 두 개가 나눠 채우므로 가입 한도 320자의 절반씩. 말투는 구체화 대화로 80자를 더해도 한도 200자 안에 든다).
  */
-const ANSWER_CHARS: Record<Section, number> = { hobbies: 240, personality: 160, values: 240, tone: 80, ideal: 80 };
+const ANSWER_CHARS: Record<Section, number> = { hobbies: 160, personality: 160, values: 240, tone: 120, ideal: 120 };
 /** 구체화 대화에서 한 번에 덧붙이는 분량 (글자 수) */
 const REFINE_ANSWER_CHARS: Record<Section, number> = { hobbies: 160, personality: 160, values: 160, tone: 80, ideal: 80 };
 
 const SECTION_GUIDE: Record<Section, string> = {
   hobbies: '취미·여가. 답변에서 드러난 취미마다 한 문장씩 쓴다. 무엇을 좋아하는지와 함께, 답변에 나온 만큼 어떻게·왜 즐기는지를 담는다',
   personality: "성격. 답변에서 드러난 성향마다 한 문장씩 쓴다. '○○형'처럼 유형으로 단정하지 않는다",
-  tone: '편한 말투. 어떤 말투와 대화 방식을 편하게 느끼는지 한 문장으로 쓴다',
+  tone:
+    "이 사람의 말투. AI 페르소나가 이 사람처럼 말하는 데 쓴다. 답변 내용이 아니라 '이 사람이 직접 쓴 답변 원문'의 글투를 프로파일링해서 뽑는다: " +
+    '존댓말·반말, 끝맺음, 문장 길이, 웃음·감탄 표현과 이모티콘, 자주 쓰는 어휘와 표현. 원문에서 실제로 보이는 특징만 한 문장으로 쓴다',
   values: '관계에서 소중히 여기는 것. 답변에서 드러난 가치관마다 한 문장씩 쓴다',
-  ideal: '마음 맞는 사람과 보내고 싶은 하루. 사용자의 서술을 다듬어 한 문장으로 쓴다',
+  ideal: '좋아하는 데이트. 북적이는 곳과 조용한 곳 중 어느 쪽을 좋아하는지와 떠올린 데이트의 분위기·할 일을 다듬어 한 문장으로 쓴다',
 };
 
 /** 섹션 설명: 형식(문자열 배열 / 문자열 하나)과 이번에 쓸 분량(글자 수) */
@@ -115,12 +124,12 @@ function sectionSpec(section: Section, mode?: 'refine'): string {
 
 /**
  * 문장 쓰는 법 (모든 섹션 공통). 카드는 라벨이 아니라 문장으로 쓴다: 일치도(글자 n-gram)와 AI 토키가 쓸 재료가 된다.
- * 같은 틀을 모든 문장에 붙이지 않는다: 모든 카드에 같은 꼴로 들어가면 일치도를 부풀린다. 카드는 본인에게 보여 주지 않는다.
+ * 문장마다 표현을 달리 쓴다: 모든 카드에 같은 꼴이 들어가면 일치도를 부풀린다. 카드는 본인에게 보여 주지 않는다.
  */
 const SENTENCE_RULES = [
-  '- 모든 항목은 낱말이나 라벨이 아니라 완결된 한국어 문장으로 쓴다 ("~해요"체, 한 문장 80자 이내).',
+  '- 모든 항목은 낱말이나 라벨이 아니라 완결된 한국어 문장으로 쓴다 ("~해요"체).',
   '- 답변을 분석해 이 사람이 어떤 사람인지 서술한다. 답변을 그대로 옮겨 적지 않고, 답변에 없는 내용을 보태지도 않는다.',
-  "- 문장마다 표현과 끝맺음을 다르게 쓴다. '답변에서 …', '… 경향이 보여요'처럼 모든 문장에 똑같이 들어갈 틀 문장은 붙이지 않는다.",
+  '- 문장마다 표현과 끝맺음을 다르게 쓴다.',
   "- '저는', '이 사람은' 같은 주어는 쓰지 않는다.",
 ];
 
@@ -130,20 +139,23 @@ export function sectionSystemPrompt(input: SectionInput): string {
         '## 꼬리 질문',
         '- 답변이 명확하지 않아 섹션을 채우기 어렵다면, 대신 다음 JSON으로 응답한다:',
         '  {"followUp": {"questionId": "' + input.question.id + '_more", "text": "<사용자에게 던질 한국어 질문>"}}',
-        '- 꼬리 질문은 한 번에 하나만 요청한다.',
+        '- 꼬리 질문은 이번 질문이 묻는 범위 안에서 더 구체적으로 묻는다.',
+        ...(input.otherQuestions?.length
+          ? ['- 아래 다른 가입 질문이 따로 묻는 내용은 꼬리 질문으로 묻지 않는다:', ...input.otherQuestions.map((title) => `  - ${title}`)]
+          : []),
         '- 답변으로 섹션을 채울 수 있다면 꼬리 질문 없이 바로 작성한다.',
-      ].join('\n')
-    : '## 꼬리 질문\n- 추가 질문 없이, 지금 답변만으로 섹션을 작성한다. followUp으로 응답하지 않는다.';
+        '',
+      ]
+    : [];
   return [
-    '당신은 토키(사용자를 대신해 대화하는 AI 페르소나) 카드 작성 에이전트다. 질문에 대한 답변을 분석하여 지정된 섹션의 내용을 작성한다.',
-    '답변이 명확하지 않아 추가적인 질문이 필요한 경우 꼬리 질문을 수행하여 더 많은 내용을 확보한다.',
+    '당신은 토키(사용자를 대신해 대화하는 AI 페르소나) 카드 작성 프로파일링 에이전트다. 답변을 분석하여 지정된 섹션의 내용을 작성한다.',
+    ...(input.allowFollowUp ? ['답변이 명확하지 않아 추가적인 질문이 필요한 경우 꼬리 질문을 수행하여 더 많은 내용을 확보한다.'] : []),
     '',
     `## 이번에 작성할 섹션: ${input.section}`,
     sectionSpec(input.section, input.mode),
     '',
     '## 작성 규칙',
-    '- 답변에 없는 사실(직업, 나이, 사는 곳, 외모 등)을 지어내지 않는다.',
-    '- 단정하기보다 답변에 근거해 쓴다.',
+    '- 실명, 연락처, SNS 아이디, 직장·학교 이름, 사는 동네, 자주 가는 가게·장소 이름처럼 사람을 특정할 수 있는 정보는 답변에 있어도 카드에 옮기지 않는다. 필요하면 "평일엔 회사 일로 바쁜 편이에요", "분위기 좋은 작은 카페"처럼 특정할 수 없게 쓴다.',
     ...SENTENCE_RULES,
     ...(input.previous
       ? ['- 이번 답변은 꼬리 질문에 대한 답이다. 앞선 답변과 이번 답변을 함께 보고, 두 답변에서 드러난 내용을 모두 담는다.']
@@ -151,14 +163,14 @@ export function sectionSystemPrompt(input: SectionInput): string {
     ...(input.mode === 'refine'
       ? [
           '- 기존 카드 내용은 다시 쓰거나 고치지 않는다. 이번 답변에서 새로 드러난 내용만 쓴다.',
-          '- 목록 섹션은 새 문장만, 말투·하루는 덧붙일 한 문장만 쓴다.',
-          '- 새로 드러난 내용이 없으면 빈 값으로 답한다 (목록은 [], 문장은 "").',
+          ...(input.section === 'tone' ? ['- 말투는 기존 말투 문장에 없던 글투 특징이 원문에서 새로 보일 때만 쓴다.'] : []),
+          LIST_SECTIONS.has(input.section) ? '- 새로 드러난 내용이 없으면 []로 답한다.' : '- 새로 드러난 내용이 없으면 ""로 답한다.',
         ]
       : LIST_SECTIONS.has(input.section)
-        ? [`- 지금까지의 ${input.section} 초안에 있는 문장은 다시 쓰거나 다듬지 않는다. 이번 답변에서 새로 드러난 내용만 새 문장으로 쓴다 (기존 문장 뒤에 덧붙여진다).`]
-        : [`- 지금까지의 ${input.section} 초안이 있다면 그 내용과 합쳐 중복 없이 정리한다.`]),
-    followUpRule,
+        ? ['- 초안에서 이 섹션에 이미 있는 문장은 다시 쓰거나 다듬지 않는다. 이번 답변에서 새로 드러난 내용만 새 문장으로 쓴다 (기존 문장 뒤에 덧붙여진다).']
+        : ['- 초안에서 이 섹션에 이미 내용이 있다면 그 내용과 합쳐 중복 없이 정리한다.']),
     '',
+    ...followUpRule,
     LIST_SECTIONS.has(input.section)
       ? '작성할 때는 다음 JSON 형식으로만 답한다 (다른 텍스트 없이): {"content": ["..."]}'
       : '작성할 때는 다음 JSON 형식으로만 답한다 (다른 텍스트 없이): {"content": "..."}',
@@ -168,14 +180,14 @@ export function sectionSystemPrompt(input: SectionInput): string {
 /** 구체화 대화의 추가 질문을 만드는 시스템 프롬프트 */
 export function refineQuestionSystemPrompt(): string {
   return [
-    '당신은 토키 카드 작성 에이전트다. 이미 완성된 카드를 더 구체적으로 만들기 위해, 사용자에게 던질 추가 질문 하나를 만든다.',
+    '당신은 토키 카드 작성 프로파일링 에이전트다. 이미 완성된 카드를 더 구체적으로 만들기 위해, 사용자에게 던질 추가 질문 하나를 만든다.',
     '',
     '## 질문 규칙',
     '- 카드에서 내용이 가장 얇거나 막연한 섹션 하나를 골라, 그 섹션을 채울 수 있는 질문을 만든다.',
+    "- 말투(tone)는 답변의 글투에서 뽑는다. tone을 고르더라도 '어떤 말투가 좋아요?'처럼 말투를 직접 묻지 말고, 편하게 길게 이야기할 수 있는 질문을 한다.",
     '- 이미 한 질문과 겹치지 않게 하고, 바로 앞 질문과 같은 섹션은 고르지 않는다.',
     '- 한국어 한 문장, 80자 이내. 밝고 가벼운 말투의 열린 질문으로 쓴다.',
     '- 실명, 연락처, 나이, 직장·학교, 사는 곳, 외모 같은 개인정보를 묻지 않는다.',
-    '- 평가하거나 상담하지 않는다.',
     '- 카드에 적힌 내용을 질문에 옮겨 적지 않는다 (사용자는 자기 카드를 볼 수 없다).',
     '',
     `다음 JSON 형식으로만 답한다 (다른 텍스트 없이): {"section": "${CARD_SECTIONS.join('|')}", "text": "<질문>"}`,
@@ -242,7 +254,8 @@ export class ClaudeCardWriter implements CardWriter {
       followUp?: { questionId?: unknown; text?: unknown };
       content?: unknown;
     };
-    if (parsed.followUp) {
+    // 꼬리 질문을 허용하지 않은 요청에는 프롬프트에 꼬리 질문 형식이 없다. 그래도 오면 무시한다
+    if (parsed.followUp && input.allowFollowUp) {
       return {
         kind: 'followUp',
         followUp: { questionId: String(parsed.followUp.questionId ?? ''), text: String(parsed.followUp.text ?? '') },
@@ -264,7 +277,7 @@ export function createCardWriter(): CardWriter {
 export const QUESTION_SECTION: Record<string, Section> = {
   weekend: 'hobbies',
   social: 'personality',
-  tone: 'tone',
+  newhobby: 'hobbies',
   values: 'values',
   conflict: 'personality',
   ideal: 'ideal',

@@ -270,9 +270,13 @@ export class BFiveService {
     const isFollowUpAnswer = /_more$/.test(answer.questionId);
     const allowFollowUp = !isFollowUpAnswer && draft.followUpsUsed < MAX_FOLLOW_UPS;
 
+    // 꼬리 질문이 다른 가입 질문과 겹치지 않게 다른 질문들을 함께 넘긴다
+    const mainId = answer.questionId.replace(/_more$/, '');
+    const otherQuestions = allowFollowUp ? QUESTIONS.filter((q) => q.id !== mainId).map((q) => q.title) : undefined;
+
     let result: SectionResult;
     try {
-      result = await this.cardWriter.writeSection({ question, answer, previous, section, draft: draft.card, allowFollowUp });
+      result = await this.cardWriter.writeSection({ question, answer, previous, section, draft: draft.card, allowFollowUp, otherQuestions });
     } catch (err) {
       // 카드 작성 실패 원인을 그대로 클라이언트에 노출한다
       throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '토키 카드 작성에 실패했어요.');
@@ -287,15 +291,31 @@ export class BFiveService {
 
     draft.pendingFollowUp = null;
     draft.card = applySection(draft.card, section, result.content);
-    await this.store.saveOnboardingDraft(user.id, draft);
 
     const next = QUESTIONS.find((q) => !draft.answers.some((a) => a.questionId === q.id));
     if (!next) {
+      // 말투는 따로 묻지 않는다: 모든 질문을 마친 뒤 답변 원문 전체의 글투에서 뽑는다.
+      // 실패하면 이번 답변을 저장하지 않으므로 마지막 답변을 다시 보내면 된다
+      let tone: SectionResult;
+      try {
+        tone = await this.cardWriter.writeSection({
+          question: { id: 'tone', title: '' },
+          answer: { questionId: 'tone', text: '' },
+          section: 'tone',
+          draft: draft.card,
+          allowFollowUp: false,
+          samples: draft.answers.map((a) => a.text),
+        });
+      } catch (err) {
+        throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '토키 카드 작성에 실패했어요.');
+      }
+      if (tone.kind === 'section') draft.card = applySection(draft.card, 'tone', tone.content);
       // 모든 질문 완료: 카드 확정 저장
       await this.store.savePersona(user.id, draft.answers, draft.card);
       await this.store.deleteOnboardingDraft(user.id);
       return { step: 'done' };
     }
+    await this.store.saveOnboardingDraft(user.id, draft);
     return { step: 'question', question: next };
   }
 
@@ -360,6 +380,8 @@ export class BFiveService {
         draft: card,
         allowFollowUp: false,
         mode: 'refine',
+        // 말투는 글투에서 뽑는다: 추가 대화에서 쓴 답변 원문을 모두 넘긴다
+        samples: pending.section === 'tone' ? [...list.flatMap((r) => (r.answer ? [r.answer] : [])), answer.text] : undefined,
       });
     } catch (err) {
       throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '토키 카드 작성에 실패했어요.');

@@ -259,7 +259,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(first.messages![0].content).not.toContain('## 앞선 답변');
       // 꼬리 질문 답변 차례: 원래 질문·처음 답변 + 꼬리 질문·이번 답변이 모두 들어간다
       const prompt = second.messages![0].content;
-      expect(prompt).toContain('## 앞선 질문\n쉬는 날엔 주로 어떻게 보내요?');
+      expect(prompt).toContain('## 앞선 질문\n요즘 시간 가는 줄 모르고 하는 게 있어요? 어떤 점이 좋은지도 알려 주세요.');
       expect(prompt).toContain('## 앞선 답변\n클라이밍이랑… 또 하나 있는데 설명하기 어려워요');
       expect(prompt).toContain('## 꼬리 질문 (weekend_more)\n그중 요즘 가장 빠져 있는 건 뭐예요?');
       expect(prompt).toContain('## 사용자의 답변\n도자기 공방에 다녀요');
