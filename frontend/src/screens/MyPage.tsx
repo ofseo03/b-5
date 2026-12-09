@@ -266,17 +266,17 @@ export function MyPage({
 
         <div className="bottom-actions bottom-actions--stack">
           <button className="btn btn--primary btn--block" data-tour="me-refine" onClick={onRefine}>
-            🐾 토키와 더 이야기하기
+            토키와 더 이야기하기
           </button>
           <button className="btn btn--ghost btn--block" data-tour="me-guide" onClick={onReplayGuide}>
             사용법 다시 보기
           </button>
           <button className="btn btn--ghost btn--block" onClick={openBlocks}>
-            🚫 차단한 사람
+            차단한 사람
           </button>
           {accounts && (
             <button className="btn btn--ghost btn--block" onClick={openPw}>
-              🔑 비밀번호 바꾸기
+              비밀번호 바꾸기
             </button>
           )}
           <button className="btn btn--danger-ghost btn--block" onClick={() => setConfirm(true)}>

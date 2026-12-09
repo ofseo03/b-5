@@ -247,7 +247,6 @@ export function Explore({
         <div className="empty">
           {daily && daily.remaining === 0 ? (
             <>
-              <div className="empty__emoji">🌙</div>
               <h2>오늘의 프로필을 모두 봤어요</h2>
               <p className="muted">
                 하루에 {daily.limit}명까지 천천히 만나요. 내일 새 프로필을 보여 드릴게요. 그동안 대화방에서 이야기를
@@ -256,7 +255,6 @@ export function Explore({
             </>
           ) : (
             <>
-              <div className="empty__emoji">🐾</div>
               <h2>지금은 더 볼 프로필이 없어요</h2>
               <p className="muted">대화방에서 이야기를 이어가거나, 넘긴 프로필을 다시 볼 수 있어요.</p>
             </>
@@ -503,7 +501,7 @@ export function Explore({
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => setSafety('menu')}
           >
-            🚩 이 프로필 신고·차단
+            이 프로필 신고·차단
           </button>
         </article>
 
@@ -522,10 +520,10 @@ export function Explore({
       <Sheet open={safety === 'menu'} title={`${profile.nickname} 님 프로필`} onClose={() => setSafety(null)}>
         <div className="menu-list">
           <button className="menu-item menu-item--danger" onClick={() => setSafety('block')}>
-            🚫 차단하기
+            차단하기
           </button>
           <button className="menu-item menu-item--danger" onClick={() => setSafety('report')}>
-            🚨 신고하기
+            신고하기
           </button>
         </div>
       </Sheet>

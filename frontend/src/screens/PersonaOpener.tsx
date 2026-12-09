@@ -83,7 +83,7 @@ export function PersonaOpener({
         <div className="opener__preview" aria-label="상대에게 보이는 모습">
           <span className="small muted">상대에게는 이렇게 보여요</span>
           <div className="bubble-row bubble-row--them">
-            <span className="bubble__label">🤖 {nickname}의 AI 토키</span>
+            <span className="bubble__label">{nickname}의 AI 토키</span>
             <div className="bubble bubble--persona">{value || '안녕하세요! …'}</div>
           </div>
         </div>

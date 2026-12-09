@@ -1359,19 +1359,6 @@ p {
   gap: 10px;
   align-items: center;
 }
-.empty__emoji {
-  font-size: 56px;
-  animation: empty-float 3.6s ease-in-out infinite;
-}
-@keyframes empty-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-5px);
-  }
-}
 
 /* ---------- tab bar ---------- */
 /* 내비게이션은 상하 스와이프로 한다 (탭바 없음) */

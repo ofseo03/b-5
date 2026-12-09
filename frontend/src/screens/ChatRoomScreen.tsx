@@ -317,22 +317,22 @@ export function ChatRoomScreen({
       {/* CLAUDE.md: 토키 대화 중 "AI 토키" 배지를 화면에 고정 노출 */}
       {isPersona && !requestReceived && (
         <div className="chat__status chat__status--ai" role="status" data-tour="chat-badge">
-          <span className="pill pill--ai">🤖 AI 토키</span>
+          <span className="pill pill--ai">AI 토키</span>
           <span>
             모의 대화 {room.personaTurns}/{room.maxPersonaTurns} ·{' '}
-            {requestSent ? '상대도 보는 대화 · 💌 요청 보냄' : '나만 보는 대화'}
+            {requestSent ? '상대도 보는 대화 · 요청 보냄' : '나만 보는 대화'}
           </span>
         </div>
       )}
       {requestReceived && (
         <div className="chat__status chat__status--ai" role="status">
-          <span className="pill pill--ai">🤖 내 AI 토키</span>
-          <span>💌 읽어 보고 정해 주세요</span>
+          <span className="pill pill--ai">내 AI 토키</span>
+          <span>읽어 보고 정해 주세요</span>
         </div>
       )}
       {!isPersona && (
         <div className="chat__status chat__status--real" role="status">
-          <span className="real-badge">👤 실제 상대와 대화 중</span>
+          <span className="real-badge">실제 상대와 대화 중</span>
         </div>
       )}
       {requestReceived && (
@@ -375,7 +375,7 @@ export function ChatRoomScreen({
               </span>
             )}
             <div className="chat__list" ref={listRef}>
-              <Notice title={`💌 ${profile.nickname} 님이 실제 대화를 요청했어요`}>
+              <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
                 {profile.nickname} 님이 나의 <b>AI 토키</b>와 나눈 대화예요. AI 토키의 말은 실제 내 생각과 다를
                 수 있어요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 이어져요.
               </Notice>
@@ -445,11 +445,11 @@ export function ChatRoomScreen({
         {isPersona &&
           (requestSent ? (
             <button className="btn btn--talk btn--block" data-tour="chat-talk" onClick={() => setSheet('requested')}>
-              💌 요청 보냄 · 상대의 수락을 기다리는 중
+              요청 보냄 · 상대의 수락을 기다리는 중
             </button>
           ) : (
             <button className="btn btn--talk btn--block" data-tour="chat-talk" onClick={() => setSheet('switch')}>
-              💬 대화하기
+              대화하기
             </button>
           ))}
         {error && <p className="field__help field__help--error">{error}</p>}
@@ -504,13 +504,13 @@ export function ChatRoomScreen({
       <Sheet open={sheet === 'menu'} title="대화방 메뉴" onClose={() => setSheet(null)}>
         <div className="menu-list">
           <button className="menu-item menu-item--danger" onClick={() => setSheet('leave')}>
-            🚪 방 나가기
+            방 나가기
           </button>
           <button className="menu-item menu-item--danger" onClick={() => setSheet('block')}>
-            🚫 차단하기
+            차단하기
           </button>
           <button className="menu-item menu-item--danger" onClick={() => setSheet('report')}>
-            🚨 신고하기
+            신고하기
           </button>
         </div>
       </Sheet>
@@ -534,7 +534,7 @@ export function ChatRoomScreen({
           <li>새 방이 아닌 이 채팅방에서 이어지며, 지금까지의 토키 대화가 상대에게도 보여요.</li>
           {!profile.isMock && <li>{profile.nickname} 님이 이 대화를 읽어 보고 수락하면 실제 대화가 시작돼요.</li>}
         </ul>
-        <Notice tone="safe" title="🛡️ 만남 전 안전 수칙">
+        <Notice tone="safe" title="만남 전 안전 수칙">
           <SafetyTipList />
         </Notice>
         <div className="bottom-actions bottom-actions--stack">
@@ -565,7 +565,7 @@ export function ChatRoomScreen({
           <li>수락하면 새 방이 아닌 이 채팅방에서 {profile.nickname} 님과 실제 대화가 이어져요.</li>
           <li>지금까지는 내 AI 토키가 대신 이야기했어요. 토키의 말은 실제 나와 다를 수 있어요.</li>
         </ul>
-        <Notice tone="safe" title="🛡️ 만남 전 안전 수칙">
+        <Notice tone="safe" title="만남 전 안전 수칙">
           <SafetyTipList />
         </Notice>
         {sheetError && <Notice tone="warn">{sheetError}</Notice>}
@@ -634,8 +634,8 @@ function MessageBubble({
   const label =
     m.sender === 'persona'
       ? ownPersona
-        ? '🤖 내 AI 토키'
-        : `🤖 ${partnerName}의 AI 토키`
+        ? '내 AI 토키'
+        : `${partnerName}의 AI 토키`
       : m.sender === 'partner'
         ? partnerName
         : myName;

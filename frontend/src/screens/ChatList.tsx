@@ -256,7 +256,6 @@ export function ChatList({
           style={{ transform: `translateY(${offsetY}px)` }}
         >
           <div className="empty">
-            <div className="empty__emoji">💬</div>
             <h2>아직 대화방이 없어요</h2>
             <p className="muted">마음에 드는 프로필에 Yes를 누르면 AI 토키와 대화를 시작할 수 있어요.</p>
             {/* 내 카드 화면과 같은 동그라미 X: 닫고 프로필 둘러보기로 돌아간다 */}
@@ -339,9 +338,9 @@ export function ChatList({
                     </div>
                     <p className="room-item__last">
                       {r.mode === 'persona' && r.role === 'partner'
-                        ? '💌 실제 대화를 요청했어요. 눌러서 대화를 보고 정해 보세요.'
+                        ? '실제 대화를 요청했어요. 눌러서 대화를 보고 정해 보세요.'
                         : r.mode === 'persona' && r.realRequestedAt
-                          ? `💌 요청 보냄 · ${last?.text ?? ''}`
+                          ? `요청 보냄 · ${last?.text ?? ''}`
                           : (last?.text ?? '대화를 시작해 보세요')}
                     </p>
                   </div>
