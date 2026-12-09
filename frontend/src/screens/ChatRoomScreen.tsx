@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type RoomView } from '../api';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
-import { AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
+import { GuideTour } from '../components/GuideTour';
+import { CHAT_PERSONA_STEPS, CHAT_REAL_STEPS, CHAT_REQUEST_STEPS } from '../components/guideSteps';
+import { ProfileAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
+import { markGuideSeen, shouldShowGuide, type GuideId } from '../lib/guide';
 import { SWIPE_THRESHOLD, haptic, prefersReducedMotion } from '../lib/motion';
 import { markRoomRead } from '../lib/unread';
 import type { ChatMessage } from '../types';
@@ -19,13 +22,17 @@ export function ChatRoomScreen({
   roomId,
   myNickname,
   onBack,
+  onClose,
   onLeave,
   onClosed,
 }: {
   api: Api;
   roomId: string;
   myNickname: string;
+  /** ← 대화방 목록으로 */
   onBack: () => void;
+  /** ✕ 대화방을 닫고 원래 화면(프로필 둘러보기)으로 */
+  onClose: () => void;
   onLeave: () => void;
   /** 요청 거절·신고·차단으로 방이 닫힌 뒤 (알림 문구와 함께) */
   onClosed: (message: string) => void;
@@ -97,6 +104,19 @@ export function ChatRoomScreen({
     const latestTs = all[all.length - 1]?.createdAt ?? 0;
     markRoomRead(roomId, Math.max(Date.now(), latestTs));
   }, [roomId, room, all]);
+
+  /** 처음 들어온 대화방 종류마다 한 번: 버튼 위치 안내 (토키 대화방 / 요청받은 대화방) */
+  const guideKind: GuideId | null = !room
+    ? null
+    : room.mode === 'real'
+      ? 'chat-real'
+      : room.role === 'initiator'
+        ? 'chat-persona'
+        : 'chat-request';
+  const [guideOpen, setGuideOpen] = useState<GuideId | null>(null);
+  useEffect(() => {
+    if (guideKind && shouldShowGuide(guideKind)) setGuideOpen(guideKind);
+  }, [guideKind]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -247,41 +267,72 @@ export function ChatRoomScreen({
 
   return (
     <div className="chat">
+      <GuideTour
+        open={guideOpen !== null}
+        steps={
+          guideOpen === 'chat-request'
+            ? CHAT_REQUEST_STEPS
+            : guideOpen === 'chat-real'
+              ? CHAT_REAL_STEPS
+              : CHAT_PERSONA_STEPS
+        }
+        label="대화방 사용법"
+        onClose={() => {
+          if (guideOpen) markGuideSeen(guideOpen);
+          setGuideOpen(null);
+        }}
+      />
       <header className="chat__header">
-        <button className="btn btn--ghost btn--sm" onClick={onBack} aria-label="뒤로">
+        <button className="btn btn--ghost btn--sm" data-tour="chat-back" onClick={onBack} aria-label="뒤로">
           ←
         </button>
-        <AnimalAvatar animal={profile.animal} size={36} />
+        <ProfileAvatar animal={profile.animal} photo={profile.photo} size={36} />
         <div className="chat__who">
           <strong>{profile.nickname}</strong>
           <span className="small muted">
-            {requestReceived ? '실제 대화 요청' : isPersona ? '상대의 AI 페르소나' : '실제 상대'}
+            {requestReceived ? '실제 대화 요청' : isPersona ? '상대의 AI 토키' : '실제 상대'}
           </span>
         </div>
-        <button className="btn btn--ghost btn--sm" onClick={() => setSheet('menu')} aria-label="메뉴">
+        <button
+          className="btn btn--ghost btn--sm chat__icon-btn"
+          data-tour="chat-help"
+          onClick={() => guideKind && setGuideOpen(guideKind)}
+          aria-label="이 화면 사용법 다시 보기"
+        >
+          ?
+        </button>
+        <button className="btn btn--ghost btn--sm chat__icon-btn" data-tour="chat-menu" onClick={() => setSheet('menu')} aria-label="메뉴">
           ⋯
+        </button>
+        <button
+          className="btn btn--ghost btn--sm chat__icon-btn"
+          data-tour="chat-close"
+          onClick={onClose}
+          aria-label="대화방 닫고 프로필 둘러보기로 돌아가기"
+        >
+          ✕
         </button>
       </header>
 
-      {/* CLAUDE.md: 페르소나 대화 중 "AI 페르소나" 배지를 화면에 고정 노출 */}
+      {/* CLAUDE.md: 토키 대화 중 "AI 토키" 배지를 화면에 고정 노출 */}
       {isPersona && !requestReceived && (
-        <div className="chat__status chat__status--ai" role="status">
-          <span className="pill pill--ai">🤖 AI 페르소나</span>
+        <div className="chat__status chat__status--ai" role="status" data-tour="chat-badge">
+          <span className="pill pill--ai">AI 토키</span>
           <span>
             모의 대화 {room.personaTurns}/{room.maxPersonaTurns} ·{' '}
-            {requestSent ? '상대도 보는 대화 · 💌 요청 보냄' : '나만 보는 대화'}
+            {requestSent ? '상대도 보는 대화 · 요청 보냄' : '나만 보는 대화'}
           </span>
         </div>
       )}
       {requestReceived && (
         <div className="chat__status chat__status--ai" role="status">
-          <span className="pill pill--ai">🤖 내 AI 페르소나</span>
-          <span>💌 읽어 보고 정해 주세요</span>
+          <span className="pill pill--ai">내 AI 토키</span>
+          <span>읽어 보고 정해 주세요</span>
         </div>
       )}
       {!isPersona && (
         <div className="chat__status chat__status--real" role="status">
-          <span className="real-badge">👤 실제 상대와 대화 중</span>
+          <span className="real-badge">실제 상대와 대화 중</span>
         </div>
       )}
       {requestReceived && (
@@ -289,6 +340,7 @@ export function ChatRoomScreen({
           {/* 대화를 보고 정한다: 오른쪽으로 밀면 수락, 왼쪽으로 밀면 거절 (둘러보기의 Yes/No와 같은 방향) */}
           <div
             className={`request-card${dragging ? ' is-dragging' : ''}`}
+            data-tour="request-card"
             style={{ transform: `translateX(${dragX}px) rotate(${dragX / 40}deg)` }}
             onPointerDown={(e) => {
               if (pending || sheet) return;
@@ -323,8 +375,8 @@ export function ChatRoomScreen({
               </span>
             )}
             <div className="chat__list" ref={listRef}>
-              <Notice title={`💌 ${profile.nickname} 님이 실제 대화를 요청했어요`}>
-                {profile.nickname} 님이 나의 <b>AI 페르소나</b>와 나눈 대화예요. AI 페르소나의 말은 실제 내 생각과 다를
+              <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
+                {profile.nickname} 님이 나의 <b>AI 토키</b>와 나눈 대화예요. AI 토키의 말은 실제 내 생각과 다를
                 수 있어요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 이어져요.
               </Notice>
               {messages.map((m) => (
@@ -392,17 +444,18 @@ export function ChatRoomScreen({
       <footer className="chat__footer">
         {isPersona &&
           (requestSent ? (
-            <button className="btn btn--talk btn--block" onClick={() => setSheet('requested')}>
-              💌 요청 보냄 · 상대의 수락을 기다리는 중
+            <button className="btn btn--talk btn--block" data-tour="chat-talk" onClick={() => setSheet('requested')}>
+              요청 보냄 · 상대의 수락을 기다리는 중
             </button>
           ) : (
-            <button className="btn btn--talk btn--block" onClick={() => setSheet('switch')}>
-              💬 대화하기
+            <button className="btn btn--talk btn--block" data-tour="chat-talk" onClick={() => setSheet('switch')}>
+              대화하기
             </button>
           ))}
         {error && <p className="field__help field__help--error">{error}</p>}
         <form
           className="composer"
+          data-tour="chat-composer"
           onSubmit={(e) => {
             e.preventDefault();
             send();
@@ -420,7 +473,7 @@ export function ChatRoomScreen({
             placeholder={
               isPersona
                 ? canPersona
-                  ? `AI 페르소나에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
+                  ? `AI 토키에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
                   : "모의 대화를 모두 사용했어요. '대화하기'를 눌러 보세요"
                 : '메시지 보내기'
             }
@@ -437,7 +490,7 @@ export function ChatRoomScreen({
         <footer className="chat__footer">
           {error && <p className="field__help field__help--error">{error}</p>}
           <p className="request-bar__hint">대화를 읽어 보고, 옆으로 밀어서 정해 주세요</p>
-          <div className="request-bar">
+          <div className="request-bar" data-tour="request-bar">
             <button className="btn btn--ghost request-bar__btn" onClick={() => openDecision('decline')} disabled={pending}>
               ← 거절
             </button>
@@ -451,13 +504,13 @@ export function ChatRoomScreen({
       <Sheet open={sheet === 'menu'} title="대화방 메뉴" onClose={() => setSheet(null)}>
         <div className="menu-list">
           <button className="menu-item menu-item--danger" onClick={() => setSheet('leave')}>
-            🚪 방 나가기
+            방 나가기
           </button>
           <button className="menu-item menu-item--danger" onClick={() => setSheet('block')}>
-            🚫 차단하기
+            차단하기
           </button>
           <button className="menu-item menu-item--danger" onClick={() => setSheet('report')}>
-            🚨 신고하기
+            신고하기
           </button>
         </div>
       </Sheet>
@@ -475,13 +528,13 @@ export function ChatRoomScreen({
       />
 
       <Sheet open={sheet === 'switch'} title="실제 상대와 대화를 시작할까요?" centerTitle onClose={() => setSheet(null)}>
-        {/* CLAUDE.md: AI 페르소나는 실제 상대와 다를 수 있음 안내 + 실제 대화 전환 시 오프라인 안전 수칙 */}
+        {/* CLAUDE.md: AI 토키는 실제 상대와 다를 수 있음 안내 + 실제 대화 전환 시 오프라인 안전 수칙 */}
         <ul className="plain-list">
-          <li>지금까지는 AI 페르소나와의 대화였어요. 실제 상대는 페르소나와 다를 수 있어요.</li>
-          <li>새 방이 아닌 이 채팅방에서 이어지며, 지금까지의 페르소나 대화가 상대에게도 보여요.</li>
+          <li>지금까지는 AI 토키와의 대화였어요. 실제 상대는 토키와 다를 수 있어요.</li>
+          <li>새 방이 아닌 이 채팅방에서 이어지며, 지금까지의 토키 대화가 상대에게도 보여요.</li>
           {!profile.isMock && <li>{profile.nickname} 님이 이 대화를 읽어 보고 수락하면 실제 대화가 시작돼요.</li>}
         </ul>
-        <Notice tone="safe" title="🛡️ 만남 전 안전 수칙">
+        <Notice tone="safe" title="만남 전 안전 수칙">
           <SafetyTipList />
         </Notice>
         <div className="bottom-actions bottom-actions--stack">
@@ -489,16 +542,16 @@ export function ChatRoomScreen({
             확인했어요, 실제 대화 요청하기
           </button>
           <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
-            아직은 페르소나와 더 이야기할래요
+            아직은 토키와 더 이야기할래요
           </button>
         </div>
       </Sheet>
 
       <Sheet open={sheet === 'requested'} title="실제 대화를 요청했어요" onClose={() => setSheet(null)}>
         <ul className="plain-list">
-          <li>{profile.nickname} 님이 지금까지의 페르소나 대화를 읽어 보고 수락할지 정해요.</li>
+          <li>{profile.nickname} 님이 지금까지의 토키 대화를 읽어 보고 수락할지 정해요.</li>
           <li>수락하면 이 채팅방에서 실제 대화가 시작돼요.</li>
-          <li>기다리는 동안에도 AI 페르소나와 남은 모의 대화를 이어갈 수 있고, 그 대화도 상대에게 보여요.</li>
+          <li>기다리는 동안에도 AI 토키와 남은 모의 대화를 이어갈 수 있고, 그 대화도 상대에게 보여요.</li>
           <li>상대가 이번엔 거절하면 이 방은 닫혀요.</li>
         </ul>
         <button className="btn btn--primary btn--block" onClick={() => setSheet(null)}>
@@ -510,9 +563,9 @@ export function ChatRoomScreen({
         {/* CLAUDE.md: 전환 알림 + 실제 대화 전환 시 오프라인 안전 수칙 */}
         <ul className="plain-list">
           <li>수락하면 새 방이 아닌 이 채팅방에서 {profile.nickname} 님과 실제 대화가 이어져요.</li>
-          <li>지금까지는 내 AI 페르소나가 대신 이야기했어요. 페르소나의 말은 실제 나와 다를 수 있어요.</li>
+          <li>지금까지는 내 AI 토키가 대신 이야기했어요. 토키의 말은 실제 나와 다를 수 있어요.</li>
         </ul>
-        <Notice tone="safe" title="🛡️ 만남 전 안전 수칙">
+        <Notice tone="safe" title="만남 전 안전 수칙">
           <SafetyTipList />
         </Notice>
         {sheetError && <Notice tone="warn">{sheetError}</Notice>}
@@ -566,7 +619,7 @@ function MessageBubble({
   m: ChatMessage;
   partnerName: string;
   myName: string;
-  /** 내가 페르소나의 주인인 방 (상대가 내 페르소나와 대화했던 방) */
+  /** 내가 토키의 주인인 방 (상대가 내 토키와 대화했던 방) */
   ownPersona: boolean;
 }) {
   if (m.sender === 'system') {
@@ -581,8 +634,8 @@ function MessageBubble({
   const label =
     m.sender === 'persona'
       ? ownPersona
-        ? '🤖 내 AI 페르소나'
-        : `🤖 ${partnerName}의 AI 페르소나`
+        ? '내 AI 토키'
+        : `${partnerName}의 AI 토키`
       : m.sender === 'partner'
         ? partnerName
         : myName;

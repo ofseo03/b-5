@@ -22,7 +22,7 @@ export type SectionResult =
 export type CardDraft = Record<Section, string[] | string>;
 
 /**
- * 페르소나 카드 작성 에이전트.
+ * 토키 카드 작성 에이전트.
  * 정해진 질문 → 사용자 답변 → 꼬리 질문 판단 → 해당 섹션 작성 → 다음 질문, 로 진행되는
  * 반구조화 온보딩 흐름에서 질문 하나(또는 꼬리 질문 하나)씩을 처리한다.
  * ANTHROPIC_API_KEY가 없으면 서버는 시작되지만, 작성을 요청하는 시점에 오류를 뱉는다 (폴백 없음).
@@ -30,7 +30,7 @@ export type CardDraft = Record<Section, string[] | string>;
 export interface CardWriter {
   readonly name: string;
   writeSection(input: SectionInput): Promise<SectionResult>;
-  /** 페르소나 구체화 대화: 완성된 카드를 더 구체적으로 만들 추가 질문 하나를 정한다 */
+  /** 토키 구체화 대화: 완성된 카드를 더 구체적으로 만들 추가 질문 하나를 정한다 */
   askRefine(input: RefineQuestionInput): Promise<RefineQuestion>;
 }
 
@@ -114,7 +114,7 @@ function sectionSpec(section: Section, mode?: 'refine'): string {
 }
 
 /**
- * 문장 쓰는 법 (모든 섹션 공통). 카드는 라벨이 아니라 문장으로 쓴다: 일치도(글자 n-gram)와 AI 페르소나가 쓸 재료가 된다.
+ * 문장 쓰는 법 (모든 섹션 공통). 카드는 라벨이 아니라 문장으로 쓴다: 일치도(글자 n-gram)와 AI 토키가 쓸 재료가 된다.
  * 같은 틀을 모든 문장에 붙이지 않는다: 모든 카드에 같은 꼴로 들어가면 일치도를 부풀린다. 카드는 본인에게 보여 주지 않는다.
  */
 const SENTENCE_RULES = [
@@ -135,7 +135,7 @@ export function sectionSystemPrompt(input: SectionInput): string {
       ].join('\n')
     : '## 꼬리 질문\n- 추가 질문 없이, 지금 답변만으로 섹션을 작성한다. followUp으로 응답하지 않는다.';
   return [
-    '당신은 페르소나 카드 작성 에이전트다. 질문에 대한 답변을 분석하여 지정된 섹션의 내용을 작성한다.',
+    '당신은 토키(사용자를 대신해 대화하는 AI 페르소나) 카드 작성 에이전트다. 질문에 대한 답변을 분석하여 지정된 섹션의 내용을 작성한다.',
     '답변이 명확하지 않아 추가적인 질문이 필요한 경우 꼬리 질문을 수행하여 더 많은 내용을 확보한다.',
     '',
     `## 이번에 작성할 섹션: ${input.section}`,
@@ -168,7 +168,7 @@ export function sectionSystemPrompt(input: SectionInput): string {
 /** 구체화 대화의 추가 질문을 만드는 시스템 프롬프트 */
 export function refineQuestionSystemPrompt(): string {
   return [
-    '당신은 페르소나 카드 작성 에이전트다. 이미 완성된 카드를 더 구체적으로 만들기 위해, 사용자에게 던질 추가 질문 하나를 만든다.',
+    '당신은 토키 카드 작성 에이전트다. 이미 완성된 카드를 더 구체적으로 만들기 위해, 사용자에게 던질 추가 질문 하나를 만든다.',
     '',
     '## 질문 규칙',
     '- 카드에서 내용이 가장 얇거나 막연한 섹션 하나를 골라, 그 섹션을 채울 수 있는 질문을 만든다.',
@@ -209,7 +209,7 @@ export class ClaudeCardWriter implements CardWriter {
 
   /** Claude를 한 번 불러 JSON 객체 하나를 받는다 */
   private async completeJson(system: string, user: string): Promise<Record<string, unknown>> {
-    if (!this.client) throw new Error('ANTHROPIC_API_KEY가 없어서 페르소나 카드를 작성할 수 없어요.');
+    if (!this.client) throw new Error('ANTHROPIC_API_KEY가 없어서 토키 카드를 작성할 수 없어요.');
     const response = await this.client.beta.messages.create({
       model: this.model,
       max_tokens: 2000,

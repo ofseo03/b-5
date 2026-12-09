@@ -1,6 +1,6 @@
-# B-Five 데이터베이스 (PostgreSQL 16)
+# 똑똑 데이터베이스 (PostgreSQL 16)
 
-익명 소개팅 앱 B-Five의 스키마, 마이그레이션, 테스트용 가상 프로필 시드입니다. 서비스 규칙 중 데이터로 지킬 수 있는 것은 **DB 제약·트리거·함수로 강제**합니다. 그래서 백엔드에 버그가 있어도 규칙이 깨지지 않습니다.
+익명 소개팅 앱 똑똑의 스키마, 마이그레이션, 테스트용 가상 프로필 시드입니다. 서비스 규칙 중 데이터로 지킬 수 있는 것은 **DB 제약·트리거·함수로 강제**합니다. 그래서 백엔드에 버그가 있어도 규칙이 깨지지 않습니다.
 
 ## 실행
 
@@ -26,7 +26,7 @@ TEST_DATABASE_URL=postgres://bfive:bfive@localhost:5432/bfive_test npm test
 
 ```mermaid
 erDiagram
-  users ||--o| personas : "페르소나 카드"
+  users ||--o| personas : "토키 카드"
   personas ||--o{ persona_refinements : "구체화 대화"
   users ||--o{ persona_answers : "가입 질문 답변"
   users ||--o{ swipes : "Yes / No"
@@ -39,7 +39,7 @@ erDiagram
 
 | 테이블 | 내용 |
 | --- | --- |
-| `users` | 닉네임(2~10자), 동물 캐릭터, 성별(`male`/`female`, 추천용 — 마이그레이션 `009`·`010`), 가상 프로필 여부. 실명·연락처·위치 컬럼 없음 |
+| `users` | 닉네임(2~10자), 성별(`male`/`female`, 추천용 — 마이그레이션 `009`·`010`), 프로필 사진 경로 `photo`(가입할 때 고르는 사람 캐릭터 이미지 `/profiles/M01.webp`~`M30`·`F01`~`F30`, 성별과 같은 쪽만 — 마이그레이션 `015`·`016`), 동물 캐릭터 `animal`(사진이 없는 이전 가입자만, 새 가입자는 NULL — `016`), 가상 프로필 여부. 실명·연락처·위치 컬럼 없음 |
 | `persona_answers` | 반구조화 가입 질문 답변 (선택지 + 자유 서술 200자). 꼬리 질문 최대 2개 |
 | `personas` | 고정 형식 카드: 성격·말투·취미·가치관·하루. 취미·성격·가치관은 문장 목록(`text[]`), 말투·하루는 문장 하나. 섹션 한도는 글자 수로 세고 서버가 지킨다. DB는 성격이 한 문장 이상인지만 확인한다(마이그레이션 `014`). 상대에게 건넬 첫마디 `opener`(1~80자, 마이그레이션 `011`), 위험·욕설 표현 표시 `flag_count`·`flagged_at`(마이그레이션 `012`) |
 | `persona_refinements` | 카드 완성 뒤의 구체화 대화: 질문·답변(200자) 한 쌍이 1회, 어느 섹션에 덧붙였는지. 마이그레이션 `008` |
@@ -59,24 +59,24 @@ erDiagram
 | 꼬리 질문 최대 2개 | `enforce_follow_up_limit` 트리거 |
 | 구체화 대화 최대 5회, 답하지 않은 질문은 하나만 | `persona_refinements` `turn` CHECK(1~5) + `persona_refinements_one_pending` 유니크 인덱스 |
 | 단정적 성향 문구 금지 | `personas_no_assertive_label` CHECK |
-| 페르소나 모의 대화 최대 5회, initiator만 | `enforce_message_rules` 트리거 + `persona_turns` CHECK |
+| 토키 모의 대화 최대 5회, initiator만 | `enforce_message_rules` 트리거 + `persona_turns` CHECK |
 | 실제 대화 전환은 같은 방에서, 되돌릴 수 없음 | `start_real_chat()` 함수, `forbid_mode_rollback` 트리거 |
 | 실제 대화는 initiator가 요청하고 partner가 수락해야 시작 | `request_real_chat()`, `start_real_chat()`(partner만, 요청 필요), `chat_rooms_real_needs_request` CHECK. 마이그레이션 `005` |
 | 대화 공개 규칙 | `visible_messages(room, viewer)` 함수. 마이그레이션 `013` |
-| 페르소나 첫마디 1~80자 | `personas.opener` CHECK |
-| 위험·욕설 플래그가 생기면 그 사람의 페르소나에 표시 | `moderation_flags_mark_persona` 트리거 → `personas.flag_count` + 1, `flagged_at` |
+| 토키 첫마디 1~80자 | `personas.opener` CHECK |
+| 위험·욕설 플래그가 생기면 그 사람의 토키에 표시 | `moderation_flags_mark_persona` 트리거 → `personas.flag_count` + 1, `flagged_at` |
 | 1:1만, 같은 두 사람 사이 열린 방 하나 | 컬럼 구조 + `chat_rooms_one_open_pair` 유니크 인덱스 |
 | 키워드 일치도(참고용) 순 추천 | `keyword_match_score()`, `recommend_profiles()` — 취미·가치관 항목이 똑같이 겹치는 수로 세는 예전(라벨) 방식. 서버는 이 점수를 쓰지 않고 카드 문장으로 직접 계산한다 (`backend/src/domain/matching.ts`) |
 | 차단하면 열린 방이 닫힌다 | `blocks_close_rooms` 트리거 |
 | 차단한 사이에는 새 방을 열 수 없고, 서로 추천에 나오지 않는다 | `chat_rooms_forbid_when_blocked` 트리거, `is_blocked()`, `recommend_profiles()` |
 
 ### 대화 공개 규칙 (`visible_messages`)
-- initiator(상대 페르소나와 대화한 사람): 방의 모든 메시지를 봅니다.
-- partner(페르소나의 주인): 실제 대화를 요청받기 전에는 아무것도 볼 수 없습니다. 요청받은 뒤에는(수락하기 전에도) 페르소나 대화를 포함한 기록을 볼 수 있습니다.
+- initiator(상대 토키와 대화한 사람): 방의 모든 메시지를 봅니다.
+- partner(토키의 주인): 실제 대화를 요청받기 전에는 아무것도 볼 수 없습니다. 요청받은 뒤에는(수락하기 전에도) 토키 대화를 포함한 기록을 볼 수 있습니다.
 - `audience_id`가 있는 안내는 그 사람에게만 보입니다.
 - 방에 속하지 않은 사람은 아무것도 볼 수 없습니다.
 
 ## 시드 데이터
-`seeds/mock_profiles.json`에는 홍길동·김철수·이영희 등 **가상 프로필 30개**만 들어 있습니다 (`is_mock = true`, 카드·한 줄 소개·첫마디 포함). 실제 개인정보는 넣지 마세요.
+`seeds/mock_profiles.json`에는 홍길동·김철수·이영희 등 **가상 프로필 30개**만 들어 있습니다 (`is_mock = true`, 카드·한 줄 소개·첫마디 포함). 모든 프로필에 취미에 맞는 사람 캐릭터 사진 경로 `photo`(예: `/profiles/M01.webp`, 파일은 `frontend/public/profiles/`)가 있습니다. 실제 개인정보는 넣지 마세요.
 
 가상 프로필의 원본은 이 파일 하나입니다. `npm run seed`가 DB에 넣고(이미 있으면 내용을 맞춤), 백엔드는 DB에서 읽습니다. DB 없이 띄운 백엔드(메모리 저장소)와 프론트엔드 데모 모드도 이 파일과 같은 내용을 씁니다.

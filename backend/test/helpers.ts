@@ -17,8 +17,10 @@ export const ANSWERS = [
 export const HONG = '00000000-0000-4000-8000-000000000001';
 export const YOUNGHEE = '00000000-0000-4000-8000-000000000003';
 
-export async function signUp(app: Express, nickname = '산책하는 수달', animal = 'otter', password = '123456', gender = 'female') {
-  const res = await request(app).post('/api/users').send({ nickname, animal, password, gender }).expect(201);
+/** 가입: 사진을 주지 않으면 성별에 맞는 첫 번째 사람 캐릭터(M01·F01)를 고른다 */
+export async function signUp(app: Express, nickname = '산책하는 수달', photo?: string, password = '123456', gender = 'female') {
+  const pick = photo ?? (gender === 'male' ? '/profiles/M01.webp' : '/profiles/F01.webp');
+  const res = await request(app).post('/api/users').send({ nickname, photo: pick, password, gender }).expect(201);
   const token = res.body.token as string;
   const auth = { Authorization: `Bearer ${token}` };
   return { token, auth, user: res.body.user as { id: string }, password };
@@ -106,7 +108,7 @@ export function answerOnboarding(app: Express, auth: Record<string, string>, ans
   return request(app).post('/api/me/onboarding/answer').set(auth).send({ answer });
 }
 
-/** 온보딩 전체를 순서대로 진행하고 페르소나를 만든다 */
+/** 온보딩 전체를 순서대로 진행하고 토키를 만든다 */
 export async function onboard(app: Express, nickname?: string, gender = 'male') {
   const s = await signUp(app, nickname, undefined, undefined, gender);
   for (const answer of ANSWERS) {

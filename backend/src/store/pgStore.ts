@@ -4,7 +4,7 @@ import { introFromCard } from '../domain/intro.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
 import type { CardSection, Refinement } from '../domain/refine.js';
-import { oppositeGender, type AnimalId, type Gender, type PersonaCard } from '../domain/types.js';
+import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
 import type { OnboardingDraft, Store } from './store.js';
 
 /**
@@ -26,10 +26,10 @@ export class PgStore implements Store {
     }
   }
 
-  async createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender) {
+  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender) {
     const { rows } = await this.q(
-      'INSERT INTO users (nickname, animal, password_hash, gender) VALUES ($1, $2, $3, $4) RETURNING *',
-      [nickname, animal, passwordHash, gender],
+      'INSERT INTO users (nickname, photo, password_hash, gender) VALUES ($1, $2, $3, $4) RETURNING *',
+      [nickname, photo, passwordHash, gender],
     );
     return toUser(rows[0]);
   }
@@ -182,7 +182,7 @@ export class PgStore implements Store {
     // 남성에게는 여성, 여성에게는 남성만 추천한다 (내 성별 정보가 없으면 거르지 않음)
     const wanted = oppositeGender((await this.getUser(userId))?.gender);
     const { rows } = await this.q(
-      `SELECT u.id, u.nickname, u.animal, u.gender, u.is_mock, u.session_version, u.created_at,
+      `SELECT u.id, u.nickname, u.animal, u.gender, u.photo, u.is_mock, u.session_version, u.created_at,
               p.personality, p.tone, p.hobbies, p."values", p.ideal, p.intro
        FROM users u
        JOIN personas p ON p.user_id = u.id
@@ -346,7 +346,7 @@ export class PgStore implements Store {
     return rows[0].blocked;
   }
 
-  // 페르소나 표시(flag_count, flagged_at)는 DB 트리거가 올린다 (마이그레이션 012)
+  // 토키 표시(flag_count, flagged_at)는 DB 트리거가 올린다 (마이그레이션 012)
   async addModerationFlag(f: NewModerationFlag) {
     await this.q('INSERT INTO moderation_flags (user_id, room_id, message_id, source, categories) VALUES ($1, $2, $3, $4, $5)', [
       f.userId,
@@ -379,6 +379,7 @@ function toUser(r: any): User {
     nickname: r.nickname,
     animal: r.animal,
     gender: r.gender ?? null,
+    photo: r.photo ?? null,
     isMock: r.is_mock,
     sessionVersion: r.session_version ?? 0,
     createdAt: r.created_at,

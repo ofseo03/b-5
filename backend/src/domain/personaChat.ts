@@ -1,7 +1,7 @@
 import type { MockProfile } from './types.js';
 import { isSentence, josa } from './josa.js';
 
-/** 상대 AI 페르소나와의 모의 대화 최대 횟수 */
+/** 상대 AI 토키와의 모의 대화 최대 횟수 */
 export const MAX_PERSONA_TURNS = 5;
 
 const ENDINGS = { greet: "안녕하세요, 만나서 반가워요.", ask: "당신은 어때요?", react: "그렇군요, 공감돼요." };
@@ -35,7 +35,7 @@ export interface PersonaReply {
 }
 
 /**
- * 상대 AI 페르소나의 응답을 만든다 (Mock 엔진).
+ * 상대 AI 토키의 응답을 만든다 (Mock 엔진).
  * 실제 서비스에서는 LLM 호출로 교체하되, 같은 역할 제한 규칙을 지킨다.
  */
 export function replyAsPersona(profile: MockProfile, userText: string, turn: number): PersonaReply {
@@ -47,10 +47,10 @@ export function replyAsPersona(profile: MockProfile, userText: string, turn: num
     .map(([k]) => k);
   const shared = mentioned.find((k) => profile.persona.hobbies.some((h) => h.includes(k)));
 
-  // 첫마디는 페르소나 주인이 써 둔 말로 이미 건넸다. 상대가 인사로 답하면 소개를 덧붙인다
+  // 첫마디는 토키 주인이 써 둔 말로 이미 건넸다. 상대가 인사로 답하면 소개를 덧붙인다
   if (isGreeting && turn < 2) {
     const first = Object.keys(TOPIC_LINES).find((k) => profile.persona.hobbies.some((h) => h.includes(k)));
-    return { text: `${style.greet} 저는 ${profile.nickname} 님의 AI 페르소나예요. ${profile.intro} ${first ? TOPIC_LINES[first] ?? '' : ''}`.trim() };
+    return { text: `${style.greet} 저는 ${profile.nickname} 님의 AI 토키예요. ${profile.intro} ${first ? TOPIC_LINES[first] ?? '' : ''}`.trim() };
   }
 
   if (shared) {
@@ -83,11 +83,11 @@ export function replyAsPersona(profile: MockProfile, userText: string, turn: num
 /** 실제 대화 단계에서 상대 응답 시뮬레이션 (데모 전용) */
 export function simulatePartnerReply(profile: MockProfile, _userText: string, count: number): string {
   if (count === 0) {
-    return `안녕하세요, ${josa(profile.nickname, '이에요', '예요')}! 제 AI 페르소나랑 나눈 이야기 저도 방금 봤어요. 실제로도 반가워요 🙂`;
+    return `안녕하세요, ${josa(profile.nickname, '이에요', '예요')}! 제 AI 토키랑 나눈 이야기 저도 방금 봤어요. 실제로도 반가워요 🙂`;
   }
   const lines = [
     '오 그렇군요! 저도 비슷한 생각을 한 적 있어요.',
-    '페르소나가 한 말이랑 제 실제 생각은 조금 다를 수도 있어요 ㅎㅎ 직접 이야기하니까 더 좋네요.',
+    '토키가 한 말이랑 제 실제 생각은 조금 다를 수도 있어요 ㅎㅎ 직접 이야기하니까 더 좋네요.',
     '그 얘기 더 듣고 싶어요. 요즘 제일 즐거운 일은 뭐예요?',
     '좋아요, 우리 천천히 알아가 봐요.',
   ];
