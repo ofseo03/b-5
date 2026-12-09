@@ -13,6 +13,19 @@ import type { PersonaEngine } from './persona/engine.js';
 import { LoginLimiter } from './loginLimiter.js';
 import type { Moderator } from './moderation.js';
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './password.js';
+import {
+  SURVEY_MATCH_LIMIT,
+  assignStudyGroup,
+  dueSurveyPhases,
+  normalizeAnswers,
+  rangeStart,
+  summarizeSurvey,
+  type StudyGroup,
+  type SurveyAnswerInput,
+  type SurveyPhase,
+  type SurveyRange,
+  type SurveySummary,
+} from './domain/survey.js';
 import type { OnboardingDraft, Store } from './store/store.js';
 
 
@@ -106,7 +119,23 @@ export interface ServiceOptions {
   /** 로그인 시도 제한: window 안에 이만큼 틀리면 잠시 막는다 (기본 5번 / 15분) */
   loginMaxAttempts?: number;
   loginWindowMs?: number;
+  /** 설문 실험 그룹 배정 (테스트용). 없으면 50:50 무작위 */
+  assignGroup?: () => StudyGroup;
 }
+
+/** 설문 상태: 이 매칭에서 지금 띄울 단계 */
+export interface SurveyStatus {
+  group: StudyGroup | null;
+  /** 이 매칭이 설문 대상인지 (실험 그룹이 있고, 내가 연 처음 3번의 매칭) */
+  eligible: boolean;
+  /** 아직 저장하지 않았고 지금 띄울 수 있는 단계 */
+  due: SurveyPhase[];
+  /** 실제 대화에서 오간 메시지 수 (후속 설문 기준: 10개) */
+  realMessageCount: number;
+}
+
+/** B그룹(비교군) 방에 띄우는 안내: 토키 없이 바로 실제 대화를 요청했다 */
+const DIRECT_NOTICE = '프로필을 보고 바로 실제 대화를 요청했어요. 상대가 수락하면 이 방에서 대화가 시작돼요.';
 
 export interface DailyQuota {
   limit: number;
@@ -162,7 +191,9 @@ export class BFiveService {
     }
     const passwordHash = await hashPassword(password);
     try {
-      return await this.store.createUser(name, animal as AnimalId, passwordHash, gender as Gender);
+      // 설문 실험: 새로 가입하는 사람을 A(토키 먼저)·B(바로 실제 대화)로 50:50 무작위 배정한다
+      const group = (this.options.assignGroup ?? assignStudyGroup)();
+      return await this.store.createUser(name, animal as AnimalId, passwordHash, gender as Gender, group);
     } catch (err) {
       // 가상 프로필이 쓰는 이름이거나, 같은 이름으로 동시에 가입한 경우 (닉네임 고유 제약)
       if (err instanceof RuleError && /users_nickname_unique|nickname already taken/.test(err.message)) {
@@ -437,6 +468,11 @@ export class BFiveService {
     const existing = await this.store.findOpenRoom(user.id, target.id);
     if (existing) return existing;
     const room = await this.store.createRoom(user.id, target.id);
+    if (user.group === 'B') {
+      // 설문 실험 B그룹(비교군): 토키 없이 프로필만 보고 같은 방에서 바로 실제 대화를 요청한다
+      await this.store.addMessage({ roomId: room.id, senderType: 'system', phase: 'persona', kind: 'notice', audienceId: user.id, body: DIRECT_NOTICE });
+      return (await this.requestRealChat(user, room.id)).room;
+    }
     await this.store.addMessage({
       roomId: room.id,
       senderType: 'system',
@@ -476,6 +512,8 @@ export class BFiveService {
 
     if (room.mode === 'persona') {
       if (room.initiatorId !== user.id) throw new HttpError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      // B그룹(비교군)은 토키 없이 실제 대화만 한다
+      if (user.group === 'B') throw new HttpError(403, 'toki_unavailable', '상대가 수락하면 이 방에서 실제 대화를 시작할 수 있어요.');
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new HttpError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }
@@ -649,6 +687,58 @@ export class BFiveService {
     await this.blockAndClose(user.id, target.id);
   }
 
+  // ---------------------------------------------------------------- 설문 (불확실성 감소 이론, A/B 실험)
+  /** 이 매칭에서 지금 띄울 설문 단계 */
+  async surveyStatus(user: User, roomId: string): Promise<SurveyStatus> {
+    const room = await this.requireRoom(user, roomId);
+    const group = user.group ?? null;
+    const isInitiator = room.initiatorId === user.id;
+    const [matchIndex, recorded, realMessageCount] = await Promise.all([
+      this.store.matchIndex(room.id),
+      this.store.listSurveyPhases(user.id, room.id),
+      this.store.realMessageCount(room.id),
+    ]);
+    const eligible = Boolean(group) && isInitiator && matchIndex < SURVEY_MATCH_LIMIT;
+    return {
+      group,
+      eligible,
+      due: dueSurveyPhases({ group, matchIndex, isInitiator, recorded, room, realMessageCount }),
+      realMessageCount,
+    };
+  }
+
+  /** 설문 응답(또는 건너뛰기) 저장. 지금 띄울 수 없는 단계면 409 */
+  async submitSurvey(user: User, roomId: string, input: SurveyAnswerInput): Promise<SurveyStatus> {
+    const status = await this.surveyStatus(user, roomId);
+    if (!status.group || !status.due.includes(input.phase)) {
+      throw new HttpError(409, 'survey_not_due', '지금은 이 설문에 답할 수 없어요.');
+    }
+    const normalized = normalizeAnswers(input);
+    if ('error' in normalized) throw new HttpError(422, 'invalid_survey', normalized.error);
+    try {
+      await this.store.addSurveyResponse({
+        userId: user.id,
+        matchId: roomId,
+        group: status.group,
+        phase: input.phase,
+        ...normalized.scores,
+        skipped: input.skipped,
+      });
+    } catch (err) {
+      // 같은 단계를 동시에 두 번 보낸 경우 (예: 버튼 두 번 누름)
+      if (err instanceof RuleError && err.code === 'survey_duplicate') throw new HttpError(409, 'survey_not_due', '이미 답한 설문이에요.');
+      throw err;
+    }
+    return this.surveyStatus(user, roomId);
+  }
+
+  /** 관리자 화면용 설문 집계 (기간: 최근 7일 / 30일 / 전체) */
+  async surveySummary(range: SurveyRange): Promise<SurveySummary> {
+    const since = rangeStart(range, this.options.now?.() ?? new Date());
+    const [rows, matches] = await Promise.all([this.store.listSurveyResponses(since), this.store.listMatchMessageCounts(since)]);
+    return summarizeSurvey(range, since, rows, matches);
+  }
+
   async listRooms(user: User) {
     const rooms = await this.store.listRooms(user.id);
     return rooms.filter((r) => canSeeRoom(r, user.id));
@@ -694,7 +784,8 @@ export class BFiveService {
           senderType: 'user',
           senderUserId: other.id,
           phase: 'real',
-          body: simulatePartnerReply(profile, text, count),
+          // B그룹(토키 없이 바로 대화)이 연 방이면 토키 이야기를 꺼내지 않는다
+          body: simulatePartnerReply(profile, text, count, room.initiatorId === sender.id && sender.group === 'B'),
         });
         await this.broadcast(room, [m]);
       } catch (err) {

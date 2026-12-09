@@ -27,6 +27,7 @@ npm run dev
 | `CORS_ORIGIN` | 허용할 프론트엔드 주소. 쉼표로 여러 개 | `*` |
 | `OPENAI_API_KEY` | 있으면 채팅 메시지와 토키 첫마디를 OpenAI Moderation API로 확인해 위험·욕설 표현에 플래그를 남긴다. 없으면 확인하지 않는다 | 없음 |
 | `MODERATION_MODEL` | Moderation 모델 | `omni-moderation-latest` |
+| `ADMIN_TOKEN` | 관리자 키 (16자 이상). 설문 결과 API `GET /api/admin/survey/summary`를 `X-Admin-Token` 헤더로 열 때 쓴다. 없거나 16자보다 짧으면 관리자 API는 404 | 없음 |
 
 PostgreSQL을 쓸 때는 `database/`(데이터베이스 브랜치)의 마이그레이션과 시드를 먼저 적용하세요. 가상 프로필(홍길동 등)은 서버 코드가 아니라 DB에 있습니다 (`npm run seed`).
 
@@ -88,6 +89,9 @@ src/
 | `GET /api/blocks` | 내가 차단한 사람 `{ items: [{ profile, blockedAt }] }` (최근 순) |
 | `DELETE /api/blocks/:targetId` | 차단 풀기 → 204. 다시 추천에 나올 수 있다 (상대도 나를 차단했다면 그대로). 닫힌 대화방은 다시 열리지 않는다 |
 | `POST /api/reports` | `{ targetId, roomId?, reason, detail? }` → `{ blocked: true }`. 사유는 `/api/meta`의 `reportReasons`. 신고하면 차단도 된다 |
+| `GET /api/rooms/:id/survey` | 이 방(매치)의 설문 상태 `{ group, matchIndex, due: ['pre'\|'post'\|'followup'], recorded, realMessageCount }`. `due`가 지금 띄울 설문 |
+| `POST /api/rooms/:id/survey` | `{ phase, skipped?, q1?, q2?, q3?, q4? }` (1~5 정수) → 201 설문 상태. 단계에 없는 문항은 null로 저장. 지금 띄울 단계가 아니면 409 `survey_not_due`, 이미 답했으면 409 `survey_duplicate`, 문항이 빠지거나 남으면 422 `invalid_survey` |
+| `GET /api/admin/survey/summary?range=7d\|30d\|all` | 관리자 전용 (`X-Admin-Token`). 집계만 돌려준다: `prePost`, `postByGroup`, `followupQ4`, `messages`(그룹별 평균 실제 대화 메시지 수), `responses`(단계별 응답·건너뛰기 비율). 키가 틀리면 401, `ADMIN_TOKEN`이 없으면 404 |
 | `WS /ws?token=` | 서버 → 클라이언트 이벤트: `message`, `room` |
 
 메시지 형식: `{ id, roomId, sender: 'me'|'partner'|'persona'|'system', text, phase: 'persona'|'real', kind?, ownerOnly, createdAt }` (보는 사람 기준).
@@ -98,6 +102,7 @@ src/
 - **위험·욕설 표현:** 개인정보·상담성 질문을 정규식으로 걸러 막거나 안내를 끼워 넣지 않는다. `OPENAI_API_KEY`가 있으면 채팅 메시지(토키 대화·실제 대화)와 첫마디를 OpenAI Moderation API로 확인하고, 걸리면 `moderation_flags`에 기록한다(보낸 사람·방·메시지·분류). DB 트리거가 그 사람의 `personas.flag_count`를 올린다. 확인은 응답을 기다리지 않고 뒤에서 하며, 메시지를 막지 않고, 플래그는 API 응답에 담지 않는다. 확인에 실패하면 플래그 없이 넘어간다.
 - **실제 대화 요청:** '대화하기'는 요청을 보내고, 상대가 수락해야 같은 방에서 실제 대화가 시작됩니다. 요청을 받은 상대에게는 방이 목록에 보이고, 수락하기 전에도 지금까지의 토키 대화를 읽을 수 있습니다 (대화를 보고 수락·거절).
 - **공개 규칙:** 실제 대화 요청 전에는 상대에게 방의 존재도, 메시지도 보이지 않습니다. 요청한 뒤에는 같은 방의 토키 대화가 상대에게도 보입니다. 본인 전용 안내는 계속 비공개입니다. REST 응답과 WebSocket 모두 같은 규칙(`domain/visibility.ts`)을 따릅니다.
+- **설문 A/B 실험:** 가입할 때 `group`(A/B)을 50:50으로 정한다 (`/api/me`·가입·로그인 응답의 `user.group`). B그룹은 Yes를 누르면 토키 첫마디 없이 바로 실제 대화를 요청한다 (가상 프로필은 바로 수락). 설문은 initiator만, 첫 3번의 매치에서만, 매치·단계마다 한 번 (`domain/survey.ts`, DB `enforce_survey_rules` 트리거와 같은 규칙).
 - **1:1 전용:** 초대·그룹·위치·공유 API는 없습니다.
 
 ### 토키 카드 작성

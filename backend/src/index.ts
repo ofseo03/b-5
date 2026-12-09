@@ -24,7 +24,7 @@ const service = new BFiveService(store, engine, cardWriter, {
   moderator,
 });
 
-const server = createServer(createApp(service, signer, { corsOrigins: config.corsOrigins }));
+const server = createServer(createApp(service, signer, { corsOrigins: config.corsOrigins, adminToken: config.adminToken }));
 const realtime = attachRealtime(server, service, signer);
 
 server.listen(port, () => {

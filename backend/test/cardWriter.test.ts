@@ -8,6 +8,9 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { MemoryStore } from '../src/store/memoryStore.js';
 import { ANSWERS, answerOnboarding, signUp } from './helpers.js';
 
+/** 기존 흐름(토키 먼저) 테스트는 설문 실험 A그룹으로 고정한다. B그룹은 survey.test.ts에서 따로 확인한다 */
+const GROUP_A = { assignGroup: () => 'A' as const };
+
 const EMPTY = { hobbies: [], personality: [], tone: '', values: [], ideal: '' };
 
 describe('카드 초안 반영 (applySection)', () => {
@@ -47,7 +50,7 @@ describe('카드 초안 반영 (applySection)', () => {
     const writer = new ClaudeCardWriter({ beta: { messages: { create } } } as unknown as Anthropic);
     const store = new MemoryStore();
     const app = createApp(
-      new BFiveService(store, new MockPersonaEngine(), writer, { mockReplyDelayMs: 0 }),
+      new BFiveService(store, new MockPersonaEngine(), writer, { ...GROUP_A, mockReplyDelayMs: 0 }),
       new TokenSigner('test-secret'),
     );
     const { auth, user } = await signUp(app);

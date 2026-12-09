@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { TokenSigner } from './auth.js';
@@ -8,7 +9,8 @@ import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { REPORT_REASONS } from './domain/report.js';
 import { SAFETY_TIPS } from './domain/safety.js';
 import type { Question } from './domain/types.js';
-import { messageDto, recommendationDto, roomDto, userDto } from './serialize.js';
+import { SCALE_MAX, SCALE_MIN, SURVEY_PHASES, SURVEY_QUESTIONS, SURVEY_RANGES, PHASE_ITEMS, type SurveyRange } from './domain/survey.js';
+import { meDto, messageDto, recommendationDto, roomDto } from './serialize.js';
 import { HttpError, OPENER_MAX, type BFiveService } from './service.js';
 
 type Authed = Request & { user: User };
@@ -26,7 +28,14 @@ const answerSchema = z.object({
 export function createApp(
   service: BFiveService,
   signer: TokenSigner,
-  { corsOrigins = (process.env.CORS_ORIGIN ?? '*').split(',').map((o) => o.trim()) }: { corsOrigins?: string[] } = {},
+  {
+    corsOrigins = (process.env.CORS_ORIGIN ?? '*').split(',').map((o) => o.trim()),
+    adminToken = null,
+  }: {
+    corsOrigins?: string[];
+    /** 관리자 설문 결과 API 토큰. null이면 관리자 API는 404 */
+    adminToken?: string | null;
+  } = {},
 ) {
   const allowAll = corsOrigins.includes('*');
   const app = express();
@@ -39,7 +48,7 @@ export function createApp(
     if (allowAll) res.setHeader('Access-Control-Allow-Origin', '*');
     else if (origin && corsOrigins.includes(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Admin-Token');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') return void res.sendStatus(204);
     next();
@@ -66,6 +75,15 @@ export function createApp(
       .catch(next);
   };
 
+  /** 관리자 토큰 확인: 길이와 상관없이 같은 시간에 비교하도록 해시끼리 비교한다 */
+  const adminOnly = (req: Request, _res: Response, next: NextFunction) => {
+    if (!adminToken) return next(new HttpError(404, 'not_found', '없는 경로예요.'));
+    const given = String(req.headers['x-admin-token'] ?? '');
+    const digest = (v: string) => createHash('sha256').update(v).digest();
+    if (!timingSafeEqual(digest(given), digest(adminToken))) return next(new HttpError(401, 'unauthorized', '관리자 토큰이 올바르지 않아요.'));
+    next();
+  };
+
   // -------------------------------------------------------------- public
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
@@ -80,6 +98,8 @@ export function createApp(
       maxOpenerLength: OPENER_MAX,
       safetyTips: SAFETY_TIPS,
       reportReasons: REPORT_REASONS,
+      // 설문 문항·단계별 문항·척도 (화면은 같은 내용을 frontend/src/lib/survey.ts에 둔다)
+      survey: { questions: SURVEY_QUESTIONS, phaseItems: PHASE_ITEMS, scale: { min: SCALE_MIN, max: SCALE_MAX } },
     });
   });
 
@@ -90,7 +110,7 @@ export function createApp(
         .object({ nickname: z.string(), animal: z.string(), password: z.string(), gender: z.string().optional() })
         .parse(req.body);
       const user = await service.createUser(body.nickname, body.animal, body.password, body.gender ?? '');
-      res.status(201).json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
+      res.status(201).json({ user: meDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
 
@@ -99,7 +119,7 @@ export function createApp(
     wrap(async (req, res) => {
       const body = z.object({ nickname: z.string(), password: z.string() }).parse(req.body);
       const user = await service.login(body.nickname, body.password);
-      res.json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
+      res.json({ user: meDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
 
@@ -110,7 +130,7 @@ export function createApp(
     wrap(async (req, res) => {
       // 카드 내용은 본인에게 돌려주지 않는다. 만들었는지, 첫마디를 썼는지만 알린다
       const persona = await service.store.getPersona(req.user.id);
-      res.json({ user: userDto(req.user), hasPersona: Boolean(persona), hasOpener: Boolean(persona?.opener) });
+      res.json({ user: meDto(req.user), hasPersona: Boolean(persona), hasOpener: Boolean(persona?.opener) });
     }),
   );
 
@@ -327,6 +347,50 @@ export function createApp(
     wrap(async (req, res) => {
       await service.leave(req.user, String(req.params.id));
       res.status(204).end();
+    }),
+  );
+
+  // -------------------------------------------------------------- 설문 (불확실성 감소 이론, A/B 실험)
+  // 이 매칭(대화방)에서 지금 띄울 설문 단계
+  app.get(
+    '/api/rooms/:id/survey',
+    authed,
+    wrap(async (req, res) => {
+      res.json(await service.surveyStatus(req.user, String(req.params.id)));
+    }),
+  );
+
+  // 설문 응답 또는 건너뛰기. 그 단계에 없는 문항은 무시하고 null로 저장한다
+  const score = z.number().int().min(SCALE_MIN).max(SCALE_MAX).nullish();
+  app.post(
+    '/api/rooms/:id/survey',
+    authed,
+    wrap(async (req, res) => {
+      const body = z
+        .object({
+          phase: z.enum(SURVEY_PHASES as unknown as [string, ...string[]]),
+          skipped: z.boolean().default(false),
+          q1: score,
+          q2: score,
+          q3: score,
+          q4: score,
+        })
+        .parse(req.body);
+      const status = await service.submitSurvey(req.user, String(req.params.id), {
+        ...body,
+        phase: body.phase as (typeof SURVEY_PHASES)[number],
+      });
+      res.status(201).json(status);
+    }),
+  );
+
+  // 관리자: 설문 결과 집계 (ADMIN_TOKEN을 설정했을 때만)
+  app.get(
+    '/api/admin/survey/summary',
+    adminOnly,
+    wrap(async (req, res) => {
+      const range = z.enum(SURVEY_RANGES as unknown as [string, ...string[]]).default('all').parse(req.query.range ?? undefined);
+      res.json(await service.surveySummary(range as SurveyRange));
     }),
   );
 

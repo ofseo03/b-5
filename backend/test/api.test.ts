@@ -12,6 +12,9 @@ import { PgStore } from '../src/store/pgStore.js';
 import type { Store } from '../src/store/store.js';
 import { ANSWERS, CARD, HONG, REFINE_QUESTION, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
 
+/** 기존 흐름(토키 먼저) 테스트는 설문 실험 A그룹으로 고정한다. B그룹은 survey.test.ts에서 따로 확인한다 */
+const GROUP_A = { assignGroup: () => 'A' as const };
+
 /**
  * 같은 API 시나리오를 두 저장소에서 돌린다.
  * PostgreSQL은 TEST_DATABASE_URL이 있을 때만 (database/ 마이그레이션과 시드가 적용된 테스트 DB).
@@ -39,7 +42,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     await reset?.();
     await store?.close();
     store = makeStore();
-    app = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+    app = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
   });
 
   afterAll(async () => {
@@ -49,7 +52,8 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
   describe('익명 온보딩', () => {
     it('닉네임·동물 캐릭터·성별로 시작한다', async () => {
       const { user } = await signUp(app);
-      expect(Object.keys(user).sort()).toEqual(['animal', 'gender', 'id', 'nickname']);
+      // 본인 응답에는 설문 실험 그룹이 함께 온다 (화면 흐름이 그룹에 따라 달라진다)
+      expect(Object.keys(user).sort()).toEqual(['animal', 'gender', 'group', 'id', 'nickname']);
       expect((user as { gender?: string }).gender).toBe('female');
     });
 
@@ -203,7 +207,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
 
     it('답변이 불명확하면 꼬리 질문이 끼어들고, 답하면 다음 질문으로 진행한다', async () => {
       const followUpApp = createApp(
-        new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriterWithFollowUp()),
+        new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriterWithFollowUp(), GROUP_A),
         new TokenSigner('t'),
       );
       const { auth } = await signUp(followUpApp);
@@ -664,7 +668,7 @@ describe('로그인 시도 제한 (시간)', () => {
   it('15분이 지나면 다시 시도할 수 있다', async () => {
     let now = new Date('2026-12-01T00:00:00Z');
     const app = createApp(
-      new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { now: () => now }),
+      new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { ...GROUP_A, now: () => now }),
       new TokenSigner('t'),
     );
     await signUp(app, '시간수달');
@@ -681,6 +685,7 @@ describe('하루 프로필 제한', () => {
   it('하루 한도만큼만 넘길 수 있고, 다시 보기로는 늘지 않으며, 다음 날(KST) 다시 채워진다', async () => {
     let now = new Date('2026-12-01T14:00:00Z'); // KST 23:00
     const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), {
+      ...GROUP_A,
       mockReplyDelayMs: 0,
       dailySwipeLimit: 3,
       now: () => now,
@@ -711,7 +716,7 @@ describe('하루 프로필 제한', () => {
   });
 
   it('한도가 0이면 제한이 없다 (daily: null)', async () => {
-    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), GROUP_A), new TokenSigner('t'));
     const { auth } = await onboard(app);
     const { body } = await request(app).get('/api/recommendations').set(auth).expect(200);
     expect(body.daily).toBeNull();
@@ -732,7 +737,7 @@ describe('가드레일', () => {
       },
     };
     const llmRequests: unknown[] = [];
-    const service = new BFiveService(store, new MockPersonaEngine(), makeCardWriter(llmRequests), { mockReplyDelayMs: 0, moderator });
+    const service = new BFiveService(store, new MockPersonaEngine(), makeCardWriter(llmRequests), { ...GROUP_A, mockReplyDelayMs: 0, moderator });
     const app = createApp(service, new TokenSigner('t'));
     const me = await onboard(app);
     await request(app).put('/api/me/opener').set(me.auth).send({ text: '나쁜말 첫마디' }).expect(200);
@@ -774,14 +779,14 @@ describe('가드레일', () => {
   });
 
   it('메타 정보에 안전 수칙이 있다', async () => {
-    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), GROUP_A), new TokenSigner('t'));
     const { body } = await request(app).get('/api/meta').expect(200);
     expect(body.safetyTips.length).toBeGreaterThan(3);
     expect(body.roleNotice).toBeUndefined();
   });
 
   it('위치·공유·그룹 관련 경로가 없다', async () => {
-    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), GROUP_A), new TokenSigner('t'));
     const { auth } = await signUp(app);
     for (const path of ['/api/nearby', '/api/location', '/api/share', '/api/rooms/x/invite', '/api/groups']) {
       await request(app).get(path).set(auth).expect(404);
