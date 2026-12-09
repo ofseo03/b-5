@@ -202,10 +202,10 @@ describe('채팅방', () => {
     await expect(newRoom(HONG, me)).rejects.toThrow(/chat_rooms_one_open_pair/);
   });
 
-  it('페르소나 모의 대화는 initiator만, 최대 5회', async () => {
+  it('토키 모의 대화는 initiator만, 최대 5회', async () => {
     const me = await newUser();
     const room = await newRoom(me, HONG);
-    await expect(say(room.id, HONG, '내가 왜 내 페르소나랑?')).rejects.toThrow(/only the initiator/);
+    await expect(say(room.id, HONG, '내가 왜 내 토키랑?')).rejects.toThrow(/only the initiator/);
     for (let i = 0; i < 5; i++) {
       await say(room.id, me, `안녕 ${i}`);
       await personaSays(room.id, `반가워요 ${i}`);
@@ -221,7 +221,7 @@ describe('채팅방', () => {
     await say(room.id, me, '주말엔 뭐 하세요?');
     await db.query(
       `INSERT INTO messages (room_id, sender_type, phase, kind, audience_id, body)
-       VALUES ($1, 'system', 'persona', 'notice', $2, '지금은 상대의 AI 페르소나와 대화 중이에요.')`,
+       VALUES ($1, 'system', 'persona', 'notice', $2, '지금은 상대의 AI 토키와 대화 중이에요.')`,
       [room.id, me],
     );
     await personaSays(room.id, '산책을 자주 해요.');
@@ -250,7 +250,7 @@ describe('채팅방', () => {
 
     await say(room.id, HONG, '안녕하세요!', 'real');
     await say(room.id, me, '반가워요', 'real');
-    await expect(say(room.id, me, '페르소나에게', 'persona')).rejects.toThrow(/persona phase is over/);
+    await expect(say(room.id, me, '토키에게', 'persona')).rejects.toThrow(/persona phase is over/);
     await expect(db.query("UPDATE chat_rooms SET mode = 'persona', real_started_at = NULL WHERE id = $1", [room.id])).rejects.toThrow(
       /cannot go back/,
     );
@@ -310,7 +310,7 @@ describe('세션 버전 · 온보딩 진행 상태', () => {
   });
 });
 
-describe('페르소나 구체화 대화', () => {
+describe('토키 구체화 대화', () => {
   const ask = (user, turn, question = '요즘 새로 해 보고 싶은 게 있나요?') =>
     db.query(`INSERT INTO persona_refinements (user_id, turn, section, question) VALUES ($1, $2, 'hobbies', $3)`, [user, turn, question]);
   const reply = (user, turn, text = '등산을 시작해 보고 싶어요') =>
@@ -356,7 +356,7 @@ describe('페르소나 구체화 대화', () => {
   });
 });
 
-describe('페르소나 첫마디', () => {
+describe('토키 첫마디', () => {
   it('80자까지 저장하고, 빈 문자열은 저장할 수 없다. 가상 프로필은 모두 첫마디가 있다', async () => {
     const me = await newUser();
     await newPersona(me, ['카페 탐방'], ['배려']);
@@ -379,7 +379,7 @@ describe('페르소나 첫마디', () => {
 });
 
 describe('위험·욕설 표현 플래그', () => {
-  it('플래그를 기록하면 페르소나에 표시가 남는다', async () => {
+  it('플래그를 기록하면 토키에 표시가 남는다', async () => {
     const me = await newUser();
     await newPersona(me, ['카페 탐방'], ['배려']);
     const room = await newRoom(me, HONG);

@@ -346,7 +346,7 @@ export class PgStore implements Store {
     return rows[0].blocked;
   }
 
-  // 페르소나 표시(flag_count, flagged_at)는 DB 트리거가 올린다 (마이그레이션 012)
+  // 토키 표시(flag_count, flagged_at)는 DB 트리거가 올린다 (마이그레이션 012)
   async addModerationFlag(f: NewModerationFlag) {
     await this.q('INSERT INTO moderation_flags (user_id, room_id, message_id, source, categories) VALUES ($1, $2, $3, $4, $5)', [
       f.userId,

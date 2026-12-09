@@ -228,8 +228,8 @@ export function Onboarding({
           className={`hero nav-content${snapping ? ' nav-content--snap' : ''}`}
           style={{ transform: `translateX(${snapping ? 0 : heroDx}px)` }}
         >
-          <h1 className="hero__title">B-Five</h1>
-          <p className="hero__sub">페르소나부터 만나는 새로운 시작</p>
+          <h1 className="hero__title">똑똑</h1>
+          <p className="hero__sub">토키부터 만나는 새로운 시작</p>
           <p
             className="muted small hero__hint"
             style={{ opacity: navDx === 0 || snapping ? 1 : Math.max(0, 1 - Math.abs(navDx) / 50) }}
@@ -470,7 +470,7 @@ export function Onboarding({
 
         {serverError && <p className="field__help field__help--error">{serverError}</p>}
         <button className="btn btn--primary btn--block" type="submit" disabled={!canSignUp || busy}>
-          다음: 페르소나 질문
+          다음: 토키 질문
         </button>
       </form>
     </main>

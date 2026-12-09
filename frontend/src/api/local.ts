@@ -35,13 +35,13 @@ export function kstDay(date = new Date()): string {
   return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 const TEXT_MAX = 200;
-/** 페르소나 첫마디 길이 (서버 OPENER_MAX와 같음) */
+/** 토키 첫마디 길이 (서버 OPENER_MAX와 같음) */
 export const OPENER_MAX = 80;
-/** 첫마디를 아직 쓰지 않았을 때 페르소나가 건네는 기본 인사 (서버 DEFAULT_OPENER와 같음) */
+/** 첫마디를 아직 쓰지 않았을 때 토키가 건네는 기본 인사 (서버 DEFAULT_OPENER와 같음) */
 export const DEFAULT_OPENER = '안녕하세요! 만나서 반가워요 🙂';
 /** 데모: 내가 말을 건 방에 처음 띄우는 안내 (서버 swipe와 같은 문구) */
 const PERSONA_NOTICE =
-  "지금은 상대의 AI 페르소나와 대화 중이에요. AI 페르소나는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 나만 볼 수 있어요.";
+  "지금은 상대의 AI 토키와 대화 중이에요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 나만 볼 수 있어요.";
 
 /**
  * 브라우저 안에서만 동작하는 데모용 데이터 계층.
@@ -236,7 +236,7 @@ export class LocalApi implements Api {
   }
 
   /**
-   * 데모: 가상 프로필 한 명이 내 AI 페르소나와 미리 대화한 뒤 실제 대화를 요청해 온 방을 한 번 만든다.
+   * 데모: 가상 프로필 한 명이 내 AI 토키와 미리 대화한 뒤 실제 대화를 요청해 온 방을 한 번 만든다.
    * (서버에서는 다른 사용자가 '대화하기'를 누르면 생기는 방. 대화를 보고 밀어서 수락·거절한다)
    */
   private seedDemoRequest() {
@@ -306,7 +306,7 @@ export class LocalApi implements Api {
       return null;
     }
     const target = getMockProfile(targetId)!;
-    // 방이 열리면 안내를 띄우고, 상대의 AI 페르소나가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)
+    // 방이 열리면 안내를 띄우고, 상대의 AI 토키가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)
     const room =
       this.state.rooms.find((r) => r.partnerId === targetId) ??
       addMessages(
@@ -339,7 +339,7 @@ export class LocalApi implements Api {
     if (!body) throw new ApiError(422, 'invalid_message', '메시지를 입력해 주세요.');
 
     if (room.mode === 'persona') {
-      if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '페르소나와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new ApiError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }
@@ -422,11 +422,11 @@ export class LocalApi implements Api {
   private simulatePartner(roomId: string, text: string) {
     const room = this.requireRoom(roomId);
     const profile = getMockProfile(room.partnerId)!;
-    // 실제 대화에서 상대가 보낸 말만 센다 (요청받은 방의 페르소나 대화는 빼고)
+    // 실제 대화에서 상대가 보낸 말만 센다 (요청받은 방의 토키 대화는 빼고)
     const count = room.messages.filter((m) => m.sender === 'partner' && m.phase === 'real').length;
     const line =
       room.role === 'partner' && count === 0
-        ? '수락해 주셔서 고마워요! 페르소나랑 이야기해 보니 실제로도 궁금했어요 🙂'
+        ? '수락해 주셔서 고마워요! 토키랑 이야기해 보니 실제로도 궁금했어요 🙂'
         : simulatePartnerReply(profile, text, room.role === 'partner' ? Math.max(1, count) : count);
     this.later(() => {
       if (!this.state.rooms.some((r) => r.id === roomId)) return;
@@ -505,7 +505,7 @@ export class LocalApi implements Api {
   }
 }
 
-/** 내 카드로 답하는 데모 페르소나 (가상 프로필과 같은 규칙 기반 응답을 쓴다) */
+/** 내 카드로 답하는 데모 토키 (가상 프로필과 같은 규칙 기반 응답을 쓴다) */
 function asProfile(user: UserProfile): MockProfile {
   const hobbies = user.persona.hobbies;
   const intro = hobbies.length ? `${hobbies.slice(0, 2).join('이랑 ')} 좋아해요.` : '';

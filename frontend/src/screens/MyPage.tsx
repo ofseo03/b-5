@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { GuideHelpButton, GuideTour } from '../components/GuideTour';
+import { ME_STEPS } from '../components/guideSteps';
 import { ProfileAvatar, ExplorePeek, Notice, Sheet, StarDust } from '../components/ui';
+import { markGuideSeen, shouldShowGuide } from '../lib/guide';
 import { avatarTint } from '../data/photos';
 import {
   DRAG_SLOP,
@@ -27,6 +30,7 @@ export function MyPage({
   onBack,
   onReset,
   onRefine,
+  onReplayGuide,
   loadBlocks,
   onUnblock,
   accounts,
@@ -46,9 +50,13 @@ export function MyPage({
   /** 아래로 스와이프하면 둘러보기로 돌아간다 */
   onBack: () => void;
   onReset: () => void;
-  /** 페르소나 구체화 대화 열기 */
+  /** 토키 구체화 대화 열기 */
   onRefine: () => void;
+  /** 사용법 가이드를 처음부터 다시 본다 (둘러보기로 이동해 연습 카드부터) */
+  onReplayGuide: () => void;
 }) {
+  /** 처음 들어올 때 한 번: 내 카드 화면 사용법 */
+  const [showGuide, setShowGuide] = useState(() => shouldShowGuide('me'));
   const [confirm, setConfirm] = useState(false);
   const [themePref, setThemePrefState] = useState<ThemePref>(() => getThemePref());
   useEffect(() => {
@@ -206,6 +214,7 @@ export function MyPage({
         }
       }}
     >
+      <GuideHelpButton tour="me-help" onClick={() => setShowGuide(true)} />
       {dragging && (
         <div
           className={`nav-preview nav-preview--top nav-preview--fixed${navReady ? ' is-ready' : ''}`}
@@ -236,7 +245,7 @@ export function MyPage({
           <h2 className="my-profile__name">{nickname}</h2>
         </div>
 
-        <div className="theme-picker">
+        <div className="theme-picker" data-tour="me-theme">
           <span className="theme-picker__label" id="theme-picker-label">
             화면 테마
           </span>
@@ -260,21 +269,30 @@ export function MyPage({
         </div>
 
         <div className="bottom-actions bottom-actions--stack">
-          <button className="btn btn--primary btn--block" onClick={onRefine}>
-            🐾 페르소나와 더 이야기하기
+          <button className="btn btn--primary btn--block" data-tour="me-refine" onClick={onRefine}>
+            토키와 더 이야기하기
+          </button>
+          <button className="btn btn--ghost btn--block" data-tour="me-guide" onClick={onReplayGuide}>
+            사용법 다시 보기
           </button>
           <button className="btn btn--ghost btn--block" onClick={openBlocks}>
-            🚫 차단한 사람
+            차단한 사람
           </button>
           {accounts && (
             <button className="btn btn--ghost btn--block" onClick={openPw}>
-              🔑 비밀번호 바꾸기
+              비밀번호 바꾸기
             </button>
           )}
           <button className="btn btn--danger-ghost btn--block" onClick={() => setConfirm(true)}>
             모든 데이터 지우고 처음부터
           </button>
-          <button type="button" className="round-close" onClick={onBack} aria-label="닫고 프로필 둘러보기로 돌아가기">
+          <button
+            type="button"
+            className="round-close"
+            data-tour="me-close"
+            onClick={onBack}
+            aria-label="닫고 프로필 둘러보기로 돌아가기"
+          >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
               <line x1="6" y1="6" x2="18" y2="18" />
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -282,6 +300,16 @@ export function MyPage({
           </button>
         </div>
       </div>
+
+      <GuideTour
+        open={showGuide}
+        steps={ME_STEPS}
+        label="내 카드 화면 사용법"
+        onClose={() => {
+          markGuideSeen('me');
+          setShowGuide(false);
+        }}
+      />
 
       <Sheet open={blocksOpen} title="차단한 사람" onClose={() => setBlocksOpen(false)}>
         {blocks === null && !blocksError && <p className="muted center">불러오는 중…</p>}
@@ -347,7 +375,7 @@ export function MyPage({
       </Sheet>
 
       <Sheet open={confirm} title="모든 데이터를 지울까요?" onClose={() => setConfirm(false)}>
-        <p>닉네임, 페르소나 카드, 스와이프 기록, 모든 대화방이 삭제돼요.</p>
+        <p>닉네임, 토키 카드, 스와이프 기록, 모든 대화방이 삭제돼요.</p>
         <div className="bottom-actions bottom-actions--stack">
           <button className="btn btn--danger btn--block" onClick={onReset}>
             모두 지우기

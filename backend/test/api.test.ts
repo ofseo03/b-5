@@ -168,7 +168,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
   });
 
-  describe('가입 질문 · 페르소나 (순차 온보딩)', () => {
+  describe('가입 질문 · 토키 (순차 온보딩)', () => {
     it('질문은 자유 서술 전용이고, 텍스트 없는 답변은 거절한다', async () => {
       // 질문 DTO에 선택지 관련 필드가 없다
       const meta = await request(app).get('/api/meta').expect(200);
@@ -245,7 +245,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
   });
 
-  describe('페르소나 구체화 대화', () => {
+  describe('토키 구체화 대화', () => {
     const refine = (auth: Record<string, string>) => request(app).get('/api/me/refine').set(auth);
     const ask = (auth: Record<string, string>) => request(app).post('/api/me/refine/question').set(auth);
     const reply = (auth: Record<string, string>, text: string) => request(app).post('/api/me/refine/answer').set(auth).send({ text });
@@ -317,7 +317,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
   });
 
-  describe('페르소나 첫마디', () => {
+  describe('토키 첫마디', () => {
     const setOpener = (auth: object, text: string) => request(app).put('/api/me/opener').set(auth).send({ text });
 
     it('카드를 만든 뒤에 1~80자로 쓴다', async () => {
@@ -331,7 +331,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect((await request(app).get('/api/me').set(auth)).body.hasOpener).toBe(true);
     });
 
-    it('상대가 Yes를 누르면 내 페르소나가 내가 쓴 첫마디로 대화를 시작한다 (횟수에 들어가지 않는다)', async () => {
+    it('상대가 Yes를 누르면 내 토키가 내가 쓴 첫마디로 대화를 시작한다 (횟수에 들어가지 않는다)', async () => {
       const owner = await onboard(app, '첫마디 쓴 곰', 'female');
       await setOpener(owner.auth, '안녕하세요! 요즘 어떤 영화 보세요?').expect(200);
       const me = await onboard(app, '말 거는 수달');
@@ -358,7 +358,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
   });
 
   describe('위험·욕설 표현 플래그 (저장소)', () => {
-    it('플래그를 기록하면 페르소나에 표시된다', async () => {
+    it('플래그를 기록하면 토키에 표시된다', async () => {
       const me = await onboard(app);
       const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true });
       const sent = await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: '안녕하세요' }).expect(201);
@@ -413,7 +413,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(forFemale.map((x: { profile: { id: string } }) => x.profile.id)).toContain(male.user.id);
     });
 
-    it('No는 목록에서 빠지고, 다시 보기로 되돌린다. Yes는 페르소나 대화방을 연다', async () => {
+    it('No는 목록에서 빠지고, 다시 보기로 되돌린다. Yes는 토키 대화방을 연다', async () => {
       const { auth } = await onboard(app);
       await request(app).post('/api/swipes').set(auth).send({ targetId: YOUNGHEE, liked: false }).expect(201);
       let ids = (await request(app).get('/api/recommendations').set(auth)).body.items.map((x: { profile: { id: string } }) => x.profile.id);
@@ -428,7 +428,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
   });
 
-  describe('채팅: 페르소나 모의 대화 → 같은 방에서 실제 대화', () => {
+  describe('채팅: 토키 모의 대화 → 같은 방에서 실제 대화', () => {
     async function openRoom() {
       const me = await onboard(app);
       const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true });
@@ -437,7 +437,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     const send = (auth: object, roomId: string, text: string, extra: object = {}) =>
       request(app).post(`/api/rooms/${roomId}/messages`).set(auth).send({ text, ...extra });
 
-    it('페르소나와 최대 5회, 이후에는 막힌다', async () => {
+    it('토키와 최대 5회, 이후에는 막힌다', async () => {
       const { me, roomId } = await openRoom();
       for (let i = 0; i < 5; i++) {
         const res = await send(me.auth, roomId, `안녕하세요 ${i}`).expect(201);
@@ -469,12 +469,12 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await send(me.auth, roomId, '요즘 어떤 영화 보세요?').expect(201);
       await send(me.auth, roomId, '주말엔 카페 가요').expect(201);
 
-      // 상대(페르소나 주인)는 방 목록에도, 방 조회에도 나오지 않는다
+      // 상대(토키 주인)는 방 목록에도, 방 조회에도 나오지 않는다
       expect((await request(app).get('/api/rooms').set(other.auth)).body.items).toEqual([]);
       await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(404);
       await send(other.auth, roomId, '끼어들기').expect(404);
 
-      // '대화하기' = 요청. 상대 목록에 요청이 나타나고, 그동안의 페르소나 대화를 볼 수 있다 (나만 보는 안내는 빼고)
+      // '대화하기' = 요청. 상대 목록에 요청이 나타나고, 그동안의 토키 대화를 볼 수 있다 (나만 보는 안내는 빼고)
       const sw = await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
       expect(sw.body.room).toMatchObject({ id: roomId, mode: 'persona' });
       expect(sw.body.room.realRequestedAt).toEqual(expect.any(Number));
@@ -488,7 +488,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(peek.body.messages.some((m: { ownerOnly: boolean }) => m.ownerOnly)).toBe(false);
       expect(pending.body.items[0].lastMessage).toMatchObject({ sender: 'persona' });
       await send(other.auth, roomId, '수락 전에 끼어들기').expect(403);
-      // 요청 중에도 initiator는 페르소나와 계속 대화할 수 있고, 그 대화도 상대에게 보인다
+      // 요청 중에도 initiator는 토키와 계속 대화할 수 있고, 그 대화도 상대에게 보인다
       await send(me.auth, roomId, '요청 보낸 뒤 한마디').expect(201);
       const again = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
       expect(again.body.messages.map((m: { text: string }) => m.text)).toContain('요청 보낸 뒤 한마디');
@@ -504,7 +504,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(texts).toContain('주말엔 카페 가요');
       expect(seen.body.messages.some((m: { ownerOnly: boolean }) => m.ownerOnly)).toBe(false);
       expect(seen.body.messages.at(-1).kind).toBe('transition');
-      // 상대 입장에서 내가 보낸 말은 partner, 페르소나 답은 persona
+      // 상대 입장에서 내가 보낸 말은 partner, 토키 답은 persona
       expect(seen.body.messages.find((m: { text: string }) => m.text === '주말엔 카페 가요').sender).toBe('partner');
 
       await send(other.auth, roomId, '안녕하세요!').expect(201);
@@ -549,7 +549,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(all.at(-1).sender).toBe('partner');
     });
 
-    it('페르소나를 만들지 않은 계정은 Yes/No를 보낼 수 없다', async () => {
+    it('토키를 만들지 않은 계정은 Yes/No를 보낼 수 없다', async () => {
       const noPersona = await signUp(app, '카드 없는 곰');
       const res = await request(app).post('/api/swipes').set(noPersona.auth).send({ targetId: HONG, liked: true }).expect(409);
       expect(res.body.error.code).toBe('persona_required');
@@ -560,7 +560,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const other = await onboard(app, '책 읽는 곰', 'female');
       const ok = (await request(app).post('/api/swipes').set(other.auth).send({ targetId: me.user.id, liked: true })).body.room;
       await request(app).post(`/api/rooms/${ok.id}/switch`).set(other.auth).expect(200);
-      // 예전 데이터처럼 페르소나 없는 계정이 연 방을 저장소에 직접 만든다
+      // 예전 데이터처럼 토키 없는 계정이 연 방을 저장소에 직접 만든다
       const noPersona = await signUp(app, '카드 없는 곰');
       const broken = await store.createRoom(noPersona.user.id, me.user.id);
       await store.requestRealChat(broken.id, noPersona.user.id);
@@ -601,7 +601,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
 
     it('차단하면 방이 닫히고, 서로 추천에 나오지 않으며, 다시 이어질 수 없다', async () => {
       const { me, other, roomId } = await realRoom();
-      // 페르소나 주인(partner)도 실제 대화가 시작된 방에서 상대를 차단할 수 있다
+      // 토키 주인(partner)도 실제 대화가 시작된 방에서 상대를 차단할 수 있다
       await request(app).post('/api/blocks').set(other.auth).send({ targetId: me.user.id }).expect(204);
 
       for (const who of [me, other]) {
@@ -759,7 +759,7 @@ describe('하루 프로필 제한', () => {
 });
 
 describe('가드레일', () => {
-  it('위험·욕설 표현으로 판정된 글은 막지 않고 플래그만 남기며, 페르소나에 표시된다', async () => {
+  it('위험·욕설 표현으로 판정된 글은 막지 않고 플래그만 남기며, 토키에 표시된다', async () => {
     const store = new MemoryStore();
     const checked: string[] = [];
     const moderator = {

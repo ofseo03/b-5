@@ -30,13 +30,13 @@ describe('가입 질문', () => {
     }
   });
 
-  it('페르소나에 필요 없는 개인정보 질문(이름·나이·연락처·위치 등)이 없다', () => {
+  it('토키에 필요 없는 개인정보 질문(이름·나이·연락처·위치 등)이 없다', () => {
     const all = QUESTIONS.map((q) => `${q.title} ${q.helper ?? ''} ${q.textPlaceholder ?? ''}`).join(' ');
     expect(all).not.toMatch(/(이름이|실명을|나이|생년|전화|연락처를|이메일|주소를|사는 곳|거주|직장명|학교명|위치)/);
   });
 });
 
-describe('페르소나 카드', () => {
+describe('토키 카드', () => {
   const persona = buildPersona(sampleAnswers);
 
   it('5섹션(취미·성격·말투·가치관·이상형) 고정 형식을 갖춘다', () => {
@@ -99,7 +99,7 @@ describe('카드 일치도 (글자 n-gram TF-IDF)', () => {
   });
 });
 
-describe('AI 페르소나 답변', () => {
+describe('AI 토키 답변', () => {
   // 평가·상담성 질문을 정규식으로 걸러 안내를 끼워 넣지 않는다 (위험·욕설 표현만 서버에서 따로 표시)
   it.each(['이 사람과 잘될 확률은 어느 정도야?', '연애 상담 좀 해줘', '주말에 뭐 해요?', '안녕하세요!'])(
     '어떤 말에도 답변 글만 돌려준다: %s',
@@ -112,7 +112,7 @@ describe('AI 페르소나 답변', () => {
 });
 
 describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () => {
-  it('페르소나 모의 대화는 최대 5회', () => {
+  it('토키 모의 대화는 최대 5회', () => {
     expect(MAX_PERSONA_TURNS).toBe(5);
     let room = createRoom('mock-hong');
     expect(canTalkToPersona(room)).toBe(true);
@@ -127,7 +127,7 @@ describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () =>
     expect(visibleMessages(room, 'partner')).toHaveLength(0);
   });
 
-  it('실제 대화를 요청하면, 상대가 수락하기 전에도 페르소나 대화를 볼 수 있다 (나만 보는 안내는 빼고)', () => {
+  it('실제 대화를 요청하면, 상대가 수락하기 전에도 토키 대화를 볼 수 있다 (나만 보는 안내는 빼고)', () => {
     let room = createRoom('mock-hong');
     room = addMessages(
       room,
@@ -142,7 +142,7 @@ describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () =>
     expect(visibleMessages(requested, 'partner').map((m) => m.text)).toEqual(['안녕하세요! 반가워요', '주말엔 뭐 하세요?']);
   });
 
-  it('실제 대화로 전환해도 같은 방이며, 이후 양쪽 모두 페르소나 대화를 볼 수 있다', () => {
+  it('실제 대화로 전환해도 같은 방이며, 이후 양쪽 모두 토키 대화를 볼 수 있다', () => {
     let room = createRoom('mock-hong');
     room = addMessages(
       room,
@@ -164,7 +164,7 @@ describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () =>
   });
 });
 
-describe('페르소나 구체화 대화', () => {
+describe('토키 구체화 대화', () => {
   const card = { hobbies: ['카페 탐방'], personality: ['천천히 다가가는 편'], tone: '다정한 말투', values: ['배려'], ideal: '전시 보기' };
 
   it('추가 질문은 5개이고, 개인정보를 묻지 않는다', () => {

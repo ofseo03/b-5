@@ -16,7 +16,7 @@ type ChatItem = {
 };
 
 const TEXT_MAX = 200;
-const BOT_NAME = 'B-Five';
+const BOT_NAME = '똑똑';
 
 let seq = 0;
 const msgId = () => `qmsg-${Date.now()}-${++seq}`;
@@ -29,7 +29,7 @@ const isFollowUpId = (id: string) => /_more$/.test(id);
  * 왼쪽 버블로 질문이 오고, 아래 채팅 입력창으로 답한다.
  * 답변은 하나씩 백엔드로 전송되고, 백엔드 LLM(cardWriter)이
  * 섹션 작성 또는 꼬리 질문을 판단해 다음 스텝을 내려준다.
- * 모든 질문이 끝나면 페르소나 카드가 확정되고, 궤도가 완성 화면으로 돈다.
+ * 모든 질문이 끝나면 토키 카드가 확정되고, 궤도가 완성 화면으로 돈다.
  */
 export function Questionnaire({
   api,
@@ -46,7 +46,7 @@ export function Questionnaire({
   onBack: () => void;
   /** 카드 작성 완료 후 프로필 둘러보기로 이동 */
   onContinue: () => void;
-  /** 왼쪽에 표시할 페르소나 프로필 아바타 */
+  /** 왼쪽에 표시할 토키 프로필 아바타 */
   animal: AnimalId | null;
   /** 가입할 때 고른 사람 캐릭터 사진 (없으면 동물 캐릭터) */
   photo?: string | null;
@@ -203,7 +203,7 @@ export function Questionnaire({
           </span>
         </div>
         <h1 className="q-done__name">{nickname}</h1>
-        {!done && <p className="muted small">페르소나 카드를 완성하고 있어요…</p>}
+        {!done && <p className="muted small">토키 카드를 완성하고 있어요…</p>}
         <div className="hero__actions">
           <button className="btn btn--primary btn--block" disabled={!done} onClick={onContinue}>
             프로필 둘러보기

@@ -35,7 +35,7 @@ function connect(port: number, token: string) {
 const tick = () => new Promise((r) => setTimeout(r, 50));
 
 describe('실시간 전달 (WebSocket)', () => {
-  it('페르소나 단계 메시지는 요청 전에는 본인에게만, 요청 뒤에는 상대에게도 간다. 실제 대화 메시지는 두 사람 모두에게 간다', async () => {
+  it('토키 단계 메시지는 요청 전에는 본인에게만, 요청 뒤에는 상대에게도 간다. 실제 대화 메시지는 두 사람 모두에게 간다', async () => {
     const signer = new TokenSigner('test');
     const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 });
     const app = createApp(service, signer);
@@ -61,7 +61,7 @@ describe('실시간 전달 (WebSocket)', () => {
     expect(b.events.some((e) => e.type === 'room')).toBe(true);
     expect(b.events.filter((e) => e.type === 'message')).toEqual([]);
 
-    // 요청한 뒤에 이어지는 페르소나 대화는 상대에게도 실시간으로 간다 (내 말, 상대 페르소나의 답)
+    // 요청한 뒤에 이어지는 토키 대화는 상대에게도 실시간으로 간다 (내 말, 상대 토키의 답)
     await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: '주말엔 뭐 하세요?' });
     await tick();
     expect(b.events.filter((e) => e.type === 'message').map((e) => e.message?.sender)).toEqual(['partner', 'persona']);

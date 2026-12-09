@@ -18,7 +18,7 @@ export interface User {
 
 export interface Persona extends PersonaCard {
   intro?: string | null;
-  /** 페르소나가 상대에게 건넬 첫마디 (주인이 직접 쓴다). 아직 안 썼으면 null */
+  /** 토키가 상대에게 건넬 첫마디 (주인이 직접 쓴다). 아직 안 썼으면 null */
   opener?: string | null;
   /** 위험·욕설 표현으로 플래그된 횟수 (조정 API 판정) */
   flagCount?: number;

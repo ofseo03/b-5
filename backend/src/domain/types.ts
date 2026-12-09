@@ -26,7 +26,7 @@ export interface Animal {
   color: string;
 }
 
-/** 대화 말투 스타일 (페르소나 응답 톤 결정) */
+/** 대화 말투 스타일 (토키 응답 톤 결정) */
 export type ToneStyle = 'warm' | 'calm' | 'playful' | 'polite';
 
 export interface Question {
@@ -44,7 +44,7 @@ export interface Answer {
 }
 
 /**
- * 페르소나 카드: 취미 · 성격 · 말투 · 가치관 · 이상형.
+ * 토키 카드: 취미 · 성격 · 말투 · 가치관 · 이상형.
  * 가입 질문 6개의 답변을 분석해 카드 작성 에이전트(LLM)가 채운다.
  * - 취미·성격은 답변이 쌓일수록 추가된다
  * - 이상형은 "마음 맞는 사람과 보내고 싶은 하루" 답변 원문
@@ -101,7 +101,7 @@ export interface ChatRoom {
   id: string;
   partnerId: string;
   mode: 'persona' | 'real';
-  /** 페르소나에게 보낸 메시지 수 (최대 MAX_PERSONA_TURNS) */
+  /** 토키에게 보낸 메시지 수 (최대 MAX_PERSONA_TURNS) */
   personaTurns: number;
   messages: ChatMessage[];
   createdAt: number;
