@@ -1,6 +1,6 @@
 import pg from 'pg';
 import request from 'supertest';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { TokenSigner } from '../src/auth.js';
 import { hasAssertiveLabel } from '../src/domain/safety.js';
@@ -242,6 +242,29 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
         const res = await answerOnboarding(followUpApp, auth, answer).expect(200);
         if (answer.questionId === 'ideal') expect(res.body.step).toBe('done');
       }
+    });
+
+    it('꼬리 질문에 답하면 처음 답변도 함께 카드 작성기에 넘어간다 (처음 답변의 내용이 카드에서 빠지지 않게)', async () => {
+      const requests: Array<{ system?: string; messages?: Array<{ content: string }> }> = [];
+      const followUpApp = createApp(
+        new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriterWithFollowUp(requests)),
+        new TokenSigner('t'),
+      );
+      const { auth } = await signUp(followUpApp);
+      await answerOnboarding(followUpApp, auth, { questionId: 'weekend', text: '클라이밍이랑… 또 하나 있는데 설명하기 어려워요' }).expect(200);
+      await answerOnboarding(followUpApp, auth, { questionId: 'weekend_more', text: '도자기 공방에 다녀요' }).expect(200);
+
+      const [first, second] = requests;
+      // 처음 답변 차례에는 앞선 답변이 없다
+      expect(first.messages![0].content).not.toContain('## 앞선 답변');
+      // 꼬리 질문 답변 차례: 원래 질문·처음 답변 + 꼬리 질문·이번 답변이 모두 들어간다
+      const prompt = second.messages![0].content;
+      expect(prompt).toContain('## 앞선 질문\n쉬는 날엔 주로 어떻게 보내요?');
+      expect(prompt).toContain('## 앞선 답변\n클라이밍이랑… 또 하나 있는데 설명하기 어려워요');
+      expect(prompt).toContain('## 꼬리 질문 (weekend_more)\n그중 요즘 가장 빠져 있는 건 뭐예요?');
+      expect(prompt).toContain('## 사용자의 답변\n도자기 공방에 다녀요');
+      expect(second.system).toContain('앞선 답변과 이번 답변을 함께 보고');
+      expect(first.system).not.toContain('앞선 답변과 이번 답변을 함께 보고');
     });
   });
 
@@ -547,6 +570,49 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await send(me.auth, roomId, '반가워요').expect(201);
       const all = (await request(app).get(`/api/rooms/${roomId}`).set(me.auth)).body.messages;
       expect(all.at(-1).sender).toBe('partner');
+    });
+
+    it("AI 페르소나의 답장을 기다리는 중에 '대화하기'를 눌러도, 답장이 저장된 뒤에 실제 대화로 넘어간다", async () => {
+      // 답장을 늦게 주는 엔진: release를 부를 때까지 답하지 않는다
+      let release: ((text: string) => void) | undefined;
+      const slow = { name: 'slow', reply: () => new Promise<string>((resolve) => (release = resolve)) };
+      const slowApp = createApp(new BFiveService(store, slow, makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+      const me = await onboard(slowApp);
+      const roomId = (await request(slowApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true })).body.room.id as string;
+
+      const sending = request(slowApp).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '주말엔 뭐 하세요?' }).then((r) => r);
+      await vi.waitFor(() => expect(release).toBeDefined());
+      const switching = request(slowApp).post(`/api/rooms/${roomId}/switch`).set(me.auth).then((r) => r);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      release!('저는 주말에 한강을 걸어요');
+
+      const [sent, sw] = await Promise.all([sending, switching]);
+      expect(sent.status).toBe(201);
+      expect(sent.body.messages.map((m: { sender: string }) => m.sender)).toEqual(['me', 'persona']);
+      expect(sw.status).toBe(200);
+      expect(sw.body.room.mode).toBe('real');
+
+      // 내 메시지 → 페르소나 답장 → 전환 알림 순서로 남는다
+      const all = (await request(slowApp).get(`/api/rooms/${roomId}`).set(me.auth)).body.messages as { sender: string; text: string; kind?: string; phase: string }[];
+      const mine = all.findIndex((m) => m.text === '주말엔 뭐 하세요?');
+      expect(all[mine + 1]).toMatchObject({ sender: 'persona', phase: 'persona', text: '저는 주말에 한강을 걸어요' });
+      expect(all.findIndex((m) => m.kind === 'transition')).toBeGreaterThan(mine + 1);
+    });
+
+    it('가상 프로필의 첫 인사가 나가기 전에 메시지를 보내도 첫 인사는 한 번만 한다', async () => {
+      const delayedApp = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 40 }), new TokenSigner('test-secret'));
+      const me = await onboard(delayedApp);
+      const roomId = (await request(delayedApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true })).body.room.id as string;
+      await request(delayedApp).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      await request(delayedApp).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '반가워요' }).expect(201);
+
+      await vi.waitFor(async () => {
+        const all = (await request(delayedApp).get(`/api/rooms/${roomId}`).set(me.auth)).body.messages as { sender: string; text: string; phase: string }[];
+        const replies = all.filter((m) => m.sender === 'partner' && m.phase === 'real').map((m) => m.text);
+        expect(replies).toHaveLength(2);
+        expect(replies[0]).toContain('제 AI 토키랑 나눈 이야기');
+        expect(replies[1]).not.toContain('제 AI 토키랑 나눈 이야기');
+      }, { timeout: 2000, interval: 30 });
     });
 
     it('토키를 만들지 않은 계정은 Yes/No를 보낼 수 없다', async () => {

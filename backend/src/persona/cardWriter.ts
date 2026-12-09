@@ -52,6 +52,11 @@ export interface SectionInput {
   question: { id: string; title: string };
   /** 사용자의 답변 */
   answer: Answer;
+  /**
+   * 꼬리 질문에 답하는 차례일 때: 꼬리 질문을 부른 원래 질문과 그때의 답변.
+   * 원래 답변은 아직 카드에 쓰이지 않았으므로, 이번 답변과 함께 넘겨 둘 다 섹션에 담게 한다.
+   */
+  previous?: { title: string; answer: string };
   /** 이 답변으로 채울 카드 섹션 */
   section: Section;
   /** 지금까지 채워진 카드 초안 */
@@ -66,7 +71,9 @@ export interface SectionInput {
 export function buildSectionPrompt(input: SectionInput): string {
   const question = input.question;
   return [
-    `## 질문 (${question.id})`,
+    // 꼬리 질문에 답하는 차례면 원래 질문·답변을 먼저 보여 준다 (그 답변의 내용이 카드에서 빠지지 않게)
+    ...(input.previous ? ['## 앞선 질문', input.previous.title, '', '## 앞선 답변', input.previous.answer, ''] : []),
+    `## ${input.previous ? '꼬리 질문' : '질문'} (${question.id})`,
     question.title,
     '',
     '## 사용자의 답변',
@@ -138,6 +145,9 @@ export function sectionSystemPrompt(input: SectionInput): string {
     '- 답변에 없는 사실(직업, 나이, 사는 곳, 외모 등)을 지어내지 않는다.',
     '- 단정하기보다 답변에 근거해 쓴다.',
     ...SENTENCE_RULES,
+    ...(input.previous
+      ? ['- 이번 답변은 꼬리 질문에 대한 답이다. 앞선 답변과 이번 답변을 함께 보고, 두 답변에서 드러난 내용을 모두 담는다.']
+      : []),
     ...(input.mode === 'refine'
       ? [
           '- 기존 카드 내용은 다시 쓰거나 고치지 않는다. 이번 답변에서 새로 드러난 내용만 쓴다.',

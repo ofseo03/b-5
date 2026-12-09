@@ -85,8 +85,9 @@ export function makeCardWriter(requests?: unknown[]) {
 }
 
 /** 주말 질문(weekend)에서만 꼬리 질문을 반환하는 카드 작성기 (테스트용) */
-export function makeCardWriterWithFollowUp() {
+export function makeCardWriterWithFollowUp(requests?: Array<{ system?: string; messages?: Array<{ content: string }> }>) {
   const create = vi.fn().mockImplementation((req: { system?: string; messages?: Array<{ content: string }> }) => {
+    requests?.push(req);
     const isWeekend = req.messages?.[0]?.content?.includes('(weekend)') ?? false;
     if (isWeekend) {
       return Promise.resolve({

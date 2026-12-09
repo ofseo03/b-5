@@ -66,6 +66,9 @@ export class LocalApi implements Api {
   private pendingFollowUp: FollowUpPrompt | null = null;
   private followUpsUsed = 0;
 
+  /** 아직 도착하지 않은 AI 페르소나 답장 (방 id → 지금 바로 도착시키는 함수들, 보낸 순서대로) */
+  private pendingPersonaReplies = new Map<string, Array<() => void>>();
+
   constructor(private delays = { persona: 900, partner: 1400 }) {}
 
   private commit(next: AppState) {
@@ -382,7 +385,11 @@ export class LocalApi implements Api {
       const updated = this.updateRoom(room.id, (r) => ({ ...addMessages(r, ...created), personaTurns: r.personaTurns + 1 }));
 
       const replyText = replyAsPersona(profile, body, turn).text;
-      this.later(() => {
+      const deliver = () => {
+        // 이미 도착시킨 답장이면 건너뛴다 ('대화하기'가 먼저 도착시킨 경우)
+        const waiting = this.pendingPersonaReplies.get(room.id) ?? [];
+        if (!waiting.includes(deliver)) return;
+        this.pendingPersonaReplies.set(room.id, waiting.filter((d) => d !== deliver));
         const reply = makeMessage('persona', replyText, 'persona');
         const extra =
           turn + 1 >= MAX_PERSONA_TURNS
@@ -398,7 +405,9 @@ export class LocalApi implements Api {
         if (!this.state.rooms.some((r) => r.id === room.id)) return;
         this.updateRoom(room.id, (r) => addMessages(r, reply, ...extra));
         for (const m of [reply, ...extra]) this.emit({ type: 'message', roomId: room.id, message: m });
-      }, this.delays.persona);
+      };
+      this.pendingPersonaReplies.set(room.id, [...(this.pendingPersonaReplies.get(room.id) ?? []), deliver]);
+      this.later(deliver, this.delays.persona);
       return { room: this.view(updated), messages: created };
     }
 
@@ -412,6 +421,8 @@ export class LocalApi implements Api {
     const room = this.requireRoom(roomId);
     if (room.mode === 'real') return { room: this.view(room), messages: visibleMessages(room, 'me') };
     if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '실제 대화 요청은 상대에게 관심을 보낸 사람만 할 수 있어요.');
+    // AI 페르소나의 답장을 기다리는 중이면 그 답장을 먼저 도착시킨다 (전환 알림 뒤로 밀리거나 빠지지 않게)
+    for (const deliver of this.pendingPersonaReplies.get(roomId) ?? []) deliver();
     const updated = this.updateRoom(roomId, (r) =>
       addMessages(
         startRealChat(requestRealChat(r)),
@@ -454,16 +465,17 @@ export class LocalApi implements Api {
   }
 
   private simulatePartner(roomId: string, text: string) {
-    const room = this.requireRoom(roomId);
-    const profile = getMockProfile(room.partnerId)!;
-    // 실제 대화에서 상대가 보낸 말만 센다 (요청받은 방의 토키 대화는 빼고)
-    const count = room.messages.filter((m) => m.sender === 'partner' && m.phase === 'real').length;
-    const line =
-      room.role === 'partner' && count === 0
-        ? '수락해 주셔서 고마워요! 토키랑 이야기해 보니 실제로도 궁금했어요 🙂'
-        : simulatePartnerReply(profile, text, room.role === 'partner' ? Math.max(1, count) : count);
+    const profile = getMockProfile(this.requireRoom(roomId).partnerId)!;
     this.later(() => {
-      if (!this.state.rooms.some((r) => r.id === roomId)) return;
+      const room = this.state.rooms.find((r) => r.id === roomId);
+      if (!room) return;
+      // 몇 번째 말인지는 보내는 순간에 센다. 미리 세어 두면, 첫 인사가 나가기 전에 온 메시지에도 첫 인사를 또 한다.
+      // 실제 대화에서 상대가 보낸 말만 센다 (요청받은 방의 토키 대화는 빼고)
+      const count = room.messages.filter((m) => m.sender === 'partner' && m.phase === 'real').length;
+      const line =
+        room.role === 'partner' && count === 0
+          ? '수락해 주셔서 고마워요! 토키랑 이야기해 보니 실제로도 궁금했어요 🙂'
+          : simulatePartnerReply(profile, text, room.role === 'partner' ? Math.max(1, count) : count);
       const m = makeMessage('partner', line, 'real');
       this.updateRoom(roomId, (r) => addMessages(r, m));
       this.emit({ type: 'message', roomId, message: m });
