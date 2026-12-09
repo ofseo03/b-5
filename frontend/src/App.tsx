@@ -7,7 +7,9 @@ import { ChatRoomScreen } from './screens/ChatRoomScreen';
 import { resetExploreGuide } from './lib/guide';
 import { deferProfile, orderWithDeferred } from './lib/queue';
 import { clearReadRooms } from './lib/unread';
+import { AdminSurvey } from './screens/AdminSurvey';
 import { Explore } from './screens/Explore';
+import { useSurvey } from './components/SurveySheet';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
 import { PersonaOpener } from './screens/PersonaOpener';
@@ -72,6 +74,17 @@ export default function App() {
   const swipingIds = useRef(new Set<string>());
   /** '조금 더 고민할게요'로 미룬 프로필 (미룬 순서). 목록을 새로 받아도 맨 뒤에 둔다 */
   const deferredIds = useRef<string[]>([]);
+  /** 설문 (불확실성 감소 이론 A/B 실험): 띄울 단계면 바텀시트를 띄우고 끝나면 다음 화면으로 */
+  const survey = useSurvey(api);
+  /** 설문 실험 그룹. A·없음: 토키와 먼저 대화, B: 바로 실제 대화 */
+  const group = session?.user.group ?? null;
+  /** 관리자 설문 결과 화면: 주소 끝이 #admin일 때만 연다 (앱 안에는 들어가는 버튼을 두지 않음) */
+  const [admin, setAdmin] = useState(() => window.location.hash === '#admin');
+  useEffect(() => {
+    const onHash = () => setAdmin(window.location.hash === '#admin');
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   const fail = (err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -159,7 +172,12 @@ export default function App() {
       if (!liked) setHasPassed(true);
       setQueue((q) => q.filter((x) => x.profile.id !== profileId));
       setDaily((d) => (d ? { ...d, used: d.used + 1, remaining: Math.max(0, d.remaining - 1) } : d));
-      if (room) setView({ name: 'chat', roomId: room.id });
+      if (room) {
+        // A그룹: 토키 채팅이 열리기 전에 사전 설문 / B그룹: 실제 채팅방으로 가기 전에 사후 설문
+        // (처음 3번의 매칭이 아니거나 이미 답했으면 띄우지 않고 바로 간다)
+        await survey.ask(room.id, group === 'B' ? 'post' : 'pre');
+        setView({ name: 'chat', roomId: room.id });
+      }
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.code === 'daily_limit') {
@@ -189,6 +207,21 @@ export default function App() {
     setHasPassed(false);
     setView({ name: 'onboarding' });
   };
+
+  if (admin) {
+    return (
+      <div className="app">
+        <AdminSurvey
+          api={api}
+          onExit={() => {
+            // #admin을 지우고 앱으로 돌아간다 (뒤로 가기 기록은 남기지 않음)
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+            setAdmin(false);
+          }}
+        />
+      </div>
+    );
+  }
 
   let content: ReactNode;
   switch (view.name) {
@@ -238,6 +271,7 @@ export default function App() {
           api={api}
           roomId={view.roomId}
           myNickname={session.user.nickname}
+          group={group}
           onBack={() => setView({ name: 'main', tab: 'chats' })}
           onLeave={async () => {
             try {
@@ -274,6 +308,7 @@ export default function App() {
               queue={queue}
               rooms={rooms}
               me={session ? { nickname: session.user.nickname, animal: session.user.animal } : null}
+              group={group}
               onSwipe={handleSwipe}
               onDefer={handleDefer}
               hasPassed={hasPassed}
@@ -343,6 +378,7 @@ export default function App() {
       <ScreenTransition changeKey={view.name} dirOf={viewDirOf}>
         {content}
       </ScreenTransition>
+      {survey.sheet}
     </div>
   );
 }

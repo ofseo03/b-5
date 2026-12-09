@@ -9,6 +9,16 @@ import { buildPersona } from '../lib/persona';
 import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, refineCard } from '../lib/refine';
 import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
+import {
+  assignStudyGroup,
+  dueSurveyPhases,
+  normalizeAnswers,
+  summarizeSurvey,
+  type SurveyAnswer,
+  type SurveyRange,
+  type SurveyStatus,
+  type SurveySummary,
+} from '../lib/survey';
 import { oppositeGender, type AnimalId, type Answer, type ChatMessage, type ChatRoom, type Gender, type MockProfile, type UserProfile } from '../types';
 import {
   ApiError,
@@ -41,6 +51,15 @@ export const DEFAULT_OPENER = '안녕하세요! 만나서 반가워요 🙂';
 /** 데모: 내가 말을 건 방에 처음 띄우는 안내 (서버 swipe와 같은 문구) */
 const PERSONA_NOTICE =
   "지금은 상대의 AI 토키와 대화 중이에요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 나만 볼 수 있어요.";
+/** 데모: 설문 실험 B그룹(비교군)이 연 방의 안내 (서버 DIRECT_NOTICE와 같은 문구) */
+const DIRECT_NOTICE = '프로필을 보고 바로 실제 대화를 요청했어요. 상대가 수락하면 이 방에서 대화가 시작돼요.';
+/** 데모: 실제 상대 응답은 가상 데이터라는 안내 */
+const DEMO_REAL_NOTICE = '데모 버전에서는 실제 상대의 응답을 테스트용 가상 데이터로 보여 드려요.';
+
+/** 실제 대화에서 두 사람이 주고받은 메시지 수 (시스템 안내 제외) — 후속 설문 기준 */
+function realMessageCount(room: ChatRoom): number {
+  return room.messages.filter((m) => m.phase === 'real' && (m.sender === 'me' || m.sender === 'partner')).length;
+}
 
 /**
  * 브라우저 안에서만 동작하는 데모용 데이터 계층.
@@ -56,7 +75,11 @@ export class LocalApi implements Api {
   /** 온보딩 진행 초안 — 백엔드 Store의 OnboardingDraft와 같은 역할 (메모리 전용) */
   private onboardingAnswers: Answer[] = [];
 
-  constructor(private delays = { persona: 900, partner: 1400 }) {}
+  constructor(
+    private delays = { persona: 900, partner: 1400 },
+    /** 설문 실험 그룹 배정 (테스트용). 없으면 50:50 무작위 */
+    private options: { assignGroup?: () => 'A' | 'B' } = {},
+  ) {}
 
   private commit(next: AppState) {
     this.state = next;
@@ -112,11 +135,12 @@ export class LocalApi implements Api {
 
   async restore(): Promise<Session | null> {
     const u = this.state.user;
-    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) } : null;
+    return u ? { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null, group: u.group ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) } : null;
   }
 
   async signUp(nickname: string, animal: AnimalId, password: string, gender: Gender): Promise<Me> {
-    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal, gender };
+    // 설문 실험: 새로 가입하면 A(토키 먼저)·B(바로 실제 대화)로 50:50 무작위 배정한다 (서버는 백엔드가 정한다)
+    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal, gender, group: (this.options.assignGroup ?? assignStudyGroup)() };
     this.draftPassword = password;
     return this.draft;
   }
@@ -126,7 +150,7 @@ export class LocalApi implements Api {
     if (!u || u.nickname !== nickname || this.state.password !== password) {
       throw new ApiError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
     }
-    return { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) };
+    return { user: { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null, group: u.group ?? null }, hasPersona: true, hasOpener: Boolean(u.opener) };
   }
 
   async getOnboarding(): Promise<OnboardingState> {
@@ -156,7 +180,7 @@ export class LocalApi implements Api {
 
     // 모든 질문 완료: 데모용 빌더로 5섹션 카드 확정 (실제 서비스에서는 백엔드 LLM이 작성)
     const persona = buildPersona(this.onboardingAnswers);
-    const user = { id: base.id, nickname: base.nickname, animal: base.animal, gender: base.gender ?? null, persona, createdAt: Date.now() };
+    const user = { id: base.id, nickname: base.nickname, animal: base.animal, gender: base.gender ?? null, group: base.group ?? null, persona, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
     const isNew = this.draft && this.draft.id !== this.state.user?.id;
     this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user, refinements: [] });
@@ -303,16 +327,28 @@ export class LocalApi implements Api {
       return null;
     }
     const target = getMockProfile(targetId)!;
-    // 방이 열리면 안내를 띄우고, 상대의 AI 토키가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)
-    const room =
-      this.state.rooms.find((r) => r.partnerId === targetId) ??
-      addMessages(
-        createRoom(targetId),
-        makeMessage('system', PERSONA_NOTICE, 'persona', { kind: 'notice', ownerOnly: true }),
-        makeMessage('persona', target.opener || DEFAULT_OPENER, 'persona'),
-      );
-    const rooms = this.state.rooms.some((r) => r.id === room.id) ? this.state.rooms : [...this.state.rooms, room];
-    this.commit({ ...this.state, swiped, rooms });
+    const existing = this.state.rooms.find((r) => r.partnerId === targetId);
+    if (existing) {
+      this.commit({ ...this.state, swiped });
+      return this.view(existing);
+    }
+    // 설문: 내가 연 몇 번째 매칭인지 기록한다 (처음 3번만 설문)
+    const opened = { ...createRoom(targetId), matchIndex: this.state.matchesOpened };
+    const isDirect = this.state.user?.group === 'B';
+    const room = isDirect
+      ? // 설문 실험 B그룹(비교군): 토키 없이 같은 방에서 바로 실제 대화를 요청한다 (가상 프로필은 바로 수락)
+        addMessages(
+          startRealChat(requestRealChat(addMessages(opened, makeMessage('system', DIRECT_NOTICE, 'persona', { kind: 'notice', ownerOnly: true })))),
+          makeMessage('system', DEMO_REAL_NOTICE, 'real', { kind: 'notice', ownerOnly: true }),
+        )
+      : // 방이 열리면 안내를 띄우고, 상대의 AI 토키가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)
+        addMessages(
+          opened,
+          makeMessage('system', PERSONA_NOTICE, 'persona', { kind: 'notice', ownerOnly: true }),
+          makeMessage('persona', target.opener || DEFAULT_OPENER, 'persona'),
+        );
+    this.commit({ ...this.state, swiped, rooms: [...this.state.rooms, room], matchesOpened: this.state.matchesOpened + 1 });
+    if (isDirect) this.simulatePartner(room.id, '');
     return this.view(room);
   }
 
@@ -337,6 +373,8 @@ export class LocalApi implements Api {
 
     if (room.mode === 'persona') {
       if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      // B그룹(비교군)은 토키 없이 실제 대화만 한다
+      if (this.state.user?.group === 'B') throw new ApiError(403, 'toki_unavailable', '상대가 수락하면 이 방에서 실제 대화를 시작할 수 있어요.');
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new ApiError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }
@@ -378,10 +416,7 @@ export class LocalApi implements Api {
     const updated = this.updateRoom(roomId, (r) =>
       addMessages(
         startRealChat(requestRealChat(r)),
-        makeMessage('system', '데모 버전에서는 실제 상대의 응답을 테스트용 가상 데이터로 보여 드려요.', 'real', {
-          kind: 'notice',
-          ownerOnly: true,
-        }),
+        makeMessage('system', DEMO_REAL_NOTICE, 'real', { kind: 'notice', ownerOnly: true }),
       ),
     );
     this.emit({ type: 'room', roomId });
@@ -397,10 +432,7 @@ export class LocalApi implements Api {
     const updated = this.updateRoom(roomId, (r) =>
       addMessages(
         startRealChat(r),
-        makeMessage('system', '데모 버전에서는 실제 상대의 응답을 테스트용 가상 데이터로 보여 드려요.', 'real', {
-          kind: 'notice',
-          ownerOnly: true,
-        }),
+        makeMessage('system', DEMO_REAL_NOTICE, 'real', { kind: 'notice', ownerOnly: true }),
       ),
     );
     this.emit({ type: 'room', roomId });
@@ -424,7 +456,8 @@ export class LocalApi implements Api {
     const line =
       room.role === 'partner' && count === 0
         ? '수락해 주셔서 고마워요! 토키랑 이야기해 보니 실제로도 궁금했어요 🙂'
-        : simulatePartnerReply(profile, text, room.role === 'partner' ? Math.max(1, count) : count);
+        : // B그룹(토키 없이 바로 대화)이 연 방이면 토키 이야기를 꺼내지 않는다
+          simulatePartnerReply(profile, text, room.role === 'partner' ? Math.max(1, count) : count, room.role !== 'partner' && this.state.user?.group === 'B');
     this.later(() => {
       if (!this.state.rooms.some((r) => r.id === roomId)) return;
       const m = makeMessage('partner', line, 'real');
@@ -433,9 +466,24 @@ export class LocalApi implements Api {
     }, this.delays.partner);
   }
 
+  /**
+   * 방을 목록에서 지운다. 설문 관리자 화면이 나간 방의 실제 대화 메시지 수도 셀 수 있도록,
+   * 실험 그룹이 있는 내가 연 방은 matchLog에 남겨 둔다 (서버의 match_message_counts와 같은 역할).
+   */
+  private removeRooms(remove: (r: ChatRoom) => boolean): Pick<AppState, 'rooms' | 'matchLog'> {
+    const group = this.state.user?.group;
+    const removed = this.state.rooms.filter(remove);
+    const logged = group
+      ? removed
+          .filter((r) => (r.role ?? 'initiator') === 'initiator' && r.matchIndex !== undefined)
+          .map((r) => ({ matchId: r.id, group, realStarted: r.mode === 'real', realMessageCount: realMessageCount(r), createdAt: r.createdAt }))
+      : [];
+    return { rooms: this.state.rooms.filter((r) => !remove(r)), matchLog: [...this.state.matchLog, ...logged] };
+  }
+
   async leave(roomId: string) {
     this.requireRoom(roomId);
-    this.commit({ ...this.state, rooms: this.state.rooms.filter((r) => r.id !== roomId) });
+    this.commit({ ...this.state, ...this.removeRooms((r) => r.id === roomId) });
   }
 
   async block(targetId: string) {
@@ -444,7 +492,7 @@ export class LocalApi implements Api {
     this.commit({
       ...this.state,
       blocked: this.state.blocked.includes(targetId) ? this.state.blocked : [...this.state.blocked, targetId],
-      rooms: this.state.rooms.filter((r) => r.partnerId !== targetId),
+      ...this.removeRooms((r) => r.partnerId === targetId),
     });
   }
 
@@ -499,6 +547,46 @@ export class LocalApi implements Api {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  // ---------------------------------------------------------------- 설문 (서버와 같은 규칙)
+  async getSurvey(roomId: string): Promise<SurveyStatus> {
+    const user = this.requireUser();
+    const room = this.requireRoom(roomId);
+    const group = user.group ?? null;
+    const isInitiator = (room.role ?? 'initiator') === 'initiator';
+    // 설문을 만들기 전에 연 방(matchIndex 없음)은 대상이 아니다
+    const matchIndex = room.matchIndex ?? Number.POSITIVE_INFINITY;
+    const recorded = this.state.surveys.filter((r) => r.matchId === room.id).map((r) => r.phase);
+    const count = realMessageCount(room);
+    return {
+      group,
+      eligible: Boolean(group) && isInitiator && matchIndex < 3,
+      due: dueSurveyPhases({ group, matchIndex, isInitiator, recorded, room, realMessageCount: count }),
+      realMessageCount: count,
+    };
+  }
+
+  async submitSurvey(roomId: string, answer: SurveyAnswer): Promise<SurveyStatus> {
+    const user = this.requireUser();
+    const status = await this.getSurvey(roomId);
+    if (!status.group || !status.due.includes(answer.phase)) throw new ApiError(409, 'survey_not_due', '지금은 이 설문에 답할 수 없어요.');
+    const scores = normalizeAnswers(answer);
+    if (!scores) throw new ApiError(422, 'invalid_survey', '모든 문항에 1~5 중 하나를 골라 주세요.');
+    const row = { userId: user.id, matchId: roomId, group: status.group, phase: answer.phase, ...scores, skipped: answer.skipped, createdAt: Date.now() };
+    this.commit({ ...this.state, surveys: [...this.state.surveys, row] });
+    return this.getSurvey(roomId);
+  }
+
+  /** 데모: 이 기기에 남은 내 응답만 집계한다 (관리자 화면의 '예시 데이터'는 화면에서 따로 만든다) */
+  async surveySummary(range: SurveyRange): Promise<SurveySummary> {
+    const group = this.state.user?.group;
+    const live = group
+      ? this.state.rooms
+          .filter((r) => (r.role ?? 'initiator') === 'initiator' && r.matchIndex !== undefined)
+          .map((r) => ({ matchId: r.id, group, realStarted: r.mode === 'real', realMessageCount: realMessageCount(r), createdAt: r.createdAt }))
+      : [];
+    return summarizeSurvey(range, this.state.surveys, [...this.state.matchLog, ...live]);
   }
 }
 

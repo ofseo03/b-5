@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
-import { AnimalAvatar, Notice, Sheet, StarDust } from '../components/ui';
+import { AnimalAvatar, Notice, SafetyTipList, Sheet, StarDust } from '../components/ui';
 import { getAnimal } from '../data/animals';
 import { markGuideSeen, shouldShowGuide } from '../lib/guide';
 import {
@@ -42,8 +42,11 @@ export function Explore({
   api,
   onBlocked,
   daily,
+  group = null,
 }: {
   api: Api;
+  /** 설문 실험 그룹. B(비교군)는 토키 없이 바로 실제 대화를 요청한다. A·없음은 기존 흐름 */
+  group?: 'A' | 'B' | null;
   /** 오늘 남은 프로필 수 (제한이 없으면 null) */
   daily: DailyQuota | null;
   /** 신고·차단한 프로필을 목록에서 빼고 알림을 띄운다 */
@@ -541,19 +544,39 @@ export function Explore({
 
       <Sheet
         open={activePendingYes !== null}
-        title={`${activePendingYes?.nickname ?? ''} 님의 AI 토키와 대화해 볼까요?`}
+        title={
+          group === 'B'
+            ? `${activePendingYes?.nickname ?? ''} 님과 대화를 시작할까요?`
+            : `${activePendingYes?.nickname ?? ''} 님의 AI 토키와 대화해 볼까요?`
+        }
         onClose={cancelPendingYes}
       >
-        <Notice title="대화 전 안내">
-          <ul className="plain-list">
-            <li>
-              먼저 상대의 <b>AI 토키</b>와 최대 5번 이야기할 수 있어요.
-            </li>
-            <li>AI 토키는 실제 상대와 다를 수 있어요.</li>
-            <li>상대가 써 둔 첫마디로 AI 토키가 먼저 말을 걸어요.</li>
-            <li>&lsquo;대화하기&rsquo;로 실제 대화를 요청하기 전까지 이 대화는 나만 볼 수 있어요.</li>
-          </ul>
-        </Notice>
+        {group === 'B' ? (
+          <>
+            {/* 설문 실험 B그룹(비교군): 토키 없이 프로필만 보고 바로 실제 대화를 요청한다 */}
+            <Notice title="대화 전 안내">
+              <ul className="plain-list">
+                <li>프로필을 보고 바로 실제 대화를 요청해요.</li>
+                <li>상대가 수락하면 이 채팅방에서 대화가 시작돼요.</li>
+              </ul>
+            </Notice>
+            {/* CLAUDE.md: 실제 대화로 넘어갈 때 오프라인 안전 수칙 */}
+            <Notice tone="safe" title="만남 전 안전 수칙">
+              <SafetyTipList />
+            </Notice>
+          </>
+        ) : (
+          <Notice title="대화 전 안내">
+            <ul className="plain-list">
+              <li>
+                먼저 상대의 <b>AI 토키</b>와 최대 5번 이야기할 수 있어요.
+              </li>
+              <li>AI 토키는 실제 상대와 다를 수 있어요.</li>
+              <li>상대가 써 둔 첫마디로 AI 토키가 먼저 말을 걸어요.</li>
+              <li>&lsquo;대화하기&rsquo;로 실제 대화를 요청하기 전까지 이 대화는 나만 볼 수 있어요.</li>
+            </ul>
+          </Notice>
+        )}
         <div className="bottom-actions bottom-actions--stack">
           <button
             className="btn btn--primary btn--block"
@@ -573,7 +596,7 @@ export function Explore({
               }
             }}
           >
-            AI 토키와 대화 시작
+            {group === 'B' ? '대화 시작하기' : 'AI 토키와 대화 시작'}
           </button>
           <button
             className="btn btn--ghost btn--block"

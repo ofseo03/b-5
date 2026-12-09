@@ -68,6 +68,8 @@ export interface UserProfile {
   persona: PersonaCard;
   /** 내 토키가 상대에게 건넬 첫마디 (직접 쓴다) */
   opener?: string | null;
+  /** 설문 실험 그룹 (가입할 때 50:50 무작위). 이전 데모 데이터는 없음 → 실험 제외, 기존 흐름 */
+  group?: 'A' | 'B' | null;
   createdAt: number;
 }
 
@@ -110,6 +112,8 @@ export interface ChatRoom {
   role?: 'initiator' | 'partner';
   realRequestedAt?: number;
   realStartedAt?: number;
+  /** 설문: 내가 연 몇 번째 매칭인지 (0부터, 나간 방도 센다). 처음 3번만 설문을 띄운다 */
+  matchIndex?: number;
 }
 
 export interface Match {

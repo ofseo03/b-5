@@ -1,9 +1,10 @@
 import type { ChatRoom, UserProfile } from '../types';
 import type { Refinement } from './refine';
+import type { SurveyResponse } from './survey';
 
 /**
  * 앱 상태는 브라우저 localStorage에만 저장한다 (서버 전송 없음).
- * 저장 항목: 닉네임·동물 캐릭터·토키 카드·첫마디·구체화 대화·스와이프 기록·채팅방.
+ * 저장 항목: 닉네임·동물 캐릭터·토키 카드·첫마디·구체화 대화·스와이프 기록·채팅방·설문 점수.
  * 실명·연락처 등 실제 개인정보는 받지도, 저장하지도 않는다.
  */
 export interface AppState {
@@ -23,6 +24,12 @@ export interface AppState {
   demoRequestSeeded: boolean;
   /** 신고 기록 (데모: 이 기기에만 남는다) */
   reports: { targetId: string; roomId: string | null; reason: string; detail: string; createdAt: number }[];
+  /** 설문: 지금까지 내가 연 매칭 수 (나간 방도 센다) */
+  matchesOpened: number;
+  /** 설문 응답 (데모: 이 기기에만 남는다. 점수와 건너뛰기 여부만) */
+  surveys: SurveyResponse[];
+  /** 설문 관리자 화면용: 나간 방도 실제 대화 메시지 수를 남겨 둔다 */
+  matchLog: { matchId: string; group: 'A' | 'B'; realStarted: boolean; realMessageCount: number; createdAt: number }[];
 }
 
 const KEY = 'b-five:v1';
@@ -37,6 +44,9 @@ export const EMPTY_STATE: AppState = {
   reports: [],
   demoRequestSeeded: false,
   dailySwipes: { day: '', count: 0 },
+  matchesOpened: 0,
+  surveys: [],
+  matchLog: [],
 };
 
 export function loadState(): AppState {
@@ -54,6 +64,9 @@ export function loadState(): AppState {
       dailySwipes: parsed.dailySwipes ?? { day: '', count: 0 },
       reports: parsed.reports ?? [],
       demoRequestSeeded: parsed.demoRequestSeeded ?? false,
+      matchesOpened: parsed.matchesOpened ?? 0,
+      surveys: parsed.surveys ?? [],
+      matchLog: parsed.matchLog ?? [],
     };
   } catch {
     return EMPTY_STATE;

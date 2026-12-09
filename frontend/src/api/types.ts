@@ -1,4 +1,5 @@
 import type { ReportReason } from '../data/reportReasons';
+import type { SurveyAnswer, SurveyRange, SurveyStatus, SurveySummary } from '../lib/survey';
 import type { AnimalId, Answer, ChatMessage, Gender } from '../types';
 
 /** 백엔드 API(backend/README.md)와 같은 모양의 데이터 */
@@ -7,6 +8,8 @@ export interface Me {
   nickname: string;
   animal: AnimalId;
   gender?: Gender | null;
+  /** 설문 실험 그룹. A: 토키와 먼저 대화, B: 바로 실제 대화. null: 실험 제외(이전 가입자) → A와 같은 흐름 */
+  group?: 'A' | 'B' | null;
 }
 
 export interface PublicProfile {
@@ -164,4 +167,12 @@ export interface Api {
   unblock(targetId: string): Promise<void>;
   deleteAll(): Promise<void>;
   subscribe(listener: (e: ApiEvent) => void): () => void;
+
+  // 설문 (불확실성 감소 이론, A/B 실험)
+  /** 이 매칭(대화방)에서 지금 띄울 설문 단계 */
+  getSurvey(roomId: string): Promise<SurveyStatus>;
+  /** 설문 응답 또는 건너뛰기 저장 */
+  submitSurvey(roomId: string, answer: SurveyAnswer): Promise<SurveyStatus>;
+  /** 관리자: 설문 결과 집계. 서버 모드는 관리자 토큰이 필요하다 (데모 모드는 이 기기의 응답만) */
+  surveySummary(range: SurveyRange, adminToken?: string): Promise<SurveySummary>;
 }
