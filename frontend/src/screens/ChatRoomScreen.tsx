@@ -3,7 +3,7 @@ import { ApiError, type Api, type RoomView } from '../api';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import { GuideTour } from '../components/GuideTour';
 import { CHAT_PERSONA_STEPS, CHAT_REAL_STEPS, CHAT_REQUEST_STEPS } from '../components/guideSteps';
-import { AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
+import { ProfileAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
 import { markGuideSeen, shouldShowGuide, type GuideId } from '../lib/guide';
 import { SWIPE_THRESHOLD, haptic, prefersReducedMotion } from '../lib/motion';
 import { markRoomRead } from '../lib/unread';
@@ -286,7 +286,7 @@ export function ChatRoomScreen({
         <button className="btn btn--ghost btn--sm" data-tour="chat-back" onClick={onBack} aria-label="뒤로">
           ←
         </button>
-        <AnimalAvatar animal={profile.animal} size={36} />
+        <ProfileAvatar animal={profile.animal} photo={profile.photo} size={36} />
         <div className="chat__who">
           <strong>{profile.nickname}</strong>
           <span className="small muted">

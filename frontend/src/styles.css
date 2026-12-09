@@ -530,6 +530,18 @@ p {
   animation: orbit-counter 60s linear infinite;
   animation-delay: calc(var(--step) * -12s);
 }
+/* 인트로 궤도의 사람 캐릭터 사진 */
+.hero__orbit-item--photo {
+  overflow: hidden;
+}
+.hero__orbit-item--photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+}
 /* intro 콘텐츠는 궤도 앞에. 버튼은 하단 고정이라 hero가 항상 궤도 정중앙에 온다 */
 .screen--center .hero,
 .screen--center .steps,
@@ -728,58 +740,25 @@ p {
   background: var(--primary-soft);
 }
 
-/* ---------- 동물 캐릭터 8방위 휠 (회원가입) ---------- */
-/* 중앙 프리뷰 + 12시 방향부터 시계 방향 8등분 배치 */
-.animal-wheel {
-  --wheel-size: 240px;
-  --wheel-r: 92px;
+/* ---------- 프로필 사진 고르기 (회원가입) ---------- */
+/* 고른 성별의 사람 캐릭터 30장을 원형 썸네일 격자로. 위에는 고른 사진을 크게 보여 준다 */
+.photo-pick__preview {
   position: relative;
-  width: var(--wheel-size);
-  height: var(--wheel-size);
-  margin: 4px auto 0;
+  display: grid;
+  place-items: center;
+  height: 96px;
+  margin: 2px 0 12px;
 }
-.animal-wheel__ring {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: calc(var(--wheel-r) * 2);
-  height: calc(var(--wheel-r) * 2);
-  transform: translate(-50%, -50%);
-  border: 1px dashed var(--orbit-line);
-  border-radius: 50%;
-  pointer-events: none;
-}
-.animal-wheel__center {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-.animal-wheel__center-pick {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
+.photo-pick__preview-pick {
+  display: inline-flex;
   animation: wheel-pick var(--dur-enter) var(--ease-spring);
 }
-.animal-wheel__center-pick .avatar {
-  box-shadow:
-    var(--avatar-ring-lg);
+.photo-pick__preview-pick .avatar {
+  box-shadow: var(--avatar-ring-lg);
 }
-.animal-wheel__placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-.animal-wheel__placeholder-mark {
-  width: 78px;
-  height: 78px;
+.photo-pick__placeholder {
+  width: 84px;
+  height: 84px;
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -789,51 +768,77 @@ p {
   font-size: 26px;
   font-weight: 800;
 }
-.animal-wheel__center-name {
+/* 랜덤으로 고르기: 큰 미리보기 오른쪽 아래 작은 알약 버튼 */
+.photo-pick__random {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
   font-size: 13px;
   font-weight: 700;
-  line-height: 1.2;
+  box-shadow: var(--wheel-shadow);
+  transition: transform var(--dur-fast) ease;
 }
-.animal-wheel__item {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 46px;
-  height: 46px;
-  margin: -23px 0 0 -23px;
+.photo-pick__random:active {
+  transform: scale(0.94);
+}
+.photo-pick__random:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.photo-grid__item {
+  position: relative;
+  aspect-ratio: 1;
   padding: 0;
   border-radius: 50%;
   border: 2px solid transparent;
-  background: var(--surface);
-  display: grid;
-  place-items: center;
+  overflow: hidden;
   box-shadow: var(--wheel-shadow);
-  transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1));
   transition:
     transform var(--dur-base) var(--ease-spring),
     opacity var(--dur-base) ease,
     border-color var(--dur-fast) ease,
     box-shadow var(--dur-base) ease;
 }
-.animal-wheel__item:active {
-  transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1)) scale(0.94);
+.photo-grid__item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
 }
-.animal-wheel.has-selection .animal-wheel__item:not(.is-selected) {
+.photo-grid__item:active {
+  transform: scale(0.94);
+}
+.photo-grid.has-selection .photo-grid__item:not(.is-selected) {
   opacity: 0.6;
 }
-.animal-wheel__item:hover {
+.photo-grid__item:hover {
   opacity: 1;
 }
-.animal-wheel__item.is-selected {
+.photo-grid__item.is-selected {
   opacity: 1;
-  z-index: 2;
+  z-index: 1;
   border-color: var(--primary);
   box-shadow:
     0 0 0 3px var(--primary-soft),
     var(--wheel-shadow-on);
-  transform: rotate(var(--angle)) translateY(calc(var(--wheel-r) * -1)) rotate(calc(var(--angle) * -1)) scale(1.12);
+  transform: scale(1.08);
 }
-.animal-wheel__item:focus-visible {
+.photo-grid__item:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -850,6 +855,19 @@ p {
   border-radius: 50%;
   flex: none;
   line-height: 1;
+}
+/* 사람 캐릭터 사진: 1:1 이미지를 원형으로 자른다 (여백은 이미지 쪽에서 미리 잘라 둠) */
+.avatar--photo {
+  overflow: hidden;
+}
+.avatar--photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 /* ---------- notices ---------- */

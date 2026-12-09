@@ -47,24 +47,45 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
   });
 
   describe('익명 온보딩', () => {
-    it('닉네임·동물 캐릭터·성별로 시작한다', async () => {
-      const { user } = await signUp(app);
-      expect(Object.keys(user).sort()).toEqual(['animal', 'gender', 'id', 'nickname']);
-      expect((user as { gender?: string }).gender).toBe('female');
+    it('닉네임·성별·사람 캐릭터 사진으로 시작한다 (동물 캐릭터는 고르지 않는다)', async () => {
+      const { user } = await signUp(app, '사진고른수달', '/profiles/F12.webp');
+      expect(Object.keys(user).sort()).toEqual(['animal', 'gender', 'id', 'nickname', 'photo']);
+      expect(user).toMatchObject({ photo: '/profiles/F12.webp', animal: null, gender: 'female' });
+      // 다시 로그인해도 같은 사진이다
+      const me = await login(app, '사진고른수달', '123456').expect(200);
+      expect(me.body.user.photo).toBe('/profiles/F12.webp');
+    });
+
+    it('사진은 고른 성별의 M01~M30·F01~F30 중에서만 받는다', async () => {
+      const send = (nickname: string, photo: unknown, gender: string) =>
+        request(app).post('/api/users').send({ nickname, photo, password: '123456', gender });
+      for (const [photo, gender] of [
+        [undefined, 'male'], // 빠짐
+        ['/profiles/F01.webp', 'male'], // 다른 성별의 사진
+        ['/profiles/M01.webp', 'female'],
+        ['/profiles/M31.webp', 'male'], // 없는 번호
+        ['https://example.com/M01.webp', 'male'], // 바깥 주소
+      ] as const) {
+        const res = await send('사진오류', photo, gender).expect(422);
+        expect(res.body.error.code).toBe('invalid_photo');
+      }
+      // 예전처럼 동물 캐릭터만 보내면 사진을 고르라고 안내한다
+      const animalOnly = await request(app).post('/api/users').send({ nickname: '동물만', animal: 'cat', password: '123456', gender: 'male' }).expect(422);
+      expect(animalOnly.body.error.code).toBe('invalid_photo');
+      await send('남성사진', '/profiles/M30.webp', 'male').expect(201);
     });
 
     it('잘못된 입력을 거절한다', async () => {
-      await request(app).post('/api/users').send({ nickname: '수', animal: 'cat', password: '123456' }).expect(422);
-      await request(app).post('/api/users').send({ nickname: '산책하는 수달', animal: 'dragon', password: '123456' }).expect(422);
+      await request(app).post('/api/users').send({ nickname: '수', photo: '/profiles/F01.webp', password: '123456', gender: 'female' }).expect(422);
       // 비밀번호: 짧음 / 숫자 외 문자 포함 (성별은 서비스가 먼저 검사하므로 올바른 값을 넣어 비밀번호 검사까지 가게 한다)
-      const short = await request(app).post('/api/users').send({ nickname: '짧은비번', animal: 'cat', password: '123', gender: 'male' }).expect(422);
+      const short = await request(app).post('/api/users').send({ nickname: '짧은비번', photo: '/profiles/M05.webp', password: '123', gender: 'male' }).expect(422);
       expect(short.body.error.code).toBe('invalid_password');
-      const letters = await request(app).post('/api/users').send({ nickname: '문자비번', animal: 'cat', password: 'abc123', gender: 'male' }).expect(422);
+      const letters = await request(app).post('/api/users').send({ nickname: '문자비번', photo: '/profiles/M05.webp', password: 'abc123', gender: 'male' }).expect(422);
       expect(letters.body.error.code).toBe('invalid_password');
       // 성별: 빠짐 / 허용하지 않는 값
-      const noGender = await request(app).post('/api/users').send({ nickname: '성별없음', animal: 'cat', password: '123456' }).expect(422);
+      const noGender = await request(app).post('/api/users').send({ nickname: '성별없음', photo: '/profiles/F01.webp', password: '123456' }).expect(422);
       expect(noGender.body.error.code).toBe('invalid_gender');
-      await request(app).post('/api/users').send({ nickname: '성별오류', animal: 'cat', password: '123456', gender: 'x' }).expect(422);
+      await request(app).post('/api/users').send({ nickname: '성별오류', photo: '/profiles/F01.webp', password: '123456', gender: 'x' }).expect(422);
     });
 
     it('토큰 없이는 내 정보에 접근할 수 없다', async () => {
@@ -74,19 +95,19 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
 
     it('닉네임 중복 가입을 거절한다', async () => {
       await signUp(app, '고유닉네임');
-      const res = await request(app).post('/api/users').send({ nickname: '고유닉네임', animal: 'cat', password: '123456', gender: 'male' }).expect(409);
+      const res = await request(app).post('/api/users').send({ nickname: '고유닉네임', photo: '/profiles/M05.webp', password: '123456', gender: 'male' }).expect(409);
       expect(res.body.error.code).toBe('nickname_taken');
     });
 
     it('가상 프로필이 쓰는 닉네임으로 가입해도 같은 안내가 나온다 (DB 오류 원문을 내보내지 않는다)', async () => {
-      const res = await request(app).post('/api/users').send({ nickname: '홍길동', animal: 'cat', password: '123456', gender: 'male' }).expect(409);
+      const res = await request(app).post('/api/users').send({ nickname: '홍길동', photo: '/profiles/M05.webp', password: '123456', gender: 'male' }).expect(409);
       expect(res.body.error).toEqual({ code: 'nickname_taken', message: '이미 사용 중인 닉네임이에요. 다른 별명으로 가입해 주세요.' });
     });
   });
 
   describe('로그인', () => {
     it('닉네임 + 비밀번호로 로그인하면 같은 사용자의 토큰을 받는다', async () => {
-      const { user, password } = await signUp(app, '로그인수달', 'otter', '135790');
+      const { user, password } = await signUp(app, '로그인수달', undefined, '135790');
       const res = await login(app, '로그인수달', password).expect(200);
       expect(res.body.user.id).toBe(user.id);
       expect(res.body.token).toBeTruthy();
@@ -97,7 +118,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
 
     it('비밀번호가 틀리면 401', async () => {
-      await signUp(app, '비밀번호수달', 'otter', '111111');
+      await signUp(app, '비밀번호수달', undefined, '111111');
       const res = await login(app, '비밀번호수달', '222222').expect(401);
       expect(res.body.error.code).toBe('invalid_credentials');
     });
@@ -359,6 +380,24 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       for (const item of body.items) expect(Object.keys(item).sort()).toEqual(['profile', 'score', 'scoreNote']);
     });
 
+    it('추천·대화방에 상대의 사람 캐릭터 사진 경로가 담긴다 (가상 프로필은 모두 사진이 있다)', async () => {
+      const { auth } = await onboard(app);
+      const items = (await request(app).get('/api/recommendations').set(auth)).body.items as { profile: { id: string; photo: string | null } }[];
+      const younghee = items.find((x) => x.profile.id === YOUNGHEE);
+      expect(younghee?.profile.photo).toBe('/profiles/F01.webp');
+      for (const item of items) expect(item.profile.photo).toMatch(/^\/profiles\/[MF]\d\d\.webp$/);
+      const { body } = await request(app).post('/api/swipes').set(auth).send({ targetId: YOUNGHEE, liked: true }).expect(201);
+      expect(body.room.partner.photo).toBe('/profiles/F01.webp');
+    });
+
+    it('가입한 사람이 고른 사진이 상대의 추천에 그대로 보인다', async () => {
+      const me = await onboard(app, '사진남성', 'male');
+      await request(app).put('/api/me/opener').set(me.auth).send({ opener: '안녕하세요!' });
+      const other = await onboard(app, '사진여성', 'female');
+      const items = (await request(app).get('/api/recommendations').set(other.auth)).body.items as { profile: { id: string; photo: string | null; animal: string | null } }[];
+      expect(items.find((x) => x.profile.id === me.user.id)?.profile).toMatchObject({ photo: '/profiles/M01.webp', animal: null });
+    });
+
     it('남성에게는 여성, 여성에게는 남성만 추천한다', async () => {
       const male = await onboard(app, '남성수달', 'male');
       const forMale = (await request(app).get('/api/recommendations').set(male.auth)).body.items;
@@ -591,7 +630,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await request(app).post('/api/blocks').set(me.auth).send({ targetId: HONG }).expect(204);
       const list = await request(app).get('/api/blocks').set(me.auth).expect(200);
       expect(list.body.items).toMatchObject([{ profile: { id: HONG, nickname: '홍길동' }, blockedAt: expect.any(Number) }]);
-      expect(Object.keys(list.body.items[0].profile).sort()).toEqual(['animal', 'id', 'intro', 'isMock', 'nickname']);
+      expect(Object.keys(list.body.items[0].profile).sort()).toEqual(['animal', 'id', 'intro', 'isMock', 'nickname', 'photo']);
 
       // 차단 중에는 다시 이어질 수 없다
       await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true }).expect(404);

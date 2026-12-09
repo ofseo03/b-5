@@ -9,7 +9,7 @@ import {
   updateGestureVelocity,
   type GestureTrack,
 } from '../lib/motion';
-import { AnimalAvatar } from './ui';
+import { ProfileAvatar } from './ui';
 
 export type SwipeDir = 'left' | 'right' | 'up' | 'down';
 
@@ -430,7 +430,7 @@ function PracticeCard({ dir, onDone }: { dir: SwipeDir; onDone: () => void }) {
             {dest.label}
           </span>
         )}
-        <AnimalAvatar animal="rabbit" size={64} />
+        <ProfileAvatar animal="rabbit" size={64} />
         <strong className="tour-practice__name">홍길동</strong>
         <span className="tour-practice__intro">주말엔 동네 빵집을 찾아다녀요</span>
         <span className="tour-practice__tag">연습용 카드 · 기록에 남지 않아요</span>

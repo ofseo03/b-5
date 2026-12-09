@@ -31,7 +31,7 @@ const cardOf = (api: LocalApi) => (api as unknown as { state: AppState }).state.
 async function ready() {
   const api = new LocalApi({ persona: 0, partner: 0 });
   await api.deleteAll();
-  await api.signUp('산책하는 수달', 'otter', '123456', 'male');
+  await api.signUp('산책하는 수달', '/profiles/M01.webp', '123456', 'male');
   await answerAll(api);
   return api;
 }
@@ -46,7 +46,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
 
     const api = new LocalApi({ persona: 0, partner: 0 });
     await api.deleteAll();
-    await api.signUp('여성수달', 'otter', '123456', 'female');
+    await api.signUp('여성수달', '/profiles/F01.webp', '123456', 'female');
     await answerAll(api);
     const forFemale = (await api.recommendations()).items;
     expect(forFemale.length).toBeGreaterThan(0);
@@ -56,7 +56,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   it('온보딩은 질문 순서대로 하나씩만 받고, 완료 전에는 세션이 저장되지 않는다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter', '123456', 'female');
+    await api.signUp('산책하는 수달', '/profiles/F01.webp', '123456', 'female');
     expect(await api.restore()).toBeNull();
 
     // 빈 답변·순서 위반·중복 답변은 백엔드와 같은 오류 코드로 거부
@@ -72,7 +72,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   it('온보딩 완료 시 5섹션 토키 카드가 확정된다', async () => {
     const api = new LocalApi();
     await api.deleteAll();
-    await api.signUp('산책하는 수달', 'otter', '123456', 'female');
+    await api.signUp('산책하는 수달', '/profiles/F01.webp', '123456', 'female');
     const state = await api.getOnboarding();
     expect(state.draft?.answered).toEqual([]);
     expect(state.nextQuestion?.id).toBe('weekend');
