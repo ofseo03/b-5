@@ -923,6 +923,11 @@ p {
   font-size: 14px;
   color: var(--muted);
 }
+.q-count--pct {
+  min-width: 3.4em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .q-title {
   font-size: 22px;
   font-weight: 800;

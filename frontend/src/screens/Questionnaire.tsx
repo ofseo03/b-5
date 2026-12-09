@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ProfileAvatar, StarDust } from '../components/ui';
 import { QUESTIONS } from '../data/questions';
 import { haptic } from '../lib/motion';
+import { formatPercent, onboardingProgress } from '../lib/onboardingProgress';
 import type { AnimalId } from '../types';
 import type { Api, FollowUpPrompt, OnboardingQuestion } from '../api/types';
 
@@ -176,7 +177,9 @@ export function Questionnaire({
 
   const mainAnswered = answeredIds.filter((id) => !isFollowUpId(id)).length;
   const isFollow = step?.kind === 'followUp';
-  const progress = Math.round(((mainAnswered + (isFollow ? 0.5 : 0)) / QUESTIONS.length) * 100);
+  /** 학습 정도(%) — 꼬리 질문 중에는 그 칸의 일부만 채운다 */
+  const progress = onboardingProgress(mainAnswered, isFollow, QUESTIONS.length);
+  const progressLabel = formatPercent(progress);
   /** 꼬리 질문(백엔드 LLM 문장)에는 placeholder가 없다 */
   const placeholder =
     step && 'textPlaceholder' in step.q ? step.q.textPlaceholder ?? '답변 입력' : '답변 입력';
@@ -239,12 +242,10 @@ export function Questionnaire({
         <button className="btn btn--ghost btn--sm" onClick={onBack} aria-label="이전 화면">
           ←
         </button>
-        <div className="progress" aria-label={`진행률 ${progress}%`}>
+        <div className="progress" aria-label={`학습 정도 ${progressLabel}`}>
           <div className="progress__bar" style={{ width: `${Math.max(progress, 4)}%` }} />
         </div>
-        <span className="q-count">
-          {Math.min(mainAnswered + 1, QUESTIONS.length)}/{QUESTIONS.length}
-        </span>
+        <span className="q-count q-count--pct">{progressLabel}</span>
       </div>
 
       <div className="chat__list" ref={listRef}>
