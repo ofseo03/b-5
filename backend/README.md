@@ -27,7 +27,7 @@ npm run dev
 | `CORS_ORIGIN` | 허용할 프론트엔드 주소. 쉼표로 여러 개 | `*` |
 | `OPENAI_API_KEY` | 있으면 채팅 메시지와 토키 첫마디를 OpenAI Moderation API로 확인해 위험·욕설 표현에 플래그를 남긴다. 없으면 확인하지 않는다 | 없음 |
 | `MODERATION_MODEL` | Moderation 모델 | `omni-moderation-latest` |
-| `ADMIN_TOKEN` | 관리자 키 (16자 이상). 설문 결과 API `GET /api/admin/survey/summary`를 `X-Admin-Token` 헤더로 열 때 쓴다. 없거나 16자보다 짧으면 관리자 API는 404 | 없음 |
+| `ADMIN_PASSWORD` | 관리자 모드 비밀번호 (4자 이상). 설문 결과 API `GET /api/admin/survey/summary`를 `X-Admin-Password` 헤더로 열 때 쓴다. 없거나 4자보다 짧으면 기본값 | `0820` |
 
 PostgreSQL을 쓸 때는 `database/`(데이터베이스 브랜치)의 마이그레이션과 시드를 먼저 적용하세요. 가상 프로필(홍길동 등)은 서버 코드가 아니라 DB에 있습니다 (`npm run seed`).
 
@@ -91,7 +91,7 @@ src/
 | `POST /api/reports` | `{ targetId, roomId?, reason, detail? }` → `{ blocked: true }`. 사유는 `/api/meta`의 `reportReasons`. 신고하면 차단도 된다 |
 | `GET /api/rooms/:id/survey` | 이 방(매치)의 설문 상태 `{ group, matchIndex, due: ['pre'\|'post'\|'followup'], recorded, realMessageCount }`. `due`가 지금 띄울 설문 |
 | `POST /api/rooms/:id/survey` | `{ phase, skipped?, q1?, q2?, q3?, q4? }` (1~5 정수) → 201 설문 상태. 단계에 없는 문항은 null로 저장. 지금 띄울 단계가 아니면 409 `survey_not_due`, 이미 답했으면 409 `survey_duplicate`, 문항이 빠지거나 남으면 422 `invalid_survey` |
-| `GET /api/admin/survey/summary?range=7d\|30d\|all` | 관리자 전용 (`X-Admin-Token`). 집계만 돌려준다: `prePost`, `postByGroup`, `followupQ4`, `messages`(그룹별 평균 실제 대화 메시지 수), `responses`(단계별 응답·건너뛰기 비율). 키가 틀리면 401, `ADMIN_TOKEN`이 없으면 404 |
+| `GET /api/admin/survey/summary?range=7d\|30d\|all` | 관리자 모드: 로그인 + `X-Admin-Password`. 집계만 돌려준다: `prePost`, `postByGroup`, `followupQ4`, `messages`(그룹별 평균 실제 대화 메시지 수), `responses`(단계별 응답·건너뛰기 비율). 로그인하지 않으면 401, 비밀번호가 틀리면 403 `wrong_admin_password`, 한 사람 15분에 5번(서버 전체 30번) 틀리면 429 `too_many_attempts` |
 | `WS /ws?token=` | 서버 → 클라이언트 이벤트: `message`, `room` |
 
 메시지 형식: `{ id, roomId, sender: 'me'|'partner'|'persona'|'system', text, phase: 'persona'|'real', kind?, ownerOnly, createdAt }` (보는 사람 기준).

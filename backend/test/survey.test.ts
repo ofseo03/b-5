@@ -14,7 +14,7 @@ import { makeCardWriter, onboard } from './helpers.js';
 /** 가상 프로필 (여성) — 테스트 사용자는 남성으로 가입한다 */
 const MOCK = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const FEMALE_MOCKS = [3, 4, 6, 8].map(MOCK);
-const ADMIN_TOKEN = 'test-admin-token-0123456789';
+const ADMIN_PASSWORD = '0820';
 
 describe('설문 도메인 규칙', () => {
   it('그룹은 50:50 무작위 배정한다 (0이면 A, 1이면 B)', () => {
@@ -117,7 +117,7 @@ describe.each(stores)('설문 API (%s store)', (_name, makeStore, reset) => {
       mockReplyDelayMs: 0,
       assignGroup: () => nextGroup,
     });
-    app = createApp(service, new TokenSigner('test-secret'), { adminToken: ADMIN_TOKEN });
+    app = createApp(service, new TokenSigner('test-secret'), { adminPassword: ADMIN_PASSWORD });
   });
 
   afterAll(async () => {
@@ -233,7 +233,7 @@ describe.each(stores)('설문 API (%s store)', (_name, makeStore, reset) => {
     await answer(b.auth, rooms[3], { phase: 'post', q1: 3, q2: 3, q3: 3 }).expect(409);
   });
 
-  it('관리자 집계: 토큰이 맞을 때만, 기간 필터와 그룹·단계별 결과', async () => {
+  it('관리자 집계: 로그인 + 비밀번호가 맞을 때만, 기간 필터와 그룹·단계별 결과', async () => {
     const a = await member('A', '집계 수달');
     const b = await member('B', '집계 토끼');
     const ra = (await yes(a.auth, FEMALE_MOCKS[0])).body.room.id;
@@ -243,9 +243,13 @@ describe.each(stores)('설문 API (%s store)', (_name, makeStore, reset) => {
     const rb = (await yes(b.auth, FEMALE_MOCKS[1])).body.room.id;
     await answer(b.auth, rb, { phase: 'post', skipped: true }).expect(201);
 
-    await request(app).get('/api/admin/survey/summary').expect(401);
-    await request(app).get('/api/admin/survey/summary').set('X-Admin-Token', 'wrong').expect(401);
-    const { body } = await request(app).get('/api/admin/survey/summary?range=7d').set('X-Admin-Token', ADMIN_TOKEN).expect(200);
+    // 로그인하지 않으면 비밀번호가 맞아도 401
+    await request(app).get('/api/admin/survey/summary').set('X-Admin-Password', ADMIN_PASSWORD).expect(401);
+    // 로그인했어도 비밀번호가 없거나 틀리면 403 (로그아웃시키지 않게 401과 구분)
+    await request(app).get('/api/admin/survey/summary').set(a.auth).expect(403);
+    const wrong = await request(app).get('/api/admin/survey/summary').set(a.auth).set('X-Admin-Password', '0000').expect(403);
+    expect(wrong.body.error.code).toBe('wrong_admin_password');
+    const { body } = await request(app).get('/api/admin/survey/summary?range=7d').set(a.auth).set('X-Admin-Password', ADMIN_PASSWORD).expect(200);
     expect(body.range).toBe('7d');
     expect(body.prePost.pre).toEqual({ q1r: { mean: 1, n: 1 }, q2: { mean: 1, n: 1 } });
     expect(body.prePost.post).toEqual({ q1r: { mean: 5, n: 1 }, q2: { mean: 5, n: 1 } });
@@ -253,11 +257,23 @@ describe.each(stores)('설문 API (%s store)', (_name, makeStore, reset) => {
     expect(body.messages.A.matches).toBe(1);
     expect(body.messages.B.matches).toBe(1);
     expect(body.responses).toContainEqual({ group: 'B', phase: 'post', total: 1, skipped: 1, skipRate: 1 });
-    await request(app).get('/api/admin/survey/summary?range=1y').set('X-Admin-Token', ADMIN_TOKEN).expect(400);
+    await request(app).get('/api/admin/survey/summary?range=1y').set(a.auth).set('X-Admin-Password', ADMIN_PASSWORD).expect(400);
   });
 
-  it('관리자 토큰을 설정하지 않으면 관리자 API는 없다', async () => {
-    const closed = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
-    await request(closed).get('/api/admin/survey/summary').set('X-Admin-Token', ADMIN_TOKEN).expect(404);
+  it('관리자 비밀번호를 5번 틀리면 15분 동안 맞는 비밀번호도 막는다', async () => {
+    const a = await member('A', '잠금 수달');
+    for (let i = 0; i < 5; i++) await request(app).get('/api/admin/survey/summary').set(a.auth).set('X-Admin-Password', `000${i}`).expect(403);
+    const blocked = await request(app).get('/api/admin/survey/summary').set(a.auth).set('X-Admin-Password', ADMIN_PASSWORD).expect(429);
+    expect(blocked.body.error.code).toBe('too_many_attempts');
+    expect(blocked.body.error.details.retryAfterSeconds).toBeGreaterThan(0);
+    // 다른 사람은 그대로 시도할 수 있다
+    const b = await member('B', '잠금 토끼');
+    await request(app).get('/api/admin/survey/summary').set(b.auth).set('X-Admin-Password', ADMIN_PASSWORD).expect(200);
+  });
+
+  it('관리자 비밀번호를 넘기지 않으면 관리자 API는 없다', async () => {
+    const closed = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter()), new TokenSigner('test-secret'));
+    const a = await member('A', '닫힘 수달');
+    await request(closed).get('/api/admin/survey/summary').set(a.auth).set('X-Admin-Password', ADMIN_PASSWORD).expect(404);
   });
 });

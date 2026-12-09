@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { TokenSigner } from './auth.js';
+import { LoginLimiter } from './loginLimiter.js';
 import { ANIMALS } from './domain/animals.js';
 import { RuleError, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
@@ -30,11 +31,14 @@ export function createApp(
   signer: TokenSigner,
   {
     corsOrigins = (process.env.CORS_ORIGIN ?? '*').split(',').map((o) => o.trim()),
-    adminToken = null,
+    adminPassword = null,
+    now,
   }: {
     corsOrigins?: string[];
-    /** 관리자 설문 결과 API 토큰. null이면 관리자 API는 404 */
-    adminToken?: string | null;
+    /** 관리자 모드 비밀번호. null이면 관리자 API는 404 (서버는 config의 값을 넘긴다) */
+    adminPassword?: string | null;
+    /** 테스트용 시계 (관리자 비밀번호 시도 제한) */
+    now?: () => Date;
   } = {},
 ) {
   const allowAll = corsOrigins.includes('*');
@@ -48,7 +52,7 @@ export function createApp(
     if (allowAll) res.setHeader('Access-Control-Allow-Origin', '*');
     else if (origin && corsOrigins.includes(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Admin-Token');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Admin-Password');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') return void res.sendStatus(204);
     next();
@@ -75,12 +79,41 @@ export function createApp(
       .catch(next);
   };
 
-  /** 관리자 토큰 확인: 길이와 상관없이 같은 시간에 비교하도록 해시끼리 비교한다 */
+  /**
+   * 관리자 비밀번호 시도 제한. 비밀번호가 짧아(기본 4자리) 무차별 대입을 막는다.
+   * - 한 사용자: 15분에 5번 틀리면 429
+   * - 서버 전체: 15분에 30번 틀리면 429 (계정을 여러 개 만들어 시도하는 경우)
+   */
+  const adminFailsPerUser = new LoginLimiter(5, 15 * 60 * 1000, now);
+  const adminFailsAll = new LoginLimiter(30, 15 * 60 * 1000, now);
+  const ALL = 'all';
+
+  /**
+   * 관리자 비밀번호 확인 (authed 뒤에 쓴다: 로그인한 사람만 시도할 수 있다).
+   * 비밀번호는 저장하지 않고 요청마다 X-Admin-Password 헤더로 받는다.
+   * 길이와 상관없이 같은 시간에 비교하도록 해시끼리 비교한다.
+   */
   const adminOnly = (req: Request, _res: Response, next: NextFunction) => {
-    if (!adminToken) return next(new HttpError(404, 'not_found', '없는 경로예요.'));
-    const given = String(req.headers['x-admin-token'] ?? '');
+    if (!adminPassword) return next(new HttpError(404, 'not_found', '없는 경로예요.'));
+    const key = `user:${(req as Authed).user.id}`;
+    const wait = Math.max(adminFailsPerUser.retryAfterMs(key), adminFailsAll.retryAfterMs(ALL));
+    if (wait > 0) {
+      const minutes = Math.max(1, Math.ceil(wait / 60000));
+      return next(
+        new HttpError(429, 'too_many_attempts', `관리자 비밀번호를 여러 번 틀렸어요. ${minutes}분 뒤에 다시 시도해 주세요.`, {
+          retryAfterSeconds: Math.ceil(wait / 1000),
+        }),
+      );
+    }
+    const given = String(req.headers['x-admin-password'] ?? '');
     const digest = (v: string) => createHash('sha256').update(v).digest();
-    if (!timingSafeEqual(digest(given), digest(adminToken))) return next(new HttpError(401, 'unauthorized', '관리자 토큰이 올바르지 않아요.'));
+    if (!timingSafeEqual(digest(given), digest(adminPassword))) {
+      adminFailsPerUser.fail(key);
+      adminFailsAll.fail(ALL);
+      // 로그인 토큰 문제(401)와 구분되도록 403으로 돌려준다 (401이면 화면이 로그아웃시킨다)
+      return next(new HttpError(403, 'wrong_admin_password', '관리자 비밀번호가 맞지 않아요.'));
+    }
+    adminFailsPerUser.succeed(key);
     next();
   };
 
@@ -384,9 +417,10 @@ export function createApp(
     }),
   );
 
-  // 관리자: 설문 결과 집계 (ADMIN_TOKEN을 설정했을 때만)
+  // 관리자 모드: 설문 결과 집계 (로그인 + 관리자 비밀번호)
   app.get(
     '/api/admin/survey/summary',
+    authed,
     adminOnly,
     wrap(async (req, res) => {
       const range = z.enum(SURVEY_RANGES as unknown as [string, ...string[]]).default('all').parse(req.query.range ?? undefined);

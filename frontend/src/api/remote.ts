@@ -196,9 +196,9 @@ export class RemoteApi implements Api {
     return this.req<SurveyStatus>('POST', `/api/rooms/${roomId}/survey`, answer);
   }
 
-  /** 관리자 설문 결과: 관리자 토큰을 X-Admin-Token 헤더로 보낸다 (로그인 토큰과 별개) */
-  async surveySummary(range: SurveyRange, adminToken = ''): Promise<SurveySummary> {
-    return this.req<SurveySummary>('GET', `/api/admin/survey/summary?range=${range}`, undefined, { 'X-Admin-Token': adminToken });
+  /** 관리자 설문 결과: 로그인 토큰과 함께 관리자 비밀번호를 X-Admin-Password 헤더로 보낸다 */
+  async surveySummary(range: SurveyRange, adminPassword = ''): Promise<SurveySummary> {
+    return this.req<SurveySummary>('GET', `/api/admin/survey/summary?range=${range}`, undefined, { 'X-Admin-Password': adminPassword });
   }
 
   async leave(roomId: string) {

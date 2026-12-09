@@ -2707,7 +2707,7 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
   }
 }
 
-/* ---------- 관리자: 설문 결과 (#admin) ----------
+/* ---------- 관리자 모드: 설문 결과 (마이 → 관리자 모드) ----------
    깔끔한 연구용 화면: 장식 없이 카드·막대·표만. 차트 색은 검증한 두 색(A 보라, B 초록) + 중립 회색(pre)
    (validate_palette: 다크·라이트 모두 통과, 색만으로 구분하지 않도록 막대마다 이름·값을 직접 적는다) */
 :root {
@@ -2767,10 +2767,16 @@ html[data-appearance='light'] {
   font-size: 15px;
   font-weight: 800;
 }
-.admin__logout {
-  align-self: flex-start;
+/* 마이 화면 맨 아래의 관리자 모드 진입 (눈에 덜 띄게) */
+.admin-entry {
+  align-self: center;
   font-size: 13px;
+  font-weight: 600;
   color: var(--muted);
+}
+.admin__pin {
+  letter-spacing: 0.3em;
+  font-variant-numeric: tabular-nums;
 }
 .admin__filters {
   display: flex;
@@ -2977,25 +2983,6 @@ html[data-appearance='light'] {
 .admin-table tr:last-child th,
 .admin-table tr:last-child td {
   border-bottom: none;
-}
-.admin-notes__list {
-  margin: 10px 0 0;
-  padding-left: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.admin-notes__list b {
-  margin-right: 4px;
-}
-.admin-notes__foot {
-  margin-top: 10px;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--muted);
 }
 @media (max-width: 360px) {
   .admin-tiles {

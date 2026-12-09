@@ -26,6 +26,7 @@ export function MyPage({
   onBack,
   onReset,
   onRefine,
+  onAdmin,
   loadBlocks,
   onUnblock,
   accounts,
@@ -45,6 +46,8 @@ export function MyPage({
   onReset: () => void;
   /** 토키 구체화 대화 열기 */
   onRefine: () => void;
+  /** 관리자 모드 열기 (비밀번호를 넣어야 설문 결과가 보인다) */
+  onAdmin: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
   const [themePref, setThemePrefState] = useState<ThemePref>(() => getThemePref());
@@ -269,6 +272,10 @@ export function MyPage({
           )}
           <button className="btn btn--danger-ghost btn--block" onClick={() => setConfirm(true)}>
             모든 데이터 지우고 처음부터
+          </button>
+          {/* 관리자 모드: 설문 결과 확인 (비밀번호 필요) */}
+          <button className="link-btn admin-entry" onClick={onAdmin}>
+            관리자 모드
           </button>
           <button type="button" className="round-close" onClick={onBack} aria-label="닫고 프로필 둘러보기로 돌아가기">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>

@@ -173,6 +173,6 @@ export interface Api {
   getSurvey(roomId: string): Promise<SurveyStatus>;
   /** 설문 응답 또는 건너뛰기 저장 */
   submitSurvey(roomId: string, answer: SurveyAnswer): Promise<SurveyStatus>;
-  /** 관리자: 설문 결과 집계. 서버 모드는 관리자 토큰이 필요하다 (데모 모드는 이 기기의 응답만) */
-  surveySummary(range: SurveyRange, adminToken?: string): Promise<SurveySummary>;
+  /** 관리자 모드: 설문 결과 집계. 서버 모드는 로그인 + 관리자 비밀번호가 필요하다 (데모 모드는 이 기기의 응답만) */
+  surveySummary(range: SurveyRange, adminPassword?: string): Promise<SurveySummary>;
 }

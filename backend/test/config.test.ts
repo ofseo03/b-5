@@ -13,7 +13,12 @@ const GROUP_A = { assignGroup: () => 'A' as const };
 
 describe('서버 설정', () => {
   it('기본값: CORS 모두 허용, 하루 10명', () => {
-    expect(loadConfig({})).toEqual({ port: 8787, corsOrigins: ['*'], dailySwipeLimit: 10, mockReplyDelayMs: 1200, adminToken: null });
+    expect(loadConfig({})).toEqual({ port: 8787, corsOrigins: ['*'], dailySwipeLimit: 10, mockReplyDelayMs: 1200, adminPassword: '0820' });
+  });
+
+  it('관리자 비밀번호: ADMIN_PASSWORD로 바꿀 수 있고, 없거나 4자보다 짧으면 기본값 0820', () => {
+    expect(loadConfig({ ADMIN_PASSWORD: ' 4321 ' }).adminPassword).toBe('4321');
+    expect(loadConfig({ ADMIN_PASSWORD: '12' }).adminPassword).toBe('0820');
   });
 
   it('숫자가 아닌 값이 들어오면 기본값을 쓴다 (추천이 빈 목록이 되지 않게)', () => {

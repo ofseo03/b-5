@@ -25,6 +25,8 @@ type View =
   | { name: 'opener' }
   | { name: 'main'; tab: Tab }
   | { name: 'refine' }
+  /** 관리자 모드: 비밀번호를 넣으면 설문 결과를 한 번 보여 준다 */
+  | { name: 'admin' }
   | { name: 'chat'; roomId: string };
 
 /** 로그인·복원 뒤 갈 곳: 토키가 없으면 가입 질문, 첫마디를 아직 안 썼으면 첫마디 쓰기 */
@@ -41,6 +43,7 @@ const VIEW_ORDER: Record<string, number> = {
   main: 2,
   chat: 3,
   refine: 3,
+  admin: 3,
 };
 
 function viewDirOf(from: string, to: string): TrDir {
@@ -78,13 +81,6 @@ export default function App() {
   const survey = useSurvey(api);
   /** 설문 실험 그룹. A·없음: 토키와 먼저 대화, B: 바로 실제 대화 */
   const group = session?.user.group ?? null;
-  /** 관리자 설문 결과 화면: 주소 끝이 #admin일 때만 연다 (앱 안에는 들어가는 버튼을 두지 않음) */
-  const [admin, setAdmin] = useState(() => window.location.hash === '#admin');
-  useEffect(() => {
-    const onHash = () => setAdmin(window.location.hash === '#admin');
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
 
   const fail = (err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -208,21 +204,6 @@ export default function App() {
     setView({ name: 'onboarding' });
   };
 
-  if (admin) {
-    return (
-      <div className="app">
-        <AdminSurvey
-          api={api}
-          onExit={() => {
-            // #admin을 지우고 앱으로 돌아간다 (뒤로 가기 기록은 남기지 않음)
-            history.replaceState(null, '', window.location.pathname + window.location.search);
-            setAdmin(false);
-          }}
-        />
-      </div>
-    );
-  }
-
   let content: ReactNode;
   switch (view.name) {
     case 'loading':
@@ -264,6 +245,10 @@ export default function App() {
       content = session ? (
         <PersonaRefine api={api} animal={session.user.animal} onBack={() => setView({ name: 'main', tab: 'me' })} />
       ) : null;
+      break;
+    case 'admin':
+      // 닫으면 마이로 돌아가고 화면이 사라지므로, 다음에는 비밀번호를 다시 넣어야 한다
+      content = <AdminSurvey api={api} onExit={() => setView({ name: 'main', tab: 'me' })} />;
       break;
     case 'chat':
       content = session ? (
@@ -337,6 +322,7 @@ export default function App() {
               onBack={() => setView({ name: 'main', tab: 'explore' })}
               onReset={handleReset}
               onRefine={() => setView({ name: 'refine' })}
+              onAdmin={() => setView({ name: 'admin' })}
               accounts={api.mode === 'remote'}
               onChangePassword={(current, next) => api.changePassword(current, next)}
               loadBlocks={() => api.listBlocks()}
