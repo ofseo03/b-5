@@ -12,7 +12,7 @@ function fakeClient(response: unknown) {
   return { client: { beta: { messages: { create } } } as unknown as Anthropic, create };
 }
 
-describe('Claude 페르소나 엔진', () => {
+describe('Claude 토키 엔진', () => {
   it('역할 제한이 담긴 시스템 프롬프트와 대화 기록으로 요청한다', async () => {
     const { client, create } = fakeClient({ stop_reason: 'end_turn', content: [{ type: 'text', text: '반가워요!' }] });
     const engine = new ClaudePersonaEngine(client);
@@ -43,7 +43,7 @@ describe('Claude 페르소나 엔진', () => {
   it('첫마디로 시작한 대화도 user 차례로 시작하는 요청을 보낸다 (첫마디는 시스템 프롬프트에 싣는다)', async () => {
     const { client, create } = fakeClient({ stop_reason: 'end_turn', content: [{ type: 'text', text: '저는 주로 산책해요!' }] });
     const engine = new ClaudePersonaEngine(client);
-    // 첫 번째 사용자 메시지: 기록에는 페르소나가 건넨 첫마디만 있다
+    // 첫 번째 사용자 메시지: 기록에는 토키가 건넨 첫마디만 있다
     await engine.reply({ profile, history: [{ from: 'persona', text: '안녕하세요, 주말엔 뭐 하세요?' }], userText: '저는 등산해요', turn: 0 });
     const first = create.mock.calls[0][0];
     expect(first.messages).toEqual([{ role: 'user', content: '저는 등산해요' }]);
@@ -69,7 +69,7 @@ describe('Claude 페르소나 엔진', () => {
 
   it('거절되거나 실패하면 목업 응답으로 대신한다', async () => {
     const refused = new ClaudePersonaEngine(fakeClient({ stop_reason: 'refusal', content: [] }).client);
-    expect(await refused.reply({ profile, history: [], userText: '안녕하세요', turn: 0 })).toContain('AI 페르소나');
+    expect(await refused.reply({ profile, history: [], userText: '안녕하세요', turn: 0 })).toContain('AI 토키');
 
     const create = vi.fn().mockRejectedValue(new Error('network down'));
     const broken = new ClaudePersonaEngine({ beta: { messages: { create } } } as unknown as Anthropic);
@@ -80,6 +80,6 @@ describe('Claude 페르소나 엔진', () => {
 
   it('시스템 프롬프트는 카드에 없는 사실·개인정보·위치를 다루지 않도록 한다', () => {
     const s = buildSystemPrompt(profile);
-    for (const word of ['지어내지 않습니다', '위치', '외부 링크', 'AI 페르소나라는 사실을 숨기거나']) expect(s).toContain(word);
+    for (const word of ['지어내지 않습니다', '위치', '외부 링크', 'AI 토키라는 사실을 숨기거나']) expect(s).toContain(word);
   });
 });

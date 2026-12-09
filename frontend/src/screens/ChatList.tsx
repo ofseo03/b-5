@@ -258,7 +258,7 @@ export function ChatList({
           <div className="empty">
             <div className="empty__emoji">💬</div>
             <h2>아직 대화방이 없어요</h2>
-            <p className="muted">마음에 드는 프로필에 Yes를 누르면 AI 페르소나와 대화를 시작할 수 있어요.</p>
+            <p className="muted">마음에 드는 프로필에 Yes를 누르면 AI 토키와 대화를 시작할 수 있어요.</p>
             {/* 내 카드 화면과 같은 동그라미 X: 닫고 프로필 둘러보기로 돌아간다 */}
             <button
               type="button"

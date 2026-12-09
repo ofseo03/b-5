@@ -22,7 +22,7 @@ export const EXPLORE_STEPS: TourStep[] = [
     title: '마음에 들면 오른쪽으로 → YES',
     body: (
       <p>
-        상대의 <b>AI 페르소나</b>와 먼저 대화해 볼 수 있어요. 확인 창에서 &lsquo;조금 더 고민할게요&rsquo;를 누르면 그 프로필은 맨
+        상대의 <b>AI 토키</b>와 먼저 대화해 볼 수 있어요. 확인 창에서 &lsquo;조금 더 고민할게요&rsquo;를 누르면 그 프로필은 맨
         뒤로 가요.
       </p>
     ),
@@ -37,13 +37,13 @@ export const EXPLORE_STEPS: TourStep[] = [
   {
     id: 'chats',
     title: '아래로 밀면 대화방',
-    body: <p>AI 페르소나·실제 상대와 나눈 대화가 모여 있어요. 대화방에서 위로 밀면 둘러보기로 돌아와요.</p>,
+    body: <p>AI 토키·실제 상대와 나눈 대화가 모여 있어요. 대화방에서 위로 밀면 둘러보기로 돌아와요.</p>,
     practice: 'down',
   },
   {
     id: 'me',
     title: '위로 밀면 내 카드',
-    body: <p>화면 테마, 페르소나와 더 이야기하기, 사용법 다시 보기가 있어요. 내 카드에서 아래로 밀면 돌아와요.</p>,
+    body: <p>화면 테마, 토키와 더 이야기하기, 사용법 다시 보기가 있어요. 내 카드에서 아래로 밀면 돌아와요.</p>,
     practice: 'up',
   },
   {
@@ -109,14 +109,14 @@ export const CHATS_STEPS: TourStep[] = [
   },
 ];
 
-/** AI 페르소나 대화방 (내가 Yes를 누른 쪽) */
+/** AI 토키 대화방 (내가 Yes를 누른 쪽) */
 export const CHAT_PERSONA_STEPS: TourStep[] = [
   {
     id: 'badge',
-    title: 'AI 페르소나 배지',
+    title: 'AI 토키 배지',
     body: (
       <p>
-        지금 대화하는 건 상대가 아니라 상대의 <b>AI 페르소나</b>예요. 실제 상대와 다를 수 있어요. &lsquo;대화하기&rsquo;를 누르기
+        지금 대화하는 건 상대가 아니라 상대의 <b>AI 토키</b>예요. 실제 상대와 다를 수 있어요. &lsquo;대화하기&rsquo;를 누르기
         전까지 이 대화는 나만 봐요.
       </p>
     ),
@@ -126,7 +126,7 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
   {
     id: 'composer',
     title: '말 걸기',
-    body: <p>여기에 쓰고 &lsquo;전송&rsquo;을 눌러요. AI 페르소나와는 최대 5번 이야기할 수 있어요.</p>,
+    body: <p>여기에 쓰고 &lsquo;전송&rsquo;을 눌러요. AI 토키와는 최대 5번 이야기할 수 있어요.</p>,
     target: 'chat-composer',
     optional: true,
   },
@@ -178,7 +178,7 @@ export const CHAT_REQUEST_STEPS: TourStep[] = [
     title: '실제 대화 요청을 받았어요',
     body: (
       <p>
-        상대가 내 <b>AI 페르소나</b>와 나눈 대화예요. 읽어 보고 <b>오른쪽으로 밀면 수락</b>, <b>왼쪽으로 밀면 거절</b>이에요.
+        상대가 내 <b>AI 토키</b>와 나눈 대화예요. 읽어 보고 <b>오른쪽으로 밀면 수락</b>, <b>왼쪽으로 밀면 거절</b>이에요.
         둘러보기의 Yes/No와 같은 방향이에요.
       </p>
     ),
@@ -213,7 +213,7 @@ export const CHAT_REAL_STEPS: TourStep[] = [
   {
     id: 'composer',
     title: '실제 상대와 대화 중이에요',
-    body: <p>이제부터는 AI 페르소나가 아니라 실제 상대에게 메시지가 가요. 여기에 쓰고 &lsquo;전송&rsquo;을 눌러요.</p>,
+    body: <p>이제부터는 AI 토키가 아니라 실제 상대에게 메시지가 가요. 여기에 쓰고 &lsquo;전송&rsquo;을 눌러요.</p>,
     target: 'chat-composer',
     optional: true,
   },
@@ -251,8 +251,8 @@ export const CHAT_REAL_STEPS: TourStep[] = [
 export const ME_STEPS: TourStep[] = [
   {
     id: 'refine',
-    title: '페르소나와 더 이야기하기',
-    body: <p>질문에 더 답할수록 내 AI 페르소나가 나다워져요. 최대 5번까지 이야기할 수 있어요.</p>,
+    title: '토키와 더 이야기하기',
+    body: <p>질문에 더 답할수록 내 AI 토키가 나다워져요. 최대 5번까지 이야기할 수 있어요.</p>,
     target: 'me-refine',
     optional: true,
   },

@@ -25,7 +25,7 @@ type View =
   | { name: 'refine' }
   | { name: 'chat'; roomId: string };
 
-/** 로그인·복원 뒤 갈 곳: 페르소나가 없으면 가입 질문, 첫마디를 아직 안 썼으면 첫마디 쓰기 */
+/** 로그인·복원 뒤 갈 곳: 토키가 없으면 가입 질문, 첫마디를 아직 안 썼으면 첫마디 쓰기 */
 function homeOf(s: Session | null, fallback: View): View {
   if (!s?.hasPersona) return fallback;
   return s.hasOpener ? { name: 'main', tab: 'explore' } : { name: 'opener' };

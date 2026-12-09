@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "AI 페르소나 기반 익명 소개팅 웹앱 (모바일 우선)",
+  "description": "AI 토키 기반 익명 소개팅 웹앱 (모바일 우선)",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

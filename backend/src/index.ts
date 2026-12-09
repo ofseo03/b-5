@@ -29,7 +29,7 @@ const realtime = attachRealtime(server, service, signer);
 
 server.listen(port, () => {
   console.log(
-    `B-Five API on http://localhost:${port} (store: ${process.env.DATABASE_URL ? 'postgres' : 'memory'}, persona: ${engine.name}, card writer: ${cardWriter.name}, moderation: ${moderator.name})`,
+    `똑똑 API on http://localhost:${port} (store: ${process.env.DATABASE_URL ? 'postgres' : 'memory'}, persona: ${engine.name}, card writer: ${cardWriter.name}, moderation: ${moderator.name})`,
   );
 });
 

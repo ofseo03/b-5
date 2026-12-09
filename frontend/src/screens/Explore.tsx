@@ -542,16 +542,16 @@ export function Explore({
 
       <Sheet
         open={activePendingYes !== null}
-        title={`${activePendingYes?.nickname ?? ''} 님의 AI 페르소나와 대화해 볼까요?`}
+        title={`${activePendingYes?.nickname ?? ''} 님의 AI 토키와 대화해 볼까요?`}
         onClose={cancelPendingYes}
       >
         <Notice title="대화 전 안내">
           <ul className="plain-list">
             <li>
-              먼저 상대의 <b>AI 페르소나</b>와 최대 5번 이야기할 수 있어요.
+              먼저 상대의 <b>AI 토키</b>와 최대 5번 이야기할 수 있어요.
             </li>
-            <li>AI 페르소나는 실제 상대와 다를 수 있어요.</li>
-            <li>상대가 써 둔 첫마디로 AI 페르소나가 먼저 말을 걸어요.</li>
+            <li>AI 토키는 실제 상대와 다를 수 있어요.</li>
+            <li>상대가 써 둔 첫마디로 AI 토키가 먼저 말을 걸어요.</li>
             <li>&lsquo;대화하기&rsquo;로 실제 대화를 요청하기 전까지 이 대화는 나만 볼 수 있어요.</li>
           </ul>
         </Notice>
@@ -574,7 +574,7 @@ export function Explore({
               }
             }}
           >
-            AI 페르소나와 대화 시작
+            AI 토키와 대화 시작
           </button>
           <button
             className="btn btn--ghost btn--block"
