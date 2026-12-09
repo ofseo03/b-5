@@ -9,10 +9,10 @@ import type { TourStep } from './GuideTour';
 export const EXPLORE_STEPS: TourStep[] = [
   {
     id: 'welcome',
-    title: 'B-Five 사용법을 알려 드릴게요',
+    title: '똑똑 사용법을 알려 드릴게요',
     body: (
       <>
-        <p>B-Five는 버튼 대신 카드를 <b>밀어서</b> 움직여요.</p>
+        <p>똑똑은 버튼 대신 카드를 <b>밀어서</b> 움직여요.</p>
       </>
     ),
     nextLabel: '시작하기',

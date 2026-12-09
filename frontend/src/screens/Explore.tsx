@@ -103,7 +103,7 @@ export function Explore({
   };
 
 
-  const guide = <GuideTour open={showGuide} steps={EXPLORE_STEPS} label="B-Five 사용법 가이드" onClose={closeGuide} />;
+  const guide = <GuideTour open={showGuide} steps={EXPLORE_STEPS} label="똑똑 사용법 가이드" onClose={closeGuide} />;
 
   /** ? 버튼: 둘러보기 가이드(연습 카드)를 다시 본다 */
   const helpButton = <GuideHelpButton tour="explore-help" onClick={() => setShowGuide(true)} />;
