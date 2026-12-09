@@ -2,7 +2,7 @@ import { MOCK_PROFILES } from '../data/mockProfiles';
 import type { Match, MockProfile, PersonaCard } from '../types';
 
 /**
- * 페르소나 카드 일치도 (참고용). 백엔드 domain/matching.ts와 같은 로직.
+ * 토키 카드 일치도 (참고용). 백엔드 domain/matching.ts와 같은 로직.
  *
  * 점수: 글자 n-gram TF-IDF 코사인 유사도 (0~100).
  *   형태소 분석기 없이 조사·어미가 달라도("사랑을"·"사랑이") 겹치는 글자 조각으로 비슷함을 잡는다.

@@ -81,7 +81,7 @@ export function extractForSection(section: keyof PersonaCard, text: string): str
 }
 
 /**
- * 온보딩 답변으로 5섹션 페르소나 카드를 만든다 (데모 전용).
+ * 온보딩 답변으로 5섹션 토키 카드를 만든다 (데모 전용).
  * 실제 서비스에서는 백엔드 LLM(cardWriter)이 답변마다 섹션을 작성한다 — 이 빌더는 그 모양을 따른다.
  * 모든 문구는 "~ 경향이 보여요" 같은 완화 표현만 사용한다.
  */

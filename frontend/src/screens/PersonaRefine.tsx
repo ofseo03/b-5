@@ -6,14 +6,14 @@ import type { AnimalId } from '../types';
 type ChatItem = { id: string; role: 'bot' | 'me'; text: string };
 
 const TEXT_MAX = 200;
-const BOT_NAME = 'B-Five';
+const BOT_NAME = '똑똑';
 
 let seq = 0;
 const msgId = () => `rmsg-${Date.now()}-${++seq}`;
 
 /**
- * 페르소나 구체화 대화 — 가입 질문과 같은 채팅 형태.
- * 카드를 만든 뒤 질문·답변을 최대 5번 더 나누고, 답변에서 새로 드러난 내용은 페르소나에 덧붙는다.
+ * 토키 구체화 대화 — 가입 질문과 같은 채팅 형태.
+ * 카드를 만든 뒤 질문·답변을 최대 5번 더 나누고, 답변에서 새로 드러난 내용은 토키에 덧붙는다.
  * 결과 카드는 이 화면에도, 다른 화면에도 보여 주지 않는다 (진행 횟수만 보여 준다).
  */
 export function PersonaRefine({
@@ -45,7 +45,7 @@ export function PersonaRefine({
   const ask = async (current: RefineState, before: string[] = []) => {
     if (current.turns >= current.maxTurns) {
       setState(current);
-      say(...before, `추가 대화 ${current.maxTurns}번을 모두 마쳤어요. 들려준 이야기는 페르소나에 잘 더해 뒀어요 🐾`);
+      say(...before, `추가 대화 ${current.maxTurns}번을 모두 마쳤어요. 들려준 이야기는 토키에 잘 더해 뒀어요 🐾`);
       return;
     }
     const next = current.question ? current : await api.nextRefineQuestion();
@@ -81,7 +81,7 @@ export function PersonaRefine({
       .then((s) => {
         answered = true;
         setState(s);
-        return ask(s, ['고마워요! 페르소나에 살짝 더해 뒀어요.']);
+        return ask(s, ['고마워요! 토키에 살짝 더해 뒀어요.']);
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.');
@@ -114,9 +114,9 @@ export function PersonaRefine({
         </span>
       </div>
 
-      <Notice title="페르소나와 더 이야기하기">
-        질문에 답할수록 내 페르소나가 더 나다워져요. 최대 {maxTurns}번까지 이야기할 수 있고, 들려준 내용은 지금
-        페르소나에 덧붙여져요. 완성된 카드는 따로 보여 드리지 않아요.
+      <Notice title="토키와 더 이야기하기">
+        질문에 답할수록 내 토키가 더 나다워져요. 최대 {maxTurns}번까지 이야기할 수 있고, 들려준 내용은 지금
+        토키에 덧붙여져요. 완성된 카드는 따로 보여 드리지 않아요.
       </Notice>
 
       <div className="chat__list" ref={listRef}>

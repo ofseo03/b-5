@@ -3,7 +3,7 @@ import type { Refinement } from './refine';
 
 /**
  * 앱 상태는 브라우저 localStorage에만 저장한다 (서버 전송 없음).
- * 저장 항목: 닉네임·동물 캐릭터·페르소나 카드·첫마디·구체화 대화·스와이프 기록·채팅방.
+ * 저장 항목: 닉네임·동물 캐릭터·토키 카드·첫마디·구체화 대화·스와이프 기록·채팅방.
  * 실명·연락처 등 실제 개인정보는 받지도, 저장하지도 않는다.
  */
 export interface AppState {
@@ -13,7 +13,7 @@ export interface AppState {
   /** 넘긴(Yes/No) 프로필 id */
   swiped: { profileId: string; liked: boolean }[];
   rooms: ChatRoom[];
-  /** 페르소나 구체화 대화 기록 (최대 5회) */
+  /** 토키 구체화 대화 기록 (최대 5회) */
   refinements: Refinement[];
   /** 오늘(KST) 넘긴 프로필 수 */
   dailySwipes: { day: string; count: number };

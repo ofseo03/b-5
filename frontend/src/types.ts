@@ -43,7 +43,7 @@ export interface Answer {
 }
 
 /**
- * 5섹션 페르소나 카드 (PR6 백엔드 personaDto와 동일 모양).
+ * 5섹션 토키 카드 (PR6 백엔드 personaDto와 동일 모양).
  * 서버에서는 LLM이 온보딩 답변마다 섹션을 작성한다.
  */
 export interface PersonaCard {
@@ -66,7 +66,7 @@ export interface UserProfile {
   /** 가입할 때 받은 성별 (이전 데모 데이터에는 없을 수 있다) */
   gender?: Gender | null;
   persona: PersonaCard;
-  /** 내 페르소나가 상대에게 건넬 첫마디 (직접 쓴다) */
+  /** 내 토키가 상대에게 건넬 첫마디 (직접 쓴다) */
   opener?: string | null;
   createdAt: number;
 }
@@ -78,7 +78,7 @@ export interface MockProfile {
   animal: AnimalId;
   gender?: Gender | null;
   intro: string;
-  /** 페르소나가 상대에게 건넬 첫마디 */
+  /** 토키가 상대에게 건넬 첫마디 */
   opener: string;
   persona: PersonaCard;
 }
@@ -102,7 +102,7 @@ export interface ChatRoom {
   id: string;
   partnerId: string;
   mode: 'persona' | 'real';
-  /** 페르소나에게 보낸 메시지 수 (최대 MAX_PERSONA_TURNS) */
+  /** 토키에게 보낸 메시지 수 (최대 MAX_PERSONA_TURNS) */
   personaTurns: number;
   messages: ChatMessage[];
   createdAt: number;

@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "B-Five API 서버 (익명 사용자 · 페르소나 · 추천 · 1:1 채팅)",
+  "description": "똑똑 API 서버 (익명 사용자 · 토키 · 추천 · 1:1 채팅)",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",

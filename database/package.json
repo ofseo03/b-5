@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "B-Five PostgreSQL 스키마 · 마이그레이션 · 테스트용 시드",
+  "description": "똑똑 PostgreSQL 스키마 · 마이그레이션 · 테스트용 시드",
   "scripts": {
     "migrate": "node scripts/migrate.mjs",
     "seed": "node scripts/migrate.mjs --seed",
