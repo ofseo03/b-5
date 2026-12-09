@@ -3,7 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { TokenSigner } from '../src/auth.js';
-import { assignStudyGroup, dueSurveyPhases, reverseScore, summarizeSurvey, type StudyGroup } from '../src/domain/survey.js';
+import { assignStudyGroup, dueSurveyPhases, pearson, reverseScore, summarizeSurvey, type StudyGroup } from '../src/domain/survey.js';
 import { MockPersonaEngine } from '../src/persona/engine.js';
 import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
@@ -69,10 +69,10 @@ describe('설문 도메인 규칙', () => {
         row('A', 'followup', { q4: 5 }),
       ],
       [
-        { matchId: '1', group: 'A', realStarted: true, realMessageCount: 12, createdAt: at },
-        { matchId: '2', group: 'A', realStarted: true, realMessageCount: 4, createdAt: at },
-        { matchId: '3', group: 'A', realStarted: false, realMessageCount: 0, createdAt: at },
-        { matchId: '4', group: 'B', realStarted: true, realMessageCount: 3, createdAt: at },
+        { matchId: '1', group: 'A', realStarted: true, realMessageCount: 12, personaTurns: 0, createdAt: at },
+        { matchId: '2', group: 'A', realStarted: true, realMessageCount: 4, personaTurns: 0, createdAt: at },
+        { matchId: '3', group: 'A', realStarted: false, realMessageCount: 0, personaTurns: 0, createdAt: at },
+        { matchId: '4', group: 'B', realStarted: true, realMessageCount: 3, personaTurns: 0, createdAt: at },
       ],
     );
     // 사전 Q1 원점수 5, 4 → 역코딩 1, 2 → 평균 1.5
@@ -84,6 +84,43 @@ describe('설문 도메인 규칙', () => {
     expect(s.messages).toEqual({ A: { matches: 2, mean: 8 }, B: { matches: 1, mean: 3 } });
     expect(s.responses.find((r) => r.group === 'A' && r.phase === 'pre')).toEqual({ group: 'A', phase: 'pre', total: 3, skipped: 1, skipRate: 0.333 });
     expect(s.responses.find((r) => r.group === 'B' && r.phase === 'pre')).toBeUndefined();
+  });
+
+  it('토키 대화 횟수별 점수: A그룹 post를 그 매치의 대화 횟수로 묶고, 상관계수를 낸다', () => {
+    const at = new Date();
+    const post = (matchId: string, q1: number, q2: number, q3: number, group: StudyGroup = 'A', skipped = false) => ({
+      userId: 'u', matchId, group, phase: 'post' as const, q1: skipped ? null : q1, q2: skipped ? null : q2, q3: skipped ? null : q3, q4: null, skipped, createdAt: at,
+    });
+    const match = (matchId: string, personaTurns: number, group: StudyGroup = 'A') => ({ matchId, group, realStarted: true, realMessageCount: 0, personaTurns, createdAt: at });
+    const s = summarizeSurvey(
+      'all',
+      null,
+      [
+        post('m0', 5, 1, 2), // 0회: Q1 역코딩 1, Q2 1, Q3 2
+        post('m1', 4, 2, 3), // 1회
+        post('m3', 3, 3, 3), // 3회
+        post('m5a', 1, 5, 5), // 5회
+        post('m5b', 2, 4, 5), // 5회
+        post('m5c', 1, 1, 1, 'A', true), // 건너뜀: 빠진다
+        post('b1', 1, 5, 5, 'B'), // B그룹: 빠진다
+        post('gone', 1, 5, 5), // 기간 밖 매치(목록에 없음): 빠진다
+      ],
+      [match('m0', 0), match('m1', 1), match('m3', 3), match('m5a', 5), match('m5b', 5), match('m5c', 5), match('b1', 0, 'B')],
+    );
+    const { buckets, trend } = s.turnsEffect;
+    expect(buckets.map((b) => b.turns)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(buckets[0]).toEqual({ turns: 0, q1r: { mean: 1, n: 1 }, q2: { mean: 1, n: 1 }, q3: { mean: 2, n: 1 } });
+    expect(buckets[2].q2).toEqual({ mean: null, n: 0 });
+    expect(buckets[5]).toEqual({ turns: 5, q1r: { mean: 4.5, n: 2 }, q2: { mean: 4.5, n: 2 }, q3: { mean: 5, n: 2 } });
+    expect(trend.n).toBe(5);
+    expect(trend.r).toBeGreaterThan(0.9); // 많이 대화할수록 점수가 높다
+  });
+
+  it('피어슨 상관계수: 완전히 같은 방향 1, 반대 -1, 값이 모자라거나 변화가 없으면 null', () => {
+    expect(pearson([1, 2, 3], [2, 4, 6])).toBe(1);
+    expect(pearson([1, 2, 3], [3, 2, 1])).toBe(-1);
+    expect(pearson([1, 2], [1, 2])).toBeNull();
+    expect(pearson([2, 2, 2], [1, 2, 3])).toBeNull();
   });
 });
 

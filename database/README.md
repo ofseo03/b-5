@@ -74,7 +74,7 @@ erDiagram
 | 차단한 사이에는 새 방을 열 수 없고, 서로 추천에 나오지 않는다 | `chat_rooms_forbid_when_blocked` 트리거, `is_blocked()`, `recommend_profiles()` |
 | 설문: initiator만, 첫 3번의 매치만, 그룹 일치, pre는 토키 대화 전, followup은 실제 대화 메시지 10개 이상 | `enforce_survey_rules` 트리거, `survey_match_index()` |
 | 설문: 매치·단계마다 한 번, 단계별 문항만 채움, 건너뛰면 점수 없음, post만 B그룹 가능 | `UNIQUE(user_id, match_id, phase)` + CHECK |
-| 매치별 실제 대화 메시지 수 조회 | `match_message_counts` 뷰 (`real_message_count`) |
+| 매치별 실제 대화 메시지 수·토키 대화 횟수 조회 | `match_message_counts` 뷰 (`real_message_count`, `persona_turns`) |
 
 ### 대화 공개 규칙 (`visible_messages`)
 - initiator(상대 토키와 대화한 사람): 방의 모든 메시지를 봅니다.

@@ -11,6 +11,7 @@ import {
   assignStudyGroup,
   reverseScore,
   sampleSurveyData,
+  pearson,
   summarizeSurvey,
 } from '../survey';
 
@@ -133,6 +134,24 @@ describe('관리자 집계', () => {
     expect(summarizeSurvey('7d', rows, [], now).postByGroup.B.q1r).toEqual({ mean: 5, n: 1 });
     expect(summarizeSurvey('30d', rows, [], now).postByGroup.B.q1r).toEqual({ mean: 3, n: 2 });
     expect(summarizeSurvey('all', rows, [], now).postByGroup.B.q1r.n).toBe(3);
+  });
+
+  it('토키 대화 횟수별 점수: 백엔드와 같은 계산 (A그룹 post만, 횟수 0~5로 묶음)', () => {
+    const now = Date.UTC(2026, 11, 9);
+    const row = (matchId: string, q1: number, q2: number, q3: number, group: 'A' | 'B' = 'A') => ({
+      userId: 'u', matchId, group, phase: 'post' as const, q1, q2, q3, q4: null, skipped: false, createdAt: now,
+    });
+    const match = (matchId: string, personaTurns: number, group: 'A' | 'B' = 'A') => ({ matchId, group, realStarted: true, realMessageCount: 0, personaTurns, createdAt: now });
+    const s = summarizeSurvey(
+      'all',
+      [row('m0', 5, 1, 2), row('m1', 4, 2, 3), row('m3', 3, 3, 3), row('m5a', 1, 5, 5), row('m5b', 2, 4, 5), row('b1', 1, 5, 5, 'B')],
+      [match('m0', 0), match('m1', 1), match('m3', 3), match('m5a', 5), match('m5b', 5), match('b1', 0, 'B')],
+      now,
+    );
+    expect(s.turnsEffect.buckets[5]).toEqual({ turns: 5, q1r: { mean: 4.5, n: 2 }, q2: { mean: 4.5, n: 2 }, q3: { mean: 5, n: 2 } });
+    expect(s.turnsEffect.trend.n).toBe(5);
+    expect(s.turnsEffect.trend.r).toBeGreaterThan(0.9);
+    expect(pearson([1, 2, 3], [3, 2, 1])).toBe(-1);
   });
 
   it('예시 데이터는 늘 같은 결과가 나오고, 규칙(단계별 문항)을 지킨다', () => {

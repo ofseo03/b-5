@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { MAX_PERSONA_TURNS } from './personaChat.js';
 
 /**
  * '불확실성 감소 이론' 기반 설문 (A/B 실험).
@@ -122,6 +123,8 @@ export interface MatchMessageCount {
   group: StudyGroup;
   realStarted: boolean;
   realMessageCount: number;
+  /** 토키 모의 대화 횟수 (chat_rooms.persona_turns) */
+  personaTurns: number;
   createdAt: Date;
 }
 
@@ -147,6 +150,56 @@ function mean(values: number[]): Mean {
   return { mean: Math.round((sum / values.length) * 100) / 100, n: values.length };
 }
 
+/** 피어슨 상관계수 (소수 둘째 자리). 값이 3개 미만이거나 한쪽이 모두 같으면 null */
+export function pearson(xs: readonly number[], ys: readonly number[]): number | null {
+  const n = xs.length;
+  if (n < 3 || ys.length !== n) return null;
+  const mx = xs.reduce((a, b) => a + b, 0) / n;
+  const my = ys.reduce((a, b) => a + b, 0) / n;
+  let sxy = 0;
+  let sxx = 0;
+  let syy = 0;
+  for (let i = 0; i < n; i++) {
+    sxy += (xs[i] - mx) * (ys[i] - my);
+    sxx += (xs[i] - mx) ** 2;
+    syy += (ys[i] - my) ** 2;
+  }
+  if (sxx === 0 || syy === 0) return null;
+  return Math.round((sxy / Math.sqrt(sxx * syy)) * 100) / 100;
+}
+
+/**
+ * 추천 1순위 통계: A그룹 post 응답을 그 매치의 토키 대화 횟수(0~5)로 묶는다.
+ * 매치 정보(matches)에 없는 응답(기간 밖에서 열린 매치)은 뺀다. 건너뛴 응답은 처음부터 빠져 있다.
+ */
+function turnsEffectOf(answered: readonly SurveyResponse[], matches: readonly MatchMessageCount[]): SurveySummary['turnsEffect'] {
+  const turnsOf = new Map(matches.map((m) => [m.matchId, m.personaTurns]));
+  const posts = answered
+    .filter((r) => r.group === 'A' && r.phase === 'post' && turnsOf.has(r.matchId))
+    .map((r) => ({ turns: turnsOf.get(r.matchId)!, q1r: r.q1 === null ? null : reverseScore(r.q1), q2: r.q2, q3: r.q3 }));
+  const avg = (list: (number | null)[]) => mean(list.filter((v): v is number => v !== null));
+  const buckets = Array.from({ length: MAX_PERSONA_TURNS + 1 }, (_, turns) => {
+    const inBucket = posts.filter((p) => p.turns === turns);
+    return { turns, q1r: avg(inBucket.map((p) => p.q1r)), q2: avg(inBucket.map((p) => p.q2)), q3: avg(inBucket.map((p) => p.q3)) };
+  });
+  // 세 문항이 모두 있는 응답만 상관계수에 쓴다 (post는 건너뛰지 않았다면 모두 있다)
+  const full = posts.filter((p) => p.q1r !== null && p.q2 !== null && p.q3 !== null);
+  const r = pearson(
+    full.map((p) => p.turns),
+    full.map((p) => (p.q1r! + p.q2! + p.q3!) / 3),
+  );
+  return { buckets, trend: { r, n: full.length } };
+}
+
+/** 토키 대화 횟수 한 묶음: 그 횟수로 대화한 A그룹 매치의 post 평균 */
+export interface TurnsBucket {
+  /** 토키 모의 대화 횟수 (0~5, 첫마디는 세지 않음) */
+  turns: number;
+  q1r: Mean;
+  q2: Mean;
+  q3: Mean;
+}
+
 export interface SurveySummary {
   range: SurveyRange;
   since: number | null;
@@ -160,6 +213,11 @@ export interface SurveySummary {
   messages: Record<StudyGroup, { matches: number; mean: number | null }>;
   /** 단계·그룹별 응답 수와 건너뛰기 비율 */
   responses: { group: StudyGroup; phase: SurveyPhase; total: number; skipped: number; skipRate: number | null }[];
+  /**
+   * 토키 대화 횟수별 post 평균 (A그룹). 대화를 많이 할수록 불확실성이 줄어드는지 본다.
+   * trend.r: 대화 횟수와 세 문항 평균(Q1 역코딩·Q2·Q3)의 피어슨 상관계수 (-1~1, 응답 3개 미만이면 null)
+   */
+  turnsEffect: { buckets: TurnsBucket[]; trend: { r: number | null; n: number } };
 }
 
 /** 관리자 화면용 집계. 건너뛴 응답은 평균에서 뺀다 */
@@ -199,5 +257,6 @@ export function summarizeSurvey(
     followupQ4: pick('A', 'followup', 'q4'),
     messages: { A: messagesOf('A'), B: messagesOf('B') },
     responses,
+    turnsEffect: turnsEffectOf(answered, matches),
   };
 }

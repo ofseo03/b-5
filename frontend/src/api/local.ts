@@ -476,7 +476,7 @@ export class LocalApi implements Api {
     const logged = group
       ? removed
           .filter((r) => (r.role ?? 'initiator') === 'initiator' && r.matchIndex !== undefined)
-          .map((r) => ({ matchId: r.id, group, realStarted: r.mode === 'real', realMessageCount: realMessageCount(r), createdAt: r.createdAt }))
+          .map((r) => ({ matchId: r.id, group, realStarted: r.mode === 'real', realMessageCount: realMessageCount(r), personaTurns: r.personaTurns, createdAt: r.createdAt }))
       : [];
     return { rooms: this.state.rooms.filter((r) => !remove(r)), matchLog: [...this.state.matchLog, ...logged] };
   }
@@ -584,7 +584,7 @@ export class LocalApi implements Api {
     const live = group
       ? this.state.rooms
           .filter((r) => (r.role ?? 'initiator') === 'initiator' && r.matchIndex !== undefined)
-          .map((r) => ({ matchId: r.id, group, realStarted: r.mode === 'real', realMessageCount: realMessageCount(r), createdAt: r.createdAt }))
+          .map((r) => ({ matchId: r.id, group, realStarted: r.mode === 'real', realMessageCount: realMessageCount(r), personaTurns: r.personaTurns, createdAt: r.createdAt }))
       : [];
     return summarizeSurvey(range, this.state.surveys, [...this.state.matchLog, ...live]);
   }

@@ -91,7 +91,7 @@ src/
 | `POST /api/reports` | `{ targetId, roomId?, reason, detail? }` → `{ blocked: true }`. 사유는 `/api/meta`의 `reportReasons`. 신고하면 차단도 된다 |
 | `GET /api/rooms/:id/survey` | 이 방(매치)의 설문 상태 `{ group, matchIndex, due: ['pre'\|'post'\|'followup'], recorded, realMessageCount }`. `due`가 지금 띄울 설문 |
 | `POST /api/rooms/:id/survey` | `{ phase, skipped?, q1?, q2?, q3?, q4? }` (1~5 정수) → 201 설문 상태. 단계에 없는 문항은 null로 저장. 지금 띄울 단계가 아니면 409 `survey_not_due`, 이미 답했으면 409 `survey_duplicate`, 문항이 빠지거나 남으면 422 `invalid_survey` |
-| `GET /api/admin/survey/summary?range=7d\|30d\|all` | 관리자 모드: 로그인 + `X-Admin-Password`. 집계만 돌려준다: `prePost`, `postByGroup`, `followupQ4`, `messages`(그룹별 평균 실제 대화 메시지 수), `responses`(단계별 응답·건너뛰기 비율). 로그인하지 않으면 401, 비밀번호가 틀리면 403 `wrong_admin_password`, 한 사람 15분에 5번(서버 전체 30번) 틀리면 429 `too_many_attempts` |
+| `GET /api/admin/survey/summary?range=7d\|30d\|all` | 관리자 모드: 로그인 + `X-Admin-Password`. 집계만 돌려준다: `prePost`, `postByGroup`, `followupQ4`, `messages`(그룹별 평균 실제 대화 메시지 수), `responses`(단계별 응답·건너뛰기 비율), `turnsEffect`(A그룹 post를 토키 대화 횟수 0~5회로 묶은 평균 `buckets`와, 대화 횟수와 세 문항 평균의 피어슨 상관계수 `trend: { r, n }`). 로그인하지 않으면 401, 비밀번호가 틀리면 403 `wrong_admin_password`, 한 사람 15분에 5번(서버 전체 30번) 틀리면 429 `too_many_attempts` |
 | `WS /ws?token=` | 서버 → 클라이언트 이벤트: `message`, `room` |
 
 메시지 형식: `{ id, roomId, sender: 'me'|'partner'|'persona'|'system', text, phase: 'persona'|'real', kind?, ownerOnly, createdAt }` (보는 사람 기준).

@@ -29,7 +29,8 @@ export interface AppState {
   /** 설문 응답 (데모: 이 기기에만 남는다. 점수와 건너뛰기 여부만) */
   surveys: SurveyResponse[];
   /** 설문 관리자 화면용: 나간 방도 실제 대화 메시지 수를 남겨 둔다 */
-  matchLog: { matchId: string; group: 'A' | 'B'; realStarted: boolean; realMessageCount: number; createdAt: number }[];
+  /** 지운 방의 매치 기록 (관리자 통계용). personaTurns가 없는 예전 기록은 0으로 읽는다 */
+  matchLog: { matchId: string; group: 'A' | 'B'; realStarted: boolean; realMessageCount: number; personaTurns: number; createdAt: number }[];
 }
 
 const KEY = 'b-five:v1';
@@ -66,7 +67,7 @@ export function loadState(): AppState {
       demoRequestSeeded: parsed.demoRequestSeeded ?? false,
       matchesOpened: parsed.matchesOpened ?? 0,
       surveys: parsed.surveys ?? [],
-      matchLog: parsed.matchLog ?? [],
+      matchLog: (parsed.matchLog ?? []).map((m) => ({ ...m, personaTurns: m.personaTurns ?? 0 })),
     };
   } catch {
     return EMPTY_STATE;

@@ -9,6 +9,7 @@ import {
   type SurveyPhase,
   type SurveyRange,
   type SurveySummary,
+  type TurnsBucket,
 } from '../lib/survey';
 
 /**
@@ -212,6 +213,8 @@ function SummaryView({ s }: { s: SurveySummary }) {
         <BarGroup label="Q3 무엇을 이야기할지 알 것 같다" bars={[{ key: 'a', name: 'A', m: s.postByGroup.A.q3 }, { key: 'b', name: 'B', m: s.postByGroup.B.q3 }]} />
       </section>
 
+      <TurnsEffectCard effect={s.turnsEffect} />
+
       <section className="admin-tiles" aria-label="주요 지표">
         <Tile label="A그룹 Q4 평균" value={fmt(s.followupQ4.mean)} unit="/ 5" note={`토키 대화 소재 활용 · 응답 ${s.followupQ4.n}`} />
         <Tile label="A그룹 실제 대화 메시지" value={fmt(s.messages.A.mean)} unit="개" note={`평균 · 대화 시작 ${s.messages.A.matches}건`} />
@@ -307,5 +310,72 @@ function Tile({ label, value, unit, note }: { label: string; value: string; unit
       </p>
       <p className="admin-tile__note">{note}</p>
     </div>
+  );
+}
+
+/** 묶음의 세 문항 평균 (Q1 역코딩·Q2·Q3). 응답이 없으면 null */
+function compositeOf(b: TurnsBucket): number | null {
+  const ms = [b.q1r.mean, b.q2.mean, b.q3.mean].filter((m): m is number => m !== null);
+  return ms.length === 3 ? Math.round(((ms[0] + ms[1] + ms[2]) / 3) * 100) / 100 : null;
+}
+
+/** 상관계수를 말로: 크기 기준은 흔히 쓰는 0.1 / 0.3 / 0.5 */
+function trendText(r: number | null, n: number): string {
+  if (r === null) return `응답 ${n}개 · 응답이 더 모이면 경향을 계산해요`;
+  const size = Math.abs(r) >= 0.5 ? '뚜렷한' : Math.abs(r) >= 0.3 ? '중간 정도의' : Math.abs(r) >= 0.1 ? '약한' : '거의 없는';
+  const dir = Math.abs(r) < 0.1 ? '' : r > 0 ? ' (대화를 많이 할수록 점수가 높음)' : ' (대화를 많이 할수록 점수가 낮음)';
+  return `상관계수 r = ${r.toFixed(2)} · ${size} 관계${dir} · 응답 ${n}개 · 참고용`;
+}
+
+/**
+ * 추천 1순위 통계: 토키 대화 횟수(0~5회)별 A그룹 post 점수.
+ * 막대 = 세 문항 평균(Q1 역코딩·Q2·Q3, 0~5점), 막대 위 = 평균, 아래 = 횟수와 응답 수.
+ * 아래 표에 문항별 평균을 함께 둔다 (그래프를 읽기 어려운 경우를 위한 표 보기).
+ */
+function TurnsEffectCard({ effect }: { effect: SurveySummary['turnsEffect'] }) {
+  return (
+    <section className="admin-card" aria-labelledby="chart-turns">
+      <h2 className="admin-card__title" id="chart-turns">
+        A그룹 · 토키 대화 횟수별 점수
+      </h2>
+      <p className="admin-card__sub">실제 대화 직전(post) 세 문항 평균. 토키와 많이 대화할수록 상대를 더 잘 안다고 느끼는지 봐요.</p>
+      <div className="admin-turns" role="img" aria-label={`토키 대화 횟수별 세 문항 평균. ${trendText(effect.trend.r, effect.trend.n)}`}>
+        {effect.buckets.map((b) => {
+          const m = compositeOf(b);
+          const n = b.q2.n;
+          return (
+            <div className="admin-turns__col" key={b.turns} title={m === null ? `${b.turns}회: 응답 없음` : `${b.turns}회: 평균 ${fmt(m)} (응답 ${n})`}>
+              <span className="admin-turns__value">{fmt(m)}</span>
+              <div className="admin-turns__track">
+                {m !== null && <div className="admin-turns__fill" style={{ height: `${(m / AXIS_MAX) * 100}%` }} />}
+              </div>
+              <span className="admin-turns__label">{b.turns}회</span>
+              <span className="admin-turns__n">n={n}</span>
+            </div>
+          );
+        })}
+      </div>
+      <p className="admin-turns__trend">{trendText(effect.trend.r, effect.trend.n)}</p>
+      <table className="admin-table admin-table--compact">
+        <thead>
+          <tr>
+            <th scope="col">대화 횟수</th>
+            <th scope="col">Q1 역코딩</th>
+            <th scope="col">Q2</th>
+            <th scope="col">Q3</th>
+          </tr>
+        </thead>
+        <tbody>
+          {effect.buckets.map((b) => (
+            <tr key={b.turns}>
+              <th scope="row">{b.turns}회</th>
+              <td>{fmt(b.q1r.mean)}</td>
+              <td>{fmt(b.q2.mean)}</td>
+              <td>{fmt(b.q3.mean)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }

@@ -67,6 +67,7 @@ SELECT
   r.created_at,
   r.real_started_at,
   r.closed_at,
+  r.persona_turns,  -- 토키 모의 대화 횟수 (관리자 통계: 대화 횟수별 불확실성 감소)
   count(m.id) FILTER (WHERE m.phase = 'real' AND m.sender_type = 'user')    AS real_message_count,
   count(m.id) FILTER (WHERE m.phase = 'persona' AND m.sender_type = 'user') AS persona_message_count
 FROM chat_rooms r

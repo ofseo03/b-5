@@ -418,7 +418,7 @@ export class PgStore implements Store {
 
   async listMatchMessageCounts(since: Date | null) {
     const { rows } = await this.q(
-      `SELECT match_id, "group", mode, real_message_count, created_at FROM match_message_counts
+      `SELECT match_id, "group", mode, real_message_count, persona_turns, created_at FROM match_message_counts
        WHERE "group" IS NOT NULL AND ($1::timestamptz IS NULL OR created_at >= $1)`,
       [since],
     );
@@ -428,6 +428,7 @@ export class PgStore implements Store {
         group: r.group,
         realStarted: r.mode === 'real',
         realMessageCount: Number(r.real_message_count),
+        personaTurns: Number(r.persona_turns),
         createdAt: r.created_at,
       }),
     );

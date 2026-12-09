@@ -549,7 +549,7 @@ describe('불확실성 감소 설문 (A/B 실험)', () => {
     await say(room.id, me, '반가워요', 'real');
     await say(room.id, partner, '저도요', 'real');
     const { rows } = await db.query('SELECT * FROM match_message_counts WHERE match_id = $1', [room.id]);
-    expect(rows[0]).toMatchObject({ group: 'A', mode: 'real', real_message_count: '2', persona_message_count: '1' });
+    expect(rows[0]).toMatchObject({ group: 'A', mode: 'real', real_message_count: '2', persona_message_count: '1', persona_turns: 1 });
   });
 
   it('사용자나 대화방을 지우면 설문 응답도 같이 지워진다', async () => {

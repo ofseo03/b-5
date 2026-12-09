@@ -414,7 +414,7 @@ export class MemoryStore implements Store {
     for (const r of this.rooms.values()) {
       const group = this.users.get(r.initiatorId)?.group;
       if (!group || (since && r.createdAt < since)) continue;
-      out.push({ matchId: r.id, group, realStarted: r.mode === 'real', realMessageCount: await this.realMessageCount(r.id), createdAt: r.createdAt });
+      out.push({ matchId: r.id, group, realStarted: r.mode === 'real', realMessageCount: await this.realMessageCount(r.id), personaTurns: r.personaTurns, createdAt: r.createdAt });
     }
     return out;
   }
