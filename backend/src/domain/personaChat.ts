@@ -3,6 +3,8 @@ import { isSentence, josa } from './josa.js';
 
 /** 상대 AI 토키와의 모의 대화 최대 횟수 */
 export const MAX_PERSONA_TURNS = 5;
+/** 상대 AI 토키에게 보내는 메시지 한 개의 최대 글자 수 (실제 대화는 따로 300자) */
+export const PERSONA_MESSAGE_MAX = 150;
 
 const ENDINGS = { greet: "안녕하세요, 만나서 반가워요.", ask: "당신은 어때요?", react: "그렇군요, 공감돼요." };
 

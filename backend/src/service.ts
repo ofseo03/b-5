@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { RuleError, type Answer, type Message, type NewModerationFlag, type Room, type User } from './domain/model.js';
-import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
+import { MAX_PERSONA_TURNS, PERSONA_MESSAGE_MAX, simulatePartnerReply } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { introFromCard } from './domain/intro.js';
 import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendToCard, appendWithin, type Refinement } from './domain/refine.js';
@@ -533,6 +533,10 @@ export class BFiveService {
 
     if (room.mode === 'persona') {
       if (room.initiatorId !== user.id) throw new HttpError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      // 상대 토키에게는 짧게: 한 번에 PERSONA_MESSAGE_MAX자까지 (실제 대화는 MESSAGE_MAX자)
+      if (body.length > PERSONA_MESSAGE_MAX) {
+        throw new HttpError(422, 'invalid_message', `AI 토키에게는 한 번에 ${PERSONA_MESSAGE_MAX}자까지 보낼 수 있어요.`);
+      }
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new HttpError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }

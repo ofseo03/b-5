@@ -8,7 +8,7 @@ import { isSentence } from '../lib/josa';
 import { rankProfiles } from '../lib/matching';
 import { buildPersona } from '../lib/persona';
 import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, refineCard } from '../lib/refine';
-import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
+import { MAX_PERSONA_TURNS, PERSONA_MESSAGE_MAX, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
 import { oppositeGender, type Answer, type ChatMessage, type ChatRoom, type Gender, type MockProfile, type UserProfile } from '../types';
 import {
@@ -401,6 +401,10 @@ export class LocalApi implements Api {
 
     if (room.mode === 'persona') {
       if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      // 서버와 같은 규칙: 상대 토키에게는 한 번에 PERSONA_MESSAGE_MAX자까지
+      if (body.length > PERSONA_MESSAGE_MAX) {
+        throw new ApiError(422, 'invalid_message', `AI 토키에게는 한 번에 ${PERSONA_MESSAGE_MAX}자까지 보낼 수 있어요.`);
+      }
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new ApiError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }

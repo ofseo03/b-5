@@ -337,6 +337,14 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(rooms.find((r) => r.id === room.id && r.mode === 'real')).toBeUndefined();
   });
 
+  it('상대 AI 토키에게는 한 번에 150자까지만 보낼 수 있다 (서버와 같은 규칙)', async () => {
+    const api = await ready();
+    const room = (await api.swipe('mock-hong', true))!;
+    await expect(api.send(room.id, '가'.repeat(151))).rejects.toMatchObject({ code: 'invalid_message' });
+    await expect(api.send(room.id, '가'.repeat(150))).resolves.toBeTruthy();
+    expect((await api.getRoom(room.id)).room.personaTurns).toBe(1);
+  });
+
   it('가상 프로필의 첫 인사가 나가기 전에 메시지를 보내도 첫 인사는 한 번만 한다', async () => {
     // 수락은 바로(accept: 0), 첫 인사만 40ms 늦게 오게 해서 그 사이에 메시지를 보낸다
     const api = await ready({ persona: 0, partner: 40, accept: 0 });
