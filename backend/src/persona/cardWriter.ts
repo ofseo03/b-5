@@ -144,12 +144,15 @@ function sectionSpec(section: Section, mode?: 'refine'): string {
  * 문장 쓰는 법 (모든 섹션 공통). 카드는 라벨이 아니라 문장으로 쓴다: 일치도(글자 n-gram)와 AI 토키가 쓸 재료가 된다.
  * 문장마다 표현을 달리 쓴다: 모든 카드에 같은 꼴이 들어가면 일치도를 부풀린다. 카드는 본인에게 보여 주지 않는다.
  */
-const SENTENCE_RULES = [
-  '- 모든 항목은 낱말이나 라벨이 아니라 완결된 한국어 문장으로 쓴다 ("~해요"체).',
-  '- 답변을 분석해 이 사람이 어떤 사람인지 서술한다. 답변을 그대로 옮겨 적지 않고, 답변에 없는 내용을 보태지도 않는다.',
-  '- 문장마다 표현과 끝맺음을 다르게 쓴다.',
-  "- '저는', '이 사람은' 같은 주어는 쓰지 않는다.",
-];
+function sentenceRules(source: '답변' | '메시지'): string[] {
+  const object = source === '답변' ? '답변을' : '메시지를';
+  return [
+    '- 모든 항목은 낱말이나 라벨이 아니라 완결된 한국어 문장으로 쓴다 ("~해요"체).',
+    `- ${object} 분석해 이 사람이 어떤 사람인지 서술한다. ${object} 그대로 옮겨 적지 않고, ${source}에 없는 내용을 보태지도 않는다.`,
+    '- 문장마다 표현과 끝맺음을 다르게 쓴다.',
+    "- '저는', '이 사람은' 같은 주어는 쓰지 않는다.",
+  ];
+}
 
 export function sectionSystemPrompt(input: SectionInput): string {
   const followUpRule = input.allowFollowUp
@@ -174,7 +177,7 @@ export function sectionSystemPrompt(input: SectionInput): string {
     '',
     '## 작성 규칙',
     '- 실명, 연락처, SNS 아이디, 직장·학교 이름, 사는 동네, 자주 가는 가게·장소 이름처럼 사람을 특정할 수 있는 정보는 답변에 있어도 카드에 옮기지 않는다. 필요하면 "평일엔 회사 일로 바쁜 편이에요", "분위기 좋은 작은 카페"처럼 특정할 수 없게 쓴다.',
-    ...SENTENCE_RULES,
+    ...sentenceRules('답변'),
     ...(input.previous
       ? ['- 이번 답변은 꼬리 질문에 대한 답이다. 앞선 답변과 이번 답변을 함께 보고, 두 답변에서 드러난 내용을 모두 담는다.']
       : []),
@@ -228,6 +231,20 @@ export function buildRefineQuestionPrompt(input: RefineQuestionInput): string {
 /** 토키 대화에서 배우기: 한 메시지로 섹션마다 덧붙이는 분량 (글자 수). 구체화 대화보다 작게 잡는다 */
 const CHAT_LEARN_CHARS: Record<Section, number> = { hobbies: 80, personality: 80, values: 80, tone: 60, ideal: 60 };
 
+/**
+ * 토키 대화에서 배우기의 섹션 설명. 가입 질문용(SECTION_GUIDE)과 달리 질문·선택지 없이 대화 메시지를 읽으므로 따로 둔다.
+ * 메시지에 실제로 드러난 것만 쓰게 하고, 가입 질문의 선택지(북적이는 곳/조용한 곳 등)를 전제하지 않는다.
+ */
+const CHAT_SECTION_GUIDE: Record<Section, string> = {
+  hobbies: '취미·여가. 메시지에서 드러난 취미마다 한 문장씩 쓴다. 무엇을 좋아하는지와 함께, 메시지에 나온 만큼 어떻게·왜 즐기는지를 담는다',
+  personality: "성격. 메시지에서 드러난 성향마다 한 문장씩 쓴다. '○○형'처럼 유형으로 단정하지 않는다",
+  tone:
+    '이 사람의 말투. AI 페르소나가 이 사람처럼 말하는 데 쓴다. 메시지 내용이 아니라 이 사람이 쓴 메시지들의 글투를 프로파일링해서 뽑는다: ' +
+    '존댓말·반말, 끝맺음, 문장 길이, 웃음·감탄 표현과 이모티콘, 자주 쓰는 어휘와 표현. 메시지에서 실제로 보이는 특징만 한 문장으로 쓴다',
+  values: '관계에서 소중히 여기는 것. 메시지에서 드러난 가치관마다 한 문장씩 쓴다',
+  ideal: '좋아하는 데이트. 메시지에서 좋아하는 데이트의 장소·분위기·할 일이 드러났을 때, 드러난 만큼만 한 문장으로 쓴다',
+};
+
 /** 토키 대화에서 배우기의 시스템 프롬프트 */
 export function chatLearnSystemPrompt(): string {
   return [
@@ -237,7 +254,7 @@ export function chatLearnSystemPrompt(): string {
     '## 섹션',
     ...CARD_SECTIONS.map((section) => {
       const form = LIST_SECTIONS.has(section) ? '문자열 배열' : '문자열 하나';
-      return `- ${section}: ${SECTION_GUIDE[section]} (${form}, ${CHAT_LEARN_CHARS[section]}자 이내).`;
+      return `- ${section}: ${CHAT_SECTION_GUIDE[section]} (${form}, ${CHAT_LEARN_CHARS[section]}자 이내).`;
     }),
     '',
     '## 판단 규칙',
@@ -247,7 +264,9 @@ export function chatLearnSystemPrompt(): string {
     '- 말투(tone)는 이번 메시지와 앞서 쓴 메시지들의 글투에서, 지금 카드의 말투 문장에 없던 특징이 분명히 보일 때만 쓴다.',
     '- 대부분의 메시지에는 덧붙일 내용이 없다. 확실하지 않으면 쓰지 않는다.',
     '- 실명, 연락처, SNS 아이디, 직장·학교 이름, 사는 동네, 자주 가는 가게·장소 이름처럼 사람을 특정할 수 있는 정보는 카드에 옮기지 않는다.',
-    ...SENTENCE_RULES,
+    '',
+    '## 문장 쓰는 법',
+    ...sentenceRules('메시지'),
     '',
     '다음 JSON 형식으로만 답한다 (다른 텍스트 없이). 덧붙일 내용이 없는 섹션은 빼고, 아무것도 없으면 {}로 답한다:',
     '{"hobbies": ["..."], "personality": ["..."], "values": ["..."], "tone": "...", "ideal": "..."}',

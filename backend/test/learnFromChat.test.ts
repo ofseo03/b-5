@@ -189,6 +189,11 @@ describe.each(stores)('토키 대화에서 배우기 (%s store)', (_name, make) 
     expect(system).toContain('상대에 대한 내용을 사용자의 카드에 쓰지 않는다');
     expect(system).toContain('기존 문장을 다시 쓰거나 고치지 않는다');
     expect(system).toContain('사람을 특정할 수 있는 정보는 카드에 옮기지 않는다');
+    // 가입 질문용 문구('답변', 선택지)를 쓰지 않고 대화 메시지 기준으로 쓴다
+    expect(system).not.toContain('답변');
+    expect(system).not.toContain('북적이는');
+    expect(system).toContain('메시지를 분석해 이 사람이 어떤 사람인지 서술한다');
+    expect(system).toContain('드러난 만큼만');
     expect(buildChatLearnPrompt({ card: CARD, partnerLine: null, message: '안녕', earlier: [] })).toContain('## 상대 토키의 말\n(없음)');
   });
 });
