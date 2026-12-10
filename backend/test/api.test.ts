@@ -600,9 +600,10 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
 
     it('가상 프로필의 첫 인사가 나가기 전에 메시지를 보내도 첫 인사는 한 번만 한다', async () => {
-      const delayedApp = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 40 }), new TokenSigner('test-secret'));
+      const delayedApp = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 40, mockAcceptDelayMs: 0 }), new TokenSigner('test-secret'));
       const me = await onboard(delayedApp);
       const roomId = (await request(delayedApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true })).body.room.id as string;
+      // 수락은 바로 하고(mockAcceptDelayMs: 0), 첫 인사만 늦게 오게 한다
       await request(delayedApp).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
       await request(delayedApp).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '반가워요' }).expect(201);
 
@@ -613,6 +614,39 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
         expect(replies[0]).toContain('제 AI 토키랑 나눈 이야기');
         expect(replies[1]).not.toContain('제 AI 토키랑 나눈 이야기');
       }, { timeout: 2000, interval: 30 });
+    });
+
+    it("'대화하기'는 요청만 보내고, 상대(가상 프로필)가 수락한 뒤에야 실제 대화가 시작된다", async () => {
+      const consentApp = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0, mockAcceptDelayMs: 60 }), new TokenSigner('test-secret'));
+      const me = await onboard(consentApp);
+      const roomId = (await request(consentApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true })).body.room.id as string;
+      const sw = (await request(consentApp).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200)).body;
+      // 수락 전: 아직 토키 대화 상태이고, 요청 시각만 남는다
+      expect(sw.room.mode).toBe('persona');
+      expect(sw.room.realRequestedAt).toBeTruthy();
+      expect(sw.messages.some((m: { kind?: string }) => m.kind === 'transition')).toBe(false);
+      // 수락 전에 보낸 말은 실제 상대가 아니라 토키에게 간다
+      const sent = (await request(consentApp).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '아직 수락 전이에요' }).expect(201)).body;
+      expect(JSON.stringify(sent)).toContain('"phase":"persona"');
+      // 수락 후: 같은 방이 실제 대화로 바뀌고 전환 알림이 붙는다
+      await vi.waitFor(async () => {
+        const after = (await request(consentApp).get(`/api/rooms/${roomId}`).set(me.auth)).body;
+        expect(after.room.mode).toBe('real');
+        expect(after.room.id).toBe(roomId);
+        expect(after.messages.some((m: { kind?: string }) => m.kind === 'transition')).toBe(true);
+      }, { timeout: 2000, interval: 30 });
+    });
+
+    it('수락 전에 방을 나가면, 늦게 온 수락이 실제 대화를 시작하지 않는다', async () => {
+      const consentApp = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0, mockAcceptDelayMs: 40 }), new TokenSigner('test-secret'));
+      const me = await onboard(consentApp);
+      const roomId = (await request(consentApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true })).body.room.id as string;
+      await request(consentApp).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      await request(consentApp).post(`/api/rooms/${roomId}/leave`).set(me.auth).expect(204);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const room = await store.getRoom(roomId);
+      expect(room?.closedAt).toBeTruthy();
+      expect(room?.mode).toBe('persona');
     });
 
     it('토키를 만들지 않은 계정은 Yes/No를 보낼 수 없다', async () => {

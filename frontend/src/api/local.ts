@@ -69,7 +69,11 @@ export class LocalApi implements Api {
   /** 아직 도착하지 않은 AI 페르소나 답장 (방 id → 지금 바로 도착시키는 함수들, 보낸 순서대로) */
   private pendingPersonaReplies = new Map<string, Array<() => void>>();
 
-  constructor(private delays = { persona: 900, partner: 1400 }) {}
+  /**
+   * delays: 데모 응답 지연(ms). persona = 토키 답장, partner = 실제 상대 답장,
+   * accept = 가상 상대가 실제 대화 요청을 읽고 수락하기까지 (없으면 partner의 2배, 0이면 바로)
+   */
+  constructor(private delays: { persona: number; partner: number; accept?: number } = { persona: 900, partner: 1400, accept: 3000 }) {}
 
   private commit(next: AppState) {
     this.state = next;
@@ -116,7 +120,7 @@ export class LocalApi implements Api {
       personaTurns: room.personaTurns,
       maxPersonaTurns: MAX_PERSONA_TURNS,
       createdAt: room.createdAt,
-      // 내가 요청하면 가상 프로필은 바로 수락한다. 가상 프로필이 보낸 요청은 내가 정한다
+      // 내가 요청하면 가상 프로필이 잠시 뒤 수락해야 실제 대화가 시작된다. 가상 프로필이 보낸 요청은 내가 정한다
       realRequestedAt: room.realRequestedAt ?? room.realStartedAt ?? null,
       realStartedAt: room.realStartedAt ?? null,
       lastMessage: last,
@@ -421,11 +425,28 @@ export class LocalApi implements Api {
     const room = this.requireRoom(roomId);
     if (room.mode === 'real') return { room: this.view(room), messages: visibleMessages(room, 'me') };
     if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '실제 대화 요청은 상대에게 관심을 보낸 사람만 할 수 있어요.');
-    // AI 페르소나의 답장을 기다리는 중이면 그 답장을 먼저 도착시킨다 (전환 알림 뒤로 밀리거나 빠지지 않게)
+    // 요청만 남긴다. 상대(가상 프로필)가 수락해야 실제 대화가 시작된다 (서버와 같은 동의 절차)
+    const first = !room.realRequestedAt;
+    const updated = this.updateRoom(roomId, (r) => requestRealChat(r));
+    if (first) this.emit({ type: 'room', roomId });
+    this.later(() => this.mockAccept(roomId), this.delays.accept ?? this.delays.partner * 2);
+    // 대기 시간이 0이면 위에서 이미 수락됐으므로, 최신 상태를 다시 읽어 돌려준다
+    const latest = this.state.rooms.find((r) => r.id === roomId) ?? updated;
+    return { room: this.view(latest), messages: visibleMessages(latest, 'me') };
+  }
+
+  /**
+   * 데모: 가상 프로필이 실제 대화 요청에 동의(수락)한다.
+   * 방이 아직 있고, 토키 대화 중 + 요청 상태일 때만. 그사이 나가거나 차단했으면 아무것도 하지 않는다.
+   */
+  private mockAccept(roomId: string) {
+    const room = this.state.rooms.find((r) => r.id === roomId);
+    if (!room || room.mode === 'real' || !room.realRequestedAt) return;
+    // AI 토키의 답장을 기다리는 중이면 그 답장을 먼저 도착시킨다 (전환 알림 뒤로 밀리거나 빠지지 않게)
     for (const deliver of this.pendingPersonaReplies.get(roomId) ?? []) deliver();
-    const updated = this.updateRoom(roomId, (r) =>
+    this.updateRoom(roomId, (r) =>
       addMessages(
-        startRealChat(requestRealChat(r)),
+        startRealChat(r),
         makeMessage('system', '데모 버전에서는 실제 상대의 응답을 테스트용 가상 데이터로 보여 드려요.', 'real', {
           kind: 'notice',
           ownerOnly: true,
@@ -434,7 +455,6 @@ export class LocalApi implements Api {
     );
     this.emit({ type: 'room', roomId });
     this.simulatePartner(roomId, '');
-    return { room: this.view(updated), messages: visibleMessages(updated, 'me') };
   }
 
   /** 데모: 가상 프로필이 보낸 요청을 수락한다. 같은 방에서 실제 대화가 시작된다 */

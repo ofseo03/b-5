@@ -97,6 +97,11 @@ export const DEFAULT_OPENER = '안녕하세요! 만나서 반가워요 🙂';
 export interface ServiceOptions {
   /** 가상 프로필 상대의 실제 대화 응답 지연 (데모). 0이면 요청 안에서 바로 답한다 */
   mockReplyDelayMs?: number;
+  /**
+   * 가상 프로필이 실제 대화 요청을 읽고 수락하기까지 걸리는 시간 (데모).
+   * 수락 전에는 실제 대화가 시작되지 않는다. 기본은 응답 지연의 2배, 0이면 요청 안에서 바로 수락한다
+   */
+  mockAcceptDelayMs?: number;
   /** 하루에 넘길 수 있는 프로필 수 (Yes·No 모두). 0이면 제한 없음 */
   dailySwipeLimit?: number;
   /** 현재 시각 (테스트용) */
@@ -572,8 +577,8 @@ export class BFiveService {
 
   /**
    * '대화하기': initiator가 실제 대화를 요청한다. partner는 그동안의 토키 대화를 보고 수락·거절을 정한다.
-   * 같은 방에서 partner가 수락하면 시작된다.
-   * 가상 프로필은 바로 수락한다 (데모).
+   * 같은 방에서 partner가 수락(동의)해야만 실제 대화가 시작된다. 요청만으로는 시작되지 않는다.
+   * 가상 프로필(데모)도 같은 절차를 거친다: 요청을 받고 잠시 뒤 수락한다 (scheduleMockConsent).
    */
   requestRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
     return this.inRoom(roomId, () => this.requestRealChatNow(user, roomId));
@@ -587,13 +592,12 @@ export class BFiveService {
     }
     const requested = await this.store.requestRealChat(before.id, user.id);
     const partner = await this.store.getUser(requested.partnerId);
-    if (partner?.isMock) {
-      await this.beginRealChat(requested, partner.id);
-      await this.maybeSimulatePartner((await this.store.getRoom(requested.id))!, user, '');
-    } else if (!before.realRequestedAt) {
+    if (!before.realRequestedAt) {
       // 상대 목록에 요청이 나타나도록 알린다 (이때부터 상대도 토키 대화를 볼 수 있다)
       for (const id of [requested.initiatorId, requested.partnerId]) this.emit({ type: 'room', userId: id, room: requested });
     }
+    // 가상 프로필도 바로 시작하지 않고, 요청을 읽고 수락(동의)한 뒤에 실제 대화로 넘어간다
+    if (partner?.isMock) await this.scheduleMockConsent(requested.id, user, partner.id);
     const room = (await this.store.getRoom(requested.id))!;
     return { room, messages: await this.store.visibleMessages(room.id, user.id) };
   }
@@ -738,6 +742,27 @@ export class BFiveService {
     for (const viewer of [fresh.initiatorId, fresh.partnerId]) {
       for (const m of messages) if (canSee(fresh, m, viewer)) this.emit({ type: 'message', userId: viewer, roomId: room.id, message: m });
     }
+  }
+
+  /**
+   * 데모: 가상 프로필이 실제 대화 요청에 동의(수락)한다.
+   * 지연 시간 뒤에 방이 아직 열려 있고, 요청 상태(토키 대화 중 + 요청됨)일 때만 수락한다.
+   * 그사이 방을 나갔거나 차단했으면 아무것도 하지 않는다.
+   */
+  private async scheduleMockConsent(roomId: string, initiator: User, partnerId: string) {
+    const accept = async () => {
+      try {
+        const room = await this.store.getRoom(roomId);
+        if (!room || room.closedAt || room.mode === 'real' || !room.realRequestedAt) return;
+        const started = await this.beginRealChat(room, partnerId);
+        await this.maybeSimulatePartner(started, initiator, '');
+      } catch (err) {
+        if (!(err instanceof RuleError)) console.warn('[demo] mock consent failed', err);
+      }
+    };
+    const delay = this.options.mockAcceptDelayMs ?? (this.options.mockReplyDelayMs ?? 1200) * 2;
+    if (delay <= 0) await accept();
+    else setTimeout(() => void this.inRoom(roomId, accept), delay).unref?.();
   }
 
   /** 데모: 상대가 가상 프로필이면 실제 상대 응답을 시뮬레이션한다 */

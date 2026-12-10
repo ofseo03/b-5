@@ -291,7 +291,7 @@ export function createApp(
     '/api/rooms/:id/switch',
     authed,
     wrap(async (req, res) => {
-      // '대화하기': 실제 대화 요청 (가상 프로필은 바로 수락)
+      // '대화하기': 실제 대화 요청. 상대가 수락해야 실제 대화가 시작된다 (가상 프로필도 잠시 뒤 수락)
       const { room, messages } = await service.requestRealChat(req.user, String(req.params.id));
       res.json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),

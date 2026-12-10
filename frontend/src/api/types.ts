@@ -150,7 +150,7 @@ export interface Api {
   listRooms(): Promise<RoomView[]>;
   getRoom(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
   send(roomId: string, text: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
-  /** '대화하기': 실제 대화 요청 (가상 프로필 상대는 곧바로 실제 대화가 시작된다) */
+  /** '대화하기': 실제 대화 요청. 상대가 수락해야 실제 대화가 시작된다 (가상 프로필 상대도 잠시 뒤 수락) */
   switchToReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
   /** 요청을 받은 사람(partner)이 수락한다 */
   acceptReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;

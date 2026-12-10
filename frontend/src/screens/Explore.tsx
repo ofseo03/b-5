@@ -551,6 +551,8 @@ export function Explore({
             <li>AI 토키는 실제 상대와 다를 수 있어요.</li>
             <li>상대가 써 둔 첫마디로 AI 토키가 먼저 말을 걸어요.</li>
             <li>&lsquo;대화하기&rsquo;로 실제 대화를 요청하기 전까지 이 대화는 나만 볼 수 있어요.</li>
+            {/* 동의 규칙: 상대가 수락해야만 실제 대화로 넘어간다 */}
+            <li>실제 대화는 상대가 요청을 수락해야만 시작돼요.</li>
           </ul>
         </Notice>
         <div className="bottom-actions bottom-actions--stack">

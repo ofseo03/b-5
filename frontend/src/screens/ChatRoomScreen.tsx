@@ -118,6 +118,11 @@ export function ChatRoomScreen({
     if (guideKind && shouldShowGuide(guideKind)) setGuideOpen(guideKind);
   }, [guideKind]);
 
+  // 상대가 요청을 수락해 실제 대화가 시작되면, 떠 있던 '요청했어요' 안내를 닫는다
+  useEffect(() => {
+    if (room?.mode === 'real') setSheet((s) => (s === 'requested' ? null : s));
+  }, [room?.mode]);
+
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
@@ -195,7 +200,7 @@ export function ChatRoomScreen({
       const res = await api.switchToReal(room.id);
       setRoom(res.room);
       setAll((list) => merge(list, res.messages));
-      // 실제 사람에게는 요청만 간다 — 수락하면 이 방에서 실제 대화가 시작된다
+      // 요청만 간다 — 상대가 수락(동의)하면 이 방에서 실제 대화가 시작된다 (가상 상대도 같음)
       if (res.room.mode !== 'real') {
         setSheet('requested');
         return;
@@ -532,7 +537,7 @@ export function ChatRoomScreen({
         <ul className="plain-list">
           <li>지금까지는 AI 토키와의 대화였어요. 실제 상대는 토키와 다를 수 있어요.</li>
           <li>새 방이 아닌 이 채팅방에서 이어지며, 지금까지의 토키 대화가 상대에게도 보여요.</li>
-          {!profile.isMock && <li>{profile.nickname} 님이 이 대화를 읽어 보고 수락하면 실제 대화가 시작돼요.</li>}
+          <li>{profile.nickname} 님이 이 대화를 읽어 보고 수락해야 실제 대화가 시작돼요. 수락 전에는 실제 대화로 넘어가지 않아요.</li>
         </ul>
         <Notice tone="safe" title="만남 전 안전 수칙">
           <SafetyTipList />
@@ -553,6 +558,7 @@ export function ChatRoomScreen({
           <li>수락하면 이 채팅방에서 실제 대화가 시작돼요.</li>
           <li>기다리는 동안에도 AI 토키와 남은 모의 대화를 이어갈 수 있고, 그 대화도 상대에게 보여요.</li>
           <li>상대가 이번엔 거절하면 이 방은 닫혀요.</li>
+          {profile.isMock && <li>테스트용 가상 상대는 잠시 뒤 요청을 수락해요.</li>}
         </ul>
         <button className="btn btn--primary btn--block" onClick={() => setSheet(null)}>
           확인
