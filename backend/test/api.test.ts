@@ -3,7 +3,6 @@ import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { TokenSigner } from '../src/auth.js';
-import { hasAssertiveLabel } from '../src/domain/safety.js';
 
 import { MockPersonaEngine } from '../src/persona/engine.js';
 import { BFiveService } from '../src/service.js';
@@ -206,7 +205,6 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
           expect(p.values).toEqual(CARD.values);
           expect(p.ideal).toContain('전시');
           expect(p.personality.length).toBeGreaterThan(0);
-          expect(hasAssertiveLabel([...p.personality, p.tone].join(' '))).toBe(false);
         }
       }
     });

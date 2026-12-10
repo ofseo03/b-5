@@ -3,9 +3,8 @@ import { RuleError, type Answer, type Message, type NewModerationFlag, type Room
 import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { introFromCard } from './domain/intro.js';
-import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendWithin, isCardFull, type CardAdditions, type Refinement } from './domain/refine.js';
+import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendWithin, isCardFull, type Refinement } from './domain/refine.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
-import { hasAssertiveLabel } from './domain/safety.js';
 import { isPhotoFor } from './domain/photos.js';
 import { GENDERS, type Gender, type MockProfile, type Question } from './domain/types.js';
 import { canSee, canSeeRoom } from './domain/visibility.js';
@@ -388,10 +387,7 @@ export class BFiveService {
     } catch (err) {
       throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '토키 카드 작성에 실패했어요.');
     }
-    // 단정 표현은 카드에 넣지 않는다
-    const added = (result.kind === 'section' ? [result.content].flat() : [])
-      .map((x) => String(x).trim())
-      .filter((x) => x && !hasAssertiveLabel(x));
+    const added = (result.kind === 'section' ? [result.content].flat() : []).map((x) => String(x).trim()).filter(Boolean);
     // 저장하는 시점의 카드에 덧붙인다 (그사이 토키 대화에서 배운 내용을 덮어쓰지 않게)
     await this.store.answerRefinement(user.id, pending.turn, text.trim(), pending.section, added);
     return refineState(await this.store.listRefinements(user.id));
@@ -457,13 +453,7 @@ export class BFiveService {
       const { intro: _intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
       if (isCardFull(card)) return;
       const raw = await this.cardWriter.learnFromChat({ card, partnerLine, message, earlier });
-      // 단정 표현은 카드에 넣지 않는다
-      const additions: CardAdditions = {};
-      for (const [section, content] of Object.entries(raw) as [keyof CardAdditions, string[] | string][]) {
-        const items = [content].flat().map((x) => String(x).trim()).filter((x) => x && !hasAssertiveLabel(x));
-        if (items.length) additions[section] = items;
-      }
-      if (Object.keys(additions).length) await this.store.appendToPersona(userId, additions);
+      if (Object.keys(raw).length) await this.store.appendToPersona(userId, raw);
     };
     const job = (this.learnQueues.get(userId) ?? Promise.resolve())
       .then(run)

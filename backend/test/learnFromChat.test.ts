@@ -146,17 +146,15 @@ describe.each(stores)('토키 대화에서 배우기 (%s store)', (_name, make) 
     expect(card.personality).toContain('처음 만난 사람에게도 먼저 웃어 주는 편이에요.');
   });
 
-  it('단정 표현은 덧붙이지 않고, 섹션 한도를 넘기지 않는다', async () => {
+  it('섹션 한도를 넘기지 않는다', async () => {
     const long = '가'.repeat(79) + '.';
     const { app, store, service } = await setup(() => ({
-      personality: ['당신은 외향형입니다.'],
       hobbies: Array.from({ length: 10 }, (_, i) => `${i}${long}`),
     }));
     const { me, say } = await openRoom(app);
     await say('이것저것 많이 해요').expect(201);
     await service.backgroundIdle();
     const card = (await store.getPersona(me.user.id))!;
-    expect(card.personality).not.toContain('당신은 외향형입니다.');
     expect(card.hobbies.join('').length).toBeLessThanOrEqual(REFINE_LIMITS.hobbies);
   });
 
@@ -184,7 +182,7 @@ describe.each(stores)('토키 대화에서 배우기 (%s store)', (_name, make) 
     expect(isCardFull({ ...full, ideal: '마'.repeat(200) })).toBe(false);
   });
 
-  it('프롬프트: 내 이야기만 덧붙이고, 상대 이야기·개인정보·단정 표현은 쓰지 않는다', () => {
+  it('프롬프트: 내 이야기만 덧붙이고, 상대 이야기·개인정보는 쓰지 않는다', () => {
     const system = chatLearnSystemPrompt();
     expect(system).toContain('상대에 대한 내용을 사용자의 카드에 쓰지 않는다');
     expect(system).toContain('기존 문장을 다시 쓰거나 고치지 않는다');

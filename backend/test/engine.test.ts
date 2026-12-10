@@ -97,10 +97,12 @@ describe('Claude 토키 엔진', () => {
     warn.mockRestore();
   });
 
-  it('시스템 프롬프트는 카드에 없는 사실·연락처를 지어내지 않고 약속을 대신 정하지 않도록 한다', () => {
+  it('시스템 프롬프트는 카드에 없는 사실을 지어내지 않고 약속을 대신 정하지 않도록 한다', () => {
     const s = buildSystemPrompt(profile);
-    for (const word of ['지어내지 않습니다', '연락처', '대신 정하지 않고']) expect(s).toContain(word);
-    // 흉내 내기보다 앞서는 면책 문구는 넣지 않는다
-    for (const word of ['## 하지 않는 것', '사실을 숨기거나', '판단할 수 없다']) expect(s).not.toContain(word);
+    for (const word of ['지어내지 않습니다', '알려진 성향에 비추어 답합니다', '대신 정하지 않고']) expect(s).toContain(word);
+    // 흉내 내기보다 앞서는 면책 문구, 말을 흐리는 단서, 정해 둔 회피 멘트는 넣지 않는다
+    for (const word of ['## 하지 않는 것', '사실을 숨기거나', '판단할 수 없다', '보인 경향', '알려 드릴게요', '아마 ~ 쪽일']) {
+      expect(s).not.toContain(word);
+    }
   });
 });
