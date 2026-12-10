@@ -40,6 +40,14 @@ async function ready() {
 }
 
 describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
+  it('상대 AI 토키에게는 한 번에 150자까지만 보낼 수 있다 (서버와 같은 규칙)', async () => {
+    const api = await ready();
+    const room = (await api.swipe('mock-hong', true))!;
+    await expect(api.send(room.id, '가'.repeat(151))).rejects.toMatchObject({ code: 'invalid_message' });
+    await expect(api.send(room.id, '가'.repeat(150))).resolves.toBeTruthy();
+    expect((await api.getRoom(room.id)).room.personaTurns).toBe(1);
+  });
+
   it('남성에게는 여성, 여성에게는 남성 가상 프로필만 추천한다', async () => {
     const genderOf = (id: string) => MOCK_PROFILES.find((p) => p.id === id)?.gender;
     const forMale = (await (await ready()).recommendations()).items;

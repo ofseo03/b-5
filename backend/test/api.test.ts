@@ -402,6 +402,14 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     const send = (auth: object, roomId: string, text: string, extra: object = {}) =>
       request(app).post(`/api/rooms/${roomId}/messages`).set(auth).send({ text, ...extra });
 
+    it('상대 AI 토키에게는 한 번에 150자까지 보낼 수 있다 (막힌 메시지는 횟수에 들어가지 않는다)', async () => {
+      const { me, roomId } = await openRoom();
+      const tooLong = await send(me.auth, roomId, '가'.repeat(151)).expect(422);
+      expect(tooLong.body.error.message).toContain('150자');
+      const ok = await send(me.auth, roomId, '가'.repeat(150)).expect(201);
+      expect(ok.body.room.personaTurns).toBe(1);
+    });
+
     it('토키와 최대 5회, 이후에는 막힌다', async () => {
       const { me, roomId } = await openRoom();
       for (let i = 0; i < 5; i++) {

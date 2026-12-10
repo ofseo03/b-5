@@ -80,7 +80,7 @@ src/
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
 | `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화를 요청받았거나 시작된 방만 보임) |
 | `GET /api/rooms/:id` | `{ room, messages }` — 공개 규칙을 적용한 메시지 |
-| `POST /api/rooms/:id/messages` | `{ text }` → 201 `{ room, messages }` (새로 생긴 메시지들). 모의 대화 5회 초과 409 `persona_turn_limit`. 내용으로 메시지를 막지 않는다 |
+| `POST /api/rooms/:id/messages` | `{ text }` → 201 `{ room, messages }` (새로 생긴 메시지들). 모의 대화 5회 초과 409 `persona_turn_limit`. 길이: AI 토키에게는 1~150자, 실제 대화는 1~300자 (넘으면 422 `invalid_message`). 내용으로 메시지를 막지 않는다 |
 | `POST /api/rooms/:id/switch` | '대화하기' = 실제 대화 **요청** (initiator만) → `{ room, messages, safetyTips }`. `room.realRequestedAt`이 채워지고, 상대 목록에 요청이 나타나며, 상대도 지금까지의 토키 대화를 볼 수 있다. 가상 프로필은 바로 수락해 `mode: 'real'` |
 | `POST /api/rooms/:id/accept` | 요청을 받은 사람(partner)이 수락 → 같은 방에서 실제 대화 시작 `{ room, messages, safetyTips }`. 요청이 없으면 409 `real_not_requested` |
 | `POST /api/rooms/:id/decline` | partner가 거절 → 204, 방이 닫힌다 (요청한 쪽에는 나간 방과 같게 410) |

@@ -5,6 +5,7 @@ import { useSurvey } from '../components/SurveySheet';
 import { FOLLOWUP_MESSAGE_THRESHOLD } from '../lib/survey';
 import { AnimalAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
 import { SWIPE_THRESHOLD, haptic, prefersReducedMotion } from '../lib/motion';
+import { PERSONA_MESSAGE_MAX } from '../lib/personaChat';
 import { markRoomRead } from '../lib/unread';
 import type { ChatMessage } from '../types';
 
@@ -440,7 +441,8 @@ export function ChatRoomScreen({
           <input
             className="input composer__input"
             value={text}
-            maxLength={MSG_MAX}
+            // 상대 AI 토키에게는 한 번에 150자까지, 실제 대화는 300자까지 (서버와 같은 규칙)
+            maxLength={isPersona ? PERSONA_MESSAGE_MAX : MSG_MAX}
             disabled={inputDisabled}
             onChange={(e) => {
               setText(e.target.value);

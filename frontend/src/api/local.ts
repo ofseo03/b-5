@@ -7,7 +7,7 @@ import { isSentence } from '../lib/josa';
 import { rankProfiles } from '../lib/matching';
 import { buildPersona } from '../lib/persona';
 import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, refineCard } from '../lib/refine';
-import { MAX_PERSONA_TURNS, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
+import { MAX_PERSONA_TURNS, PERSONA_MESSAGE_MAX, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
 import {
   assignStudyGroup,
@@ -373,6 +373,10 @@ export class LocalApi implements Api {
 
     if (room.mode === 'persona') {
       if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      // 서버와 같은 규칙: 상대 토키에게는 한 번에 PERSONA_MESSAGE_MAX자까지
+      if (body.length > PERSONA_MESSAGE_MAX) {
+        throw new ApiError(422, 'invalid_message', `AI 토키에게는 한 번에 ${PERSONA_MESSAGE_MAX}자까지 보낼 수 있어요.`);
+      }
       // B그룹(비교군)은 토키 없이 실제 대화만 한다
       if (this.state.user?.group === 'B') throw new ApiError(403, 'toki_unavailable', '상대가 수락하면 이 방에서 실제 대화를 시작할 수 있어요.');
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
