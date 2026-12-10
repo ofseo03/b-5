@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { TokenSigner } from '../src/auth.js';
 import { REFINE_LIMITS, appendAllToCard, isCardFull } from '../src/domain/refine.js';
-import { ClaudeCardWriter, buildChatLearnPrompt, chatLearnSystemPrompt } from '../src/persona/cardWriter.js';
+import { ClaudeCardWriter, buildChatLearnPrompt, chatLearnSystemPrompt, sectionSystemPrompt } from '../src/persona/cardWriter.js';
 import { MockPersonaEngine } from '../src/persona/engine.js';
 import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
@@ -195,5 +195,16 @@ describe.each(stores)('토키 대화에서 배우기 (%s store)', (_name, make) 
     expect(system).toContain('메시지를 분석해 이 사람이 어떤 사람인지 서술한다');
     expect(system).toContain('드러난 만큼만');
     expect(buildChatLearnPrompt({ card: CARD, partnerLine: null, message: '안녕', earlier: [] })).toContain('## 상대 토키의 말\n(없음)');
+  });
+
+  it('구체화 대화의 하루(ideal)는 가입 질문의 선택지를 전제하지 않고 답변에 드러난 만큼만 쓴다 (가입 질문은 그대로)', () => {
+    const base = { question: { id: 'q', title: '질문' }, answer: { questionId: 'q', text: '답' }, section: 'ideal' as const, draft: CARD, allowFollowUp: false };
+    const refine = sectionSystemPrompt({ ...base, mode: 'refine' });
+    expect(refine).not.toContain('북적이는');
+    expect(refine).toContain('답변에서 좋아하는 데이트의 장소·분위기·할 일이 드러났을 때, 드러난 만큼만');
+    expect(sectionSystemPrompt(base)).toContain('북적이는 곳과 조용한 곳 중 어느 쪽을 좋아하는지');
+    // 다른 섹션은 가입 질문과 같은 설명을 쓴다
+    const hobbies = { ...base, section: 'hobbies' as const };
+    expect(sectionSystemPrompt({ ...hobbies, mode: 'refine' })).toContain('답변에서 드러난 취미마다 한 문장씩 쓴다');
   });
 });

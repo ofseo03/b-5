@@ -133,11 +133,21 @@ const SECTION_GUIDE: Record<Section, string> = {
   ideal: '좋아하는 데이트. 북적이는 곳과 조용한 곳 중 어느 쪽을 좋아하는지와 떠올린 데이트의 분위기·할 일을 다듬어 한 문장으로 쓴다',
 };
 
+/**
+ * 구체화 대화에서 덧붙일 때 섹션 설명을 바꾸는 것.
+ * 하루(ideal)의 가입 질문 설명은 가입 질문의 선택지(북적이는 곳/조용한 곳)를 전제한다.
+ * 구체화 질문은 에이전트가 새로 만들어 그 선택지가 없을 수 있으므로, 답변에 드러난 만큼만 쓰게 한다.
+ */
+const REFINE_SECTION_GUIDE: Partial<Record<Section, string>> = {
+  ideal: '좋아하는 데이트. 답변에서 좋아하는 데이트의 장소·분위기·할 일이 드러났을 때, 드러난 만큼만 한 문장으로 쓴다',
+};
+
 /** 섹션 설명: 형식(문자열 배열 / 문자열 하나)과 이번에 쓸 분량(글자 수) */
 function sectionSpec(section: Section, mode?: 'refine'): string {
   const chars = (mode === 'refine' ? REFINE_ANSWER_CHARS : ANSWER_CHARS)[section];
   const form = LIST_SECTIONS.has(section) ? `문자열 배열, 문장들을 합쳐 ${chars}자 이내` : `문자열 하나, ${chars}자 이내`;
-  return `${SECTION_GUIDE[section]} (${form}).`;
+  const guide = (mode === 'refine' && REFINE_SECTION_GUIDE[section]) || SECTION_GUIDE[section];
+  return `${guide} (${form}).`;
 }
 
 /**
