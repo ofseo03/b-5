@@ -62,7 +62,10 @@ export interface PersonaCard {
 export interface UserProfile {
   id: string;
   nickname: string;
-  animal: AnimalId;
+  /** 동물 캐릭터. 사람 캐릭터 사진을 고른 새 가입자는 null (이전 데모 데이터만 쓴다) */
+  animal: AnimalId | null;
+  /** 가입할 때 고른 사람 캐릭터 사진 (예: /profiles/F12.webp). 이전 데모 데이터에는 없다 */
+  photo?: string | null;
   /** 가입할 때 받은 성별 (이전 데모 데이터에는 없을 수 있다) */
   gender?: Gender | null;
   persona: PersonaCard;
@@ -77,8 +80,10 @@ export interface UserProfile {
 export interface MockProfile {
   id: string;
   nickname: string;
-  animal: AnimalId;
+  animal: AnimalId | null;
   gender?: Gender | null;
+  /** 프로필 사진 경로 (예: /profiles/M01.webp). 없으면 동물 캐릭터 */
+  photo?: string | null;
   intro: string;
   /** 토키가 상대에게 건넬 첫마디 */
   opener: string;

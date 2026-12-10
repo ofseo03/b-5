@@ -15,7 +15,7 @@ const sampleAnswers: Answer[] = [
   { questionId: 'weekend', text: '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요' },
   { questionId: 'weekend_more', text: '요즘은 소설을 많이 읽어요' },
   { questionId: 'social', text: '천천히 친해지는 편이에요' },
-  { questionId: 'tone', text: '다정하고 부드러운 말투가 편해요' },
+  { questionId: 'newhobby', text: '도자기 공방에 가 보고 싶어요. 손으로 뭘 만드는 게 재밌어 보여서요' },
   { questionId: 'values', text: '배려와 대화, 취향 공유를 소중하게 생각해요' },
   { questionId: 'conflict', text: '생각을 정리한 뒤 이야기하는 편이에요' },
   { questionId: 'ideal', text: '전시 보고 카페에서 천천히 이야기 나누기' },

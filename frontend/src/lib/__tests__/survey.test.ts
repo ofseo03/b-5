@@ -18,7 +18,7 @@ import {
 const ANSWERS: [string, string][] = [
   ['weekend', '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요'],
   ['social', '천천히 친해지는 편이에요'],
-  ['tone', '다정하고 부드러운 말투가 편해요'],
+  ['newhobby', '도자기 공방에 가 보고 싶어요. 손으로 뭘 만드는 게 재밌어 보여서요'],
   ['values', '배려와 대화, 취향 공유를 소중하게 생각해요'],
   ['conflict', '생각을 정리한 뒤 이야기하는 편이에요'],
   ['ideal', '전시 보고 카페에서 천천히 이야기 나누기'],
@@ -28,7 +28,7 @@ const ANSWERS: [string, string][] = [
 async function member(group: 'A' | 'B') {
   const api = new LocalApi({ persona: 0, partner: 0 }, { assignGroup: () => group });
   await api.deleteAll();
-  await api.signUp('설문 수달', 'otter', '123456', 'male');
+  await api.signUp('설문 수달', '/profiles/M01.webp', '123456', 'male');
   for (const [questionId, text] of ANSWERS) await api.answerOnboarding({ questionId, text });
   return api;
 }

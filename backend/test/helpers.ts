@@ -8,7 +8,7 @@ import { ClaudeCardWriter } from '../src/persona/cardWriter.js';
 export const ANSWERS = [
   { questionId: 'weekend', text: '주말엔 카페에서 책을 읽고, 가끔 전시를 보러 가요' },
   { questionId: 'social', text: '천천히 친해지는 편이에요' },
-  { questionId: 'tone', text: '다정하고 부드러운 말투가 편해요' },
+  { questionId: 'newhobby', text: '도자기 공방에 가 보고 싶어요. 손으로 뭘 만드는 게 재밌어 보여서요' },
   { questionId: 'values', text: '배려와 대화, 취향 공유를 소중하게 생각해요' },
   { questionId: 'conflict', text: '생각을 정리한 뒤 이야기하는 편이에요' },
   { questionId: 'ideal', text: '전시 보고 카페에서 천천히 이야기 나누기' },
@@ -17,8 +17,10 @@ export const ANSWERS = [
 export const HONG = '00000000-0000-4000-8000-000000000001';
 export const YOUNGHEE = '00000000-0000-4000-8000-000000000003';
 
-export async function signUp(app: Express, nickname = '산책하는 수달', animal = 'otter', password = '123456', gender = 'female') {
-  const res = await request(app).post('/api/users').send({ nickname, animal, password, gender }).expect(201);
+/** 가입: 사진을 주지 않으면 성별에 맞는 첫 번째 사람 캐릭터(M01·F01)를 고른다 */
+export async function signUp(app: Express, nickname = '산책하는 수달', photo?: string, password = '123456', gender = 'female') {
+  const pick = photo ?? (gender === 'male' ? '/profiles/M01.webp' : '/profiles/F01.webp');
+  const res = await request(app).post('/api/users').send({ nickname, photo: pick, password, gender }).expect(201);
   const token = res.body.token as string;
   const auth = { Authorization: `Bearer ${token}` };
   return { token, auth, user: res.body.user as { id: string }, password };
@@ -83,8 +85,9 @@ export function makeCardWriter(requests?: unknown[]) {
 }
 
 /** 주말 질문(weekend)에서만 꼬리 질문을 반환하는 카드 작성기 (테스트용) */
-export function makeCardWriterWithFollowUp() {
+export function makeCardWriterWithFollowUp(requests?: Array<{ system?: string; messages?: Array<{ content: string }> }>) {
   const create = vi.fn().mockImplementation((req: { system?: string; messages?: Array<{ content: string }> }) => {
+    requests?.push(req);
     const isWeekend = req.messages?.[0]?.content?.includes('(weekend)') ?? false;
     if (isWeekend) {
       return Promise.resolve({

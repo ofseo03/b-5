@@ -2,7 +2,7 @@ import type { Message, Recommendation, Room, User } from './domain/model.js';
 import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
 
 export function userDto(u: User) {
-  return { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null };
+  return { id: u.id, nickname: u.nickname, animal: u.animal, gender: u.gender ?? null, photo: u.photo ?? null };
 }
 
 /** 본인용: 설문 실험 그룹을 함께 돌려준다 (화면 흐름이 그룹에 따라 달라진다). 다른 사람에게는 보내지 않는다 */
@@ -34,7 +34,7 @@ export function messageDto(m: Message, viewerId: string) {
   };
 }
 
-export function roomDto(r: Room, viewerId: string, partner: { id: string; nickname: string; animal: string; intro: string }) {
+export function roomDto(r: Room, viewerId: string, partner: { id: string; nickname: string; animal: string | null; photo?: string | null; intro: string }) {
   return {
     id: r.id,
     partner,

@@ -63,8 +63,8 @@ src/
 | 메서드 · 경로 | 설명 |
 | --- | --- |
 | `GET /api/health` | `{ ok: true }` |
-| `GET /api/meta` | `animals`, `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns`, `maxOpenerLength`, `safetyTips`, `reportReasons` |
-| `POST /api/users` | `{ nickname, animal, password, gender }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID). `gender`는 `male`/`female`(없거나 다른 값이면 422 `invalid_gender`)이고, 추천은 반대 성별만 보여 준다. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
+| `GET /api/meta` | `animals`(사진이 없는 이전 가입자용), `photoCount`(성별마다 고를 수 있는 사진 수, 30), `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns`, `maxOpenerLength`, `safetyTips`, `reportReasons` |
+| `POST /api/users` | `{ nickname, photo, password, gender }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID). `gender`는 `male`/`female`(없거나 다른 값이면 422 `invalid_gender`)이고, 추천은 반대 성별만 보여 준다. `photo`는 고른 성별의 사람 캐릭터 사진 경로(남성 `/profiles/M01.webp`~`M30`, 여성 `F01`~`F30`, 아니면 422 `invalid_photo`). 동물 캐릭터는 받지 않고 `user.animal`은 `null`이다. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
 | `POST /api/auth/login` | `{ nickname, password }` → `{ user, token }`. 틀리면 401 `invalid_credentials`. 같은 닉네임으로 15분 안에 5번 틀리면 429 `too_many_attempts` (`details.retryAfterSeconds`) |
 | `PUT /api/me/password` | `{ currentPassword, newPassword }` → `{ token }` (지금 기기용 새 토큰, 다른 기기는 로그아웃 — 이후 401 `session_expired`). 지금 비밀번호가 틀리면 403 `wrong_password`(로그아웃되지 않게 401 대신), 정책 위반 422 `invalid_password`, 같은 비밀번호 422 `same_password` |
 | `GET /api/me` | `{ user, hasPersona, hasOpener }`. 토키 카드 내용은 본인에게 돌려주지 않고, 만들었는지만 알린다 |
@@ -75,7 +75,7 @@ src/
 | `GET /api/me/refine` | 토키 구체화 대화 진행 상태 `{ turns, maxTurns: 5, question: { text } \| null }`. 카드가 없으면 409 `persona_required` |
 | `POST /api/me/refine/question` | 다음 추가 질문 → 진행 상태. 질문은 카드 작성기(LLM)가 지금 카드를 보고 정한다. 답하지 않은 질문이 있으면 그 질문을 다시 준다. 5회를 모두 썼으면 409 `refine_limit` |
 | `POST /api/me/refine/answer` | `{ text }` → 진행 상태. 답변에서 새로 드러난 내용만 카드에 덧붙인다(기존 내용은 그대로). 응답에 카드는 없다. 질문 없이 답하면 409 `refine_no_question` |
-| `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote }], daily: { limit, used, remaining } \| null }`. 하루 제한이 있으면 남은 수만큼만 |
+| `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote }], daily: { limit, used, remaining } \| null }`. 하루 제한이 있으면 남은 수만큼만. `profile.photo`는 사람 캐릭터 사진 경로(예: `/profiles/M01.webp`), 사진이 없는 이전 가입자는 `null`(동물 캐릭터를 보여 준다) |
 | `POST /api/swipes` | `{ targetId, liked }`. Yes면 토키 대화방 `{ room }` 생성. 방에는 본인 전용 안내와, 상대의 AI 토키가 건네는 첫마디(상대가 써 둔 말, 없으면 기본 인사)가 먼저 들어간다. 오늘 한도를 다 쓰면 429 `daily_limit` |
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
 | `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화를 요청받았거나 시작된 방만 보임) |
@@ -101,6 +101,7 @@ src/
 - **토키 첫마디:** 가입 질문을 마친 뒤 본인이 쓴다(1~80자). 방이 열리면 상대의 AI 토키가 이 말로 먼저 말을 건다. 모의 대화 5회에는 들어가지 않는다.
 - **위험·욕설 표현:** 개인정보·상담성 질문을 정규식으로 걸러 막거나 안내를 끼워 넣지 않는다. `OPENAI_API_KEY`가 있으면 채팅 메시지(토키 대화·실제 대화)와 첫마디를 OpenAI Moderation API로 확인하고, 걸리면 `moderation_flags`에 기록한다(보낸 사람·방·메시지·분류). DB 트리거가 그 사람의 `personas.flag_count`를 올린다. 확인은 응답을 기다리지 않고 뒤에서 하며, 메시지를 막지 않고, 플래그는 API 응답에 담지 않는다. 확인에 실패하면 플래그 없이 넘어간다.
 - **실제 대화 요청:** '대화하기'는 요청을 보내고, 상대가 수락해야 같은 방에서 실제 대화가 시작됩니다. 요청을 받은 상대에게는 방이 목록에 보이고, 수락하기 전에도 지금까지의 토키 대화를 읽을 수 있습니다 (대화를 보고 수락·거절).
+- **처리 순서:** 한 방의 메시지 보내기와 실제 대화 시작은 들어온 순서대로 하나씩 처리합니다 (서버 한 대 기준). AI 토키의 답장을 기다리는 중에 '대화하기'가 들어오면, 그 답장을 저장한 뒤에 넘어갑니다.
 - **공개 규칙:** 실제 대화 요청 전에는 상대에게 방의 존재도, 메시지도 보이지 않습니다. 요청한 뒤에는 같은 방의 토키 대화가 상대에게도 보입니다. 본인 전용 안내는 계속 비공개입니다. REST 응답과 WebSocket 모두 같은 규칙(`domain/visibility.ts`)을 따릅니다.
 - **설문 A/B 실험:** 가입할 때 `group`(A/B)을 50:50으로 정한다 (`/api/me`·가입·로그인 응답의 `user.group`). B그룹은 Yes를 누르면 토키 첫마디 없이 바로 실제 대화를 요청한다 (가상 프로필은 바로 수락). 설문은 initiator만, 첫 3번의 매치에서만, 매치·단계마다 한 번 (`domain/survey.ts`, DB `enforce_survey_rules` 트리거와 같은 규칙).
 - **1:1 전용:** 초대·그룹·위치·공유 API는 없습니다.
@@ -124,6 +125,7 @@ src/
 - 한도를 넘기는 문장부터는 덧붙이지 않습니다. 이미 있는 문장은 자르지 않습니다.
 - 프롬프트도 한 번의 답변으로 쓸 분량을 글자 수로 알려 줍니다 (`persona/cardWriter.ts`의 `ANSWER_CHARS`): 취미 240·성격 160·가치관 240자(문장 배열), 말투·하루 80자(문장 하나). 구체화 대화에서는 목록 160자, 말투·하루 80자씩 덧붙입니다.
 - 꼬리 질문에 답하면 목록 섹션은 새로 드러난 문장만 뒤에 덧붙입니다 (이미 쓴 문장은 고치지 않음).
+- 꼬리 질문을 부른 처음 답변은 그 시점에 카드에 쓰이지 않습니다. 꼬리 질문에 답할 때 원래 질문·처음 답변을 함께 넘겨, 두 답변의 내용을 모두 섹션에 담습니다.
 - 한 줄 소개는 첫 번째 취미 문장을 그대로 씁니다 (`domain/intro.ts`). 예전 카드처럼 취미가 라벨이면 "카페 탐방이랑 독서를 좋아해요."처럼 만듭니다.
 - 가상 프로필 30명의 카드는 아직 예전 형식(취미·가치관 라벨)입니다. 문장인지 라벨인지는 `isSentence()`로 가려 두 형식을 함께 다룹니다.
 

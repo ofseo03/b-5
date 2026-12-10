@@ -6,7 +6,8 @@ import { introFromCard } from './domain/intro.js';
 import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendToCard, appendWithin, type Refinement } from './domain/refine.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import { hasAssertiveLabel } from './domain/safety.js';
-import { GENDERS, type AnimalId, type Gender, type MockProfile, type Question } from './domain/types.js';
+import { isPhotoFor } from './domain/photos.js';
+import { GENDERS, type Gender, type MockProfile, type Question } from './domain/types.js';
 import { canSee, canSeeRoom } from './domain/visibility.js';
 import { QUESTION_SECTION, type CardWriter, type RefineQuestion, type Section, type SectionResult } from './persona/cardWriter.js';
 import type { PersonaEngine } from './persona/engine.js';
@@ -99,7 +100,6 @@ export type ServiceEvent =
   /** 비밀번호가 바뀌어 세션 버전이 올랐다: 그보다 낮은 버전의 실시간 연결은 끊는다 */
   | { type: 'session'; userId: string; version: number };
 
-const ANIMALS: AnimalId[] = ['cat', 'dog', 'rabbit', 'fox', 'bear', 'penguin', 'hamster', 'otter'];
 const TEXT_MAX = 200;
 const MESSAGE_MAX = 300;
 /** 토키 첫마디 길이 (DB personas.opener와 같음) */
@@ -179,11 +179,12 @@ export class BFiveService {
   }
 
   // ---------------------------------------------------------------- users
-  async createUser(nickname: string, animal: string, password: string, gender: string): Promise<User> {
+  async createUser(nickname: string, photo: string, password: string, gender: string): Promise<User> {
     const name = nickname.trim();
     if (name.length < 2 || name.length > 10) throw new HttpError(422, 'invalid_nickname', '닉네임은 2~10자로 정해 주세요.');
-    if (!ANIMALS.includes(animal as AnimalId)) throw new HttpError(422, 'invalid_animal', '동물 캐릭터를 골라 주세요.');
     if (!GENDERS.includes(gender as Gender)) throw new HttpError(422, 'invalid_gender', '성별을 골라 주세요.');
+    // 프로필 사진은 고른 성별의 사람 캐릭터 중에서만 (동물 캐릭터는 이제 고르지 않는다)
+    if (!isPhotoFor(photo, gender as Gender)) throw new HttpError(422, 'invalid_photo', '프로필 사진을 골라 주세요.');
     const passwordError = validatePasswordPolicy(password);
     if (passwordError) throw new HttpError(422, 'invalid_password', passwordError);
     if (await this.store.getUserByNickname(name)) {
@@ -193,7 +194,7 @@ export class BFiveService {
     try {
       // 설문 실험: 새로 가입하는 사람을 A(토키 먼저)·B(바로 실제 대화)로 50:50 무작위 배정한다
       const group = (this.options.assignGroup ?? assignStudyGroup)();
-      return await this.store.createUser(name, animal as AnimalId, passwordHash, gender as Gender, group);
+      return await this.store.createUser(name, photo, passwordHash, gender as Gender, group);
     } catch (err) {
       // 가상 프로필이 쓰는 이름이거나, 같은 이름으로 동시에 가입한 경우 (닉네임 고유 제약)
       if (err instanceof RuleError && /users_nickname_unique|nickname already taken/.test(err.message)) {
@@ -272,6 +273,7 @@ export class BFiveService {
 
     let question: { id: string; title: string };
     let section: Section;
+    let previous: { title: string; answer: string } | undefined;
     this.validateAnswer(answer);
     if (draft.pendingFollowUp) {
       // 꼬리 질문에 대한 답변 차례
@@ -279,7 +281,12 @@ export class BFiveService {
         throw new HttpError(422, 'invalid_answer', '지금은 꼬리 질문에 답해 주세요.');
       }
       question = { id: draft.pendingFollowUp.questionId, title: draft.pendingFollowUp.text };
-      section = QUESTION_SECTION[answer.questionId.replace(/_more$/, '')];
+      const baseId = answer.questionId.replace(/_more$/, '');
+      section = QUESTION_SECTION[baseId];
+      // 꼬리 질문을 부른 원래 답변은 아직 카드에 쓰이지 않았다. 같이 넘겨서 그 내용이 카드에서 빠지지 않게 한다
+      const base = QUESTIONS.find((q) => q.id === baseId);
+      const first = draft.answers.find((a) => a.questionId === baseId);
+      if (base && first) previous = { title: base.title, answer: first.text };
     } else {
       const next = QUESTIONS.find((q) => !draft.answers.some((a) => a.questionId === q.id));
       if (!next) throw new HttpError(409, 'onboarding_done', '온보딩 질문에 모두 답했어요.');
@@ -294,9 +301,13 @@ export class BFiveService {
     const isFollowUpAnswer = /_more$/.test(answer.questionId);
     const allowFollowUp = !isFollowUpAnswer && draft.followUpsUsed < MAX_FOLLOW_UPS;
 
+    // 꼬리 질문이 다른 가입 질문과 겹치지 않게 다른 질문들을 함께 넘긴다
+    const mainId = answer.questionId.replace(/_more$/, '');
+    const otherQuestions = allowFollowUp ? QUESTIONS.filter((q) => q.id !== mainId).map((q) => q.title) : undefined;
+
     let result: SectionResult;
     try {
-      result = await this.cardWriter.writeSection({ question, answer, section, draft: draft.card, allowFollowUp });
+      result = await this.cardWriter.writeSection({ question, answer, previous, section, draft: draft.card, allowFollowUp, otherQuestions });
     } catch (err) {
       // 카드 작성 실패 원인을 그대로 클라이언트에 노출한다
       throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '토키 카드 작성에 실패했어요.');
@@ -311,15 +322,31 @@ export class BFiveService {
 
     draft.pendingFollowUp = null;
     draft.card = applySection(draft.card, section, result.content);
-    await this.store.saveOnboardingDraft(user.id, draft);
 
     const next = QUESTIONS.find((q) => !draft.answers.some((a) => a.questionId === q.id));
     if (!next) {
+      // 말투는 따로 묻지 않는다: 모든 질문을 마친 뒤 답변 원문 전체의 글투에서 뽑는다.
+      // 실패하면 이번 답변을 저장하지 않으므로 마지막 답변을 다시 보내면 된다
+      let tone: SectionResult;
+      try {
+        tone = await this.cardWriter.writeSection({
+          question: { id: 'tone', title: '' },
+          answer: { questionId: 'tone', text: '' },
+          section: 'tone',
+          draft: draft.card,
+          allowFollowUp: false,
+          samples: draft.answers.map((a) => a.text),
+        });
+      } catch (err) {
+        throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '토키 카드 작성에 실패했어요.');
+      }
+      if (tone.kind === 'section') draft.card = applySection(draft.card, 'tone', tone.content);
       // 모든 질문 완료: 카드 확정 저장
       await this.store.savePersona(user.id, draft.answers, draft.card);
       await this.store.deleteOnboardingDraft(user.id);
       return { step: 'done' };
     }
+    await this.store.saveOnboardingDraft(user.id, draft);
     return { step: 'question', question: next };
   }
 
@@ -384,6 +411,8 @@ export class BFiveService {
         draft: card,
         allowFollowUp: false,
         mode: 'refine',
+        // 말투는 글투에서 뽑는다: 추가 대화에서 쓴 답변 원문을 모두 넘긴다
+        samples: pending.section === 'tone' ? [...list.flatMap((r) => (r.answer ? [r.answer] : [])), answer.text] : undefined,
       });
     } catch (err) {
       throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '토키 카드 작성에 실패했어요.');
@@ -504,7 +533,30 @@ export class BFiveService {
     return { room, messages: await this.store.visibleMessages(room.id, user.id) };
   }
 
-  async sendMessage(user: User, roomId: string, text: string): Promise<Message[]> {
+  /**
+   * 한 방의 메시지 보내기와 실제 대화 시작은 한 번에 하나씩, 들어온 순서대로 처리한다.
+   * AI 페르소나의 답장을 기다리는 중에 '대화하기'가 들어오면 그 답장을 저장한 뒤에 넘어간다
+   * (먼저 넘어가 버리면 페르소나 대화가 끝난 방이라 답장을 저장할 수 없어 사라진다).
+   */
+  private roomTasks = new Map<string, Promise<void>>();
+  private inRoom<T>(roomId: string, task: () => Promise<T>): Promise<T> {
+    const run = (this.roomTasks.get(roomId) ?? Promise.resolve()).then(task);
+    const tail = run.then(
+      () => {},
+      () => {},
+    );
+    this.roomTasks.set(roomId, tail);
+    void tail.then(() => {
+      if (this.roomTasks.get(roomId) === tail) this.roomTasks.delete(roomId);
+    });
+    return run;
+  }
+
+  sendMessage(user: User, roomId: string, text: string): Promise<Message[]> {
+    return this.inRoom(roomId, () => this.sendMessageNow(user, roomId, text));
+  }
+
+  private async sendMessageNow(user: User, roomId: string, text: string): Promise<Message[]> {
     const room = await this.requireRoom(user, roomId);
     const body = text.trim();
     if (!body || body.length > MESSAGE_MAX) throw new HttpError(422, 'invalid_message', `메시지는 1~${MESSAGE_MAX}자로 보내 주세요.`);
@@ -565,7 +617,11 @@ export class BFiveService {
    * 같은 방에서 partner가 수락하면 시작된다.
    * 가상 프로필은 바로 수락한다 (데모).
    */
-  async requestRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+  requestRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+    return this.inRoom(roomId, () => this.requestRealChatNow(user, roomId));
+  }
+
+  private async requestRealChatNow(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
     const before = await this.requireRoom(user, roomId);
     if (before.mode === 'real') return { room: before, messages: await this.store.visibleMessages(before.id, user.id) };
     if (before.initiatorId !== user.id) {
@@ -585,7 +641,11 @@ export class BFiveService {
   }
 
   /** partner가 요청을 수락: 같은 방에서 실제 대화가 시작된다 */
-  async acceptRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+  acceptRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
+    return this.inRoom(roomId, () => this.acceptRealChatNow(user, roomId));
+  }
+
+  private async acceptRealChatNow(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
     const before = await this.requireRoom(user, roomId);
     if (before.mode === 'real') return { room: before, messages: await this.store.visibleMessages(before.id, user.id) };
     if (before.partnerId !== user.id) throw new HttpError(403, 'not_partner', '요청을 받은 사람만 수락할 수 있어요.');
@@ -652,7 +712,7 @@ export class BFiveService {
         if (!u) return null;
         const persona = await this.store.getPersona(u.id);
         return {
-          profile: { id: u.id, nickname: u.nickname, animal: u.animal, intro: persona ? persona.intro || introFromCard(persona) : '', isMock: u.isMock },
+          profile: { id: u.id, nickname: u.nickname, animal: u.animal, photo: u.photo ?? null, intro: persona ? persona.intro || introFromCard(persona) : '', isMock: u.isMock },
           blockedAt: b.createdAt.getTime(),
         };
       }),
@@ -755,12 +815,12 @@ export class BFiveService {
     // 첫마디·플래그는 카드가 아니다 (프로필에 싣지 않는다)
     const { intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
     // 가입한 사람은 소개를 적지 않으므로 카드의 취미로 한 줄 소개를 만든다
-    return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, intro: intro || introFromCard(card), persona: card };
+    return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, photo: user.photo ?? null, intro: intro || introFromCard(card), persona: card };
   }
 
   async publicProfile(userId: string) {
     const p = await this.profileOf(userId);
-    return { id: p.id, nickname: p.nickname, animal: p.animal, intro: p.intro };
+    return { id: p.id, nickname: p.nickname, animal: p.animal, photo: p.photo ?? null, intro: p.intro };
   }
 
   private emit(e: ServiceEvent) {
@@ -780,9 +840,10 @@ export class BFiveService {
     const other = await this.store.getUser(otherId);
     if (!other?.isMock) return;
     const profile = await this.profileOf(other.id);
-    const count = (await this.store.visibleMessages(room.id, other.id)).filter((m) => m.senderUserId === other.id).length;
     const send = async () => {
       try {
+        // 몇 번째 말인지는 보내는 순간에 센다. 미리 세어 두면, 첫 인사가 나가기 전에 온 메시지에도 첫 인사를 또 한다
+        const count = (await this.store.visibleMessages(room.id, other.id)).filter((m) => m.senderUserId === other.id).length;
         const m = await this.store.addMessage({
           roomId: room.id,
           senderType: 'user',

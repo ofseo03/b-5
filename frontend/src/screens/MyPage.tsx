@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { AnimalAvatar, ExplorePeek, Notice, Sheet, StarDust } from '../components/ui';
-import { getAnimal } from '../data/animals';
+import { GuideHelpButton, GuideTour } from '../components/GuideTour';
+import { ME_STEPS } from '../components/guideSteps';
+import { ProfileAvatar, ExplorePeek, Notice, Sheet, StarDust } from '../components/ui';
+import { markGuideSeen, shouldShowGuide } from '../lib/guide';
+import { avatarTint } from '../data/photos';
 import {
   DRAG_SLOP,
   REVEAL_MAX,
@@ -22,11 +25,13 @@ import type { AnimalId } from '../types';
 export function MyPage({
   nickname,
   animal,
+  photo,
   exploreProfile,
   onBack,
   onReset,
   onRefine,
   onAdmin,
+  onReplayGuide,
   loadBlocks,
   onUnblock,
   accounts,
@@ -38,7 +43,9 @@ export function MyPage({
   loadBlocks: () => Promise<BlockedProfile[]>;
   onUnblock: (profileId: string) => Promise<void>;
   nickname: string;
-  animal: AnimalId;
+  animal: AnimalId | null;
+  /** 가입할 때 고른 사람 캐릭터 사진 (없으면 동물 캐릭터) */
+  photo?: string | null;
   /** 둘러보기 미리보기용 현재 프로필 */
   exploreProfile: PublicProfile | null;
   /** 아래로 스와이프하면 둘러보기로 돌아간다 */
@@ -48,7 +55,11 @@ export function MyPage({
   onRefine: () => void;
   /** 관리자 모드 열기 (비밀번호를 넣어야 설문 결과가 보인다) */
   onAdmin: () => void;
+  /** 사용법 가이드를 처음부터 다시 본다 (둘러보기로 이동해 연습 카드부터) */
+  onReplayGuide: () => void;
 }) {
+  /** 처음 들어올 때 한 번: 내 카드 화면 사용법 */
+  const [showGuide, setShowGuide] = useState(() => shouldShowGuide('me'));
   const [confirm, setConfirm] = useState(false);
   const [themePref, setThemePrefState] = useState<ThemePref>(() => getThemePref());
   useEffect(() => {
@@ -206,6 +217,7 @@ export function MyPage({
         }
       }}
     >
+      <GuideHelpButton tour="me-help" onClick={() => setShowGuide(true)} />
       {dragging && (
         <div
           className={`nav-preview nav-preview--top nav-preview--fixed${navReady ? ' is-ready' : ''}`}
@@ -217,6 +229,7 @@ export function MyPage({
             <ExplorePeek
               nickname={exploreProfile.nickname}
               animal={exploreProfile.animal}
+              photo={exploreProfile.photo}
               intro={exploreProfile.intro}
             />
           )}
@@ -228,14 +241,14 @@ export function MyPage({
       >
         <div
           className="my-profile"
-          style={{ '--card-tint': getAnimal(animal).color } as CSSProperties}
+          style={{ '--card-tint': avatarTint(photo, animal) } as CSSProperties}
         >
           <StarDust />
-          <AnimalAvatar animal={animal} size={96} />
+          <ProfileAvatar animal={animal} photo={photo} size={96} />
           <h2 className="my-profile__name">{nickname}</h2>
         </div>
 
-        <div className="theme-picker">
+        <div className="theme-picker" data-tour="me-theme">
           <span className="theme-picker__label" id="theme-picker-label">
             화면 테마
           </span>
@@ -259,15 +272,18 @@ export function MyPage({
         </div>
 
         <div className="bottom-actions bottom-actions--stack">
-          <button className="btn btn--primary btn--block" onClick={onRefine}>
-            🐾 토키와 더 이야기하기
+          <button className="btn btn--primary btn--block" data-tour="me-refine" onClick={onRefine}>
+            토키와 더 이야기하기
+          </button>
+          <button className="btn btn--ghost btn--block" data-tour="me-guide" onClick={onReplayGuide}>
+            사용법 다시 보기
           </button>
           <button className="btn btn--ghost btn--block" onClick={openBlocks}>
-            🚫 차단한 사람
+            차단한 사람
           </button>
           {accounts && (
             <button className="btn btn--ghost btn--block" onClick={openPw}>
-              🔑 비밀번호 바꾸기
+              비밀번호 바꾸기
             </button>
           )}
           <button className="btn btn--danger-ghost btn--block" onClick={() => setConfirm(true)}>
@@ -277,7 +293,13 @@ export function MyPage({
           <button className="link-btn admin-entry" onClick={onAdmin}>
             관리자 모드
           </button>
-          <button type="button" className="round-close" onClick={onBack} aria-label="닫고 프로필 둘러보기로 돌아가기">
+          <button
+            type="button"
+            className="round-close"
+            data-tour="me-close"
+            onClick={onBack}
+            aria-label="닫고 프로필 둘러보기로 돌아가기"
+          >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
               <line x1="6" y1="6" x2="18" y2="18" />
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -285,6 +307,16 @@ export function MyPage({
           </button>
         </div>
       </div>
+
+      <GuideTour
+        open={showGuide}
+        steps={ME_STEPS}
+        label="내 카드 화면 사용법"
+        onClose={() => {
+          markGuideSeen('me');
+          setShowGuide(false);
+        }}
+      />
 
       <Sheet open={blocksOpen} title="차단한 사람" onClose={() => setBlocksOpen(false)}>
         {blocks === null && !blocksError && <p className="muted center">불러오는 중…</p>}
@@ -297,7 +329,7 @@ export function MyPage({
             <ul className="blocked-list">
               {blocks.map((b) => (
                 <li key={b.profile.id} className="blocked-item">
-                  <AnimalAvatar animal={b.profile.animal} size={40} />
+                  <ProfileAvatar animal={b.profile.animal} photo={b.profile.photo} size={40} />
                   <div className="blocked-item__body">
                     <strong>{b.profile.nickname}</strong>
                     {b.profile.intro && <p className="muted small">{b.profile.intro}</p>}

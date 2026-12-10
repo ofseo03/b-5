@@ -16,7 +16,7 @@ import {
 import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { MAX_REFINE_TURNS, type CardSection, type Refinement } from '../domain/refine.js';
-import { oppositeGender, type AnimalId, type Gender, type PersonaCard } from '../domain/types.js';
+import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
 import {
   FOLLOWUP_MESSAGE_THRESHOLD,
   SURVEY_MATCH_LIMIT,
@@ -55,15 +55,15 @@ export class MemoryStore implements Store {
   /** 가상 프로필은 database/seeds/mock_profiles.json에서 읽는다 (DB 시드와 같은 내용·같은 id) */
   constructor({ profiles = loadSeedProfiles() }: { profiles?: SeedProfile[] } = {}) {
     profiles.forEach((p, i) => {
-      this.users.set(p.id, { id: p.id, nickname: p.nickname, animal: p.animal, gender: p.gender, isMock: true, sessionVersion: 0, createdAt: new Date(2026, 0, 1, 0, i) });
+      this.users.set(p.id, { id: p.id, nickname: p.nickname, animal: p.animal, gender: p.gender, photo: p.photo ?? null, isMock: true, sessionVersion: 0, createdAt: new Date(2026, 0, 1, 0, i) });
       this.personas.set(p.id, { ...p.persona, intro: p.intro, opener: p.opener, flagCount: 0 });
     });
   }
 
-  async createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender, group: StudyGroup | null = null): Promise<User> {
+  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender, group: StudyGroup | null = null): Promise<User> {
     // DB의 users_nickname_unique와 같이 가상 프로필 이름도 겹칠 수 없다
     if ([...this.users.values()].some((u) => u.nickname.trim() === nickname.trim())) throw new RuleError('invalid', 'nickname already taken');
-    const user: User = { id: randomUUID(), nickname, animal, gender, group, isMock: false, sessionVersion: 0, createdAt: new Date() };
+    const user: User = { id: randomUUID(), nickname, animal: null, gender, photo, group, isMock: false, sessionVersion: 0, createdAt: new Date() };
     this.users.set(user.id, user);
     this.passwordHashes.set(user.id, passwordHash);
     return user;

@@ -105,7 +105,7 @@ describe('문장 카드로 하는 일', () => {
     const prompt = buildSystemPrompt(profileOf(sentenceCard));
     expect(prompt).toContain(['- 취미:', ...CARD.hobbies.map((h) => `  - ${h}`)].join('\n'));
     expect(prompt).toContain(`- 말투: ${CARD.tone}`);
-    expect(buildSystemPrompt(profileOf({ ...sentenceCard, values: [] }))).toContain('- 관계에서 소중히 여기는 것: 없음');
+    expect(buildSystemPrompt(profileOf({ ...sentenceCard, values: [] }))).toContain('- 관계에서 소중히 여기는 것: 알려진 것 없음');
   });
 
   it('목업 답변: 카드 문장은 그대로 말하고, 라벨은 문장으로 만들어 말한다', () => {

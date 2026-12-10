@@ -21,9 +21,10 @@ async function seedMockProfiles(client) {
   try {
     for (const p of profiles) {
       await client.query(
-        `INSERT INTO users (id, nickname, animal, gender, is_mock) VALUES ($1, $2, $3, $4, true)
-         ON CONFLICT (id) DO UPDATE SET nickname = EXCLUDED.nickname, animal = EXCLUDED.animal, gender = EXCLUDED.gender`,
-        [p.id, p.nickname, p.animal, p.gender],
+        `INSERT INTO users (id, nickname, animal, gender, photo, is_mock) VALUES ($1, $2, $3, $4, $5, true)
+         ON CONFLICT (id) DO UPDATE SET nickname = EXCLUDED.nickname, animal = EXCLUDED.animal, gender = EXCLUDED.gender,
+           photo = EXCLUDED.photo`,
+        [p.id, p.nickname, p.animal, p.gender, p.photo ?? null],
       );
       await client.query(
         `INSERT INTO personas (user_id, personality, tone, hobbies, "values", ideal, intro, opener)

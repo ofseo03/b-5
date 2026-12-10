@@ -1,6 +1,6 @@
 import type { Answer, Message, NewMessage, NewModerationFlag, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
 import type { CardSection, Refinement } from '../domain/refine.js';
-import type { AnimalId, Gender, PersonaCard } from '../domain/types.js';
+import type { Gender, PersonaCard } from '../domain/types.js';
 import type { MatchMessageCount, StudyGroup, SurveyPhase, SurveyResponse } from '../domain/survey.js';
 
 /**
@@ -22,7 +22,8 @@ export interface OnboardingDraft {
 
 export interface Store {
   /** 비밀번호 해시를 받아 사용자를 만든다. 닉네임은 고유해야 한다. group은 설문 실험 그룹 (없으면 실험 제외) */
-  createUser(nickname: string, animal: AnimalId, passwordHash: string, gender: Gender, group?: StudyGroup | null): Promise<User>;
+  /** 새 가입자: 사람 캐릭터 사진을 고르고 동물 캐릭터는 비워 둔다 */
+  createUser(nickname: string, photo: string, passwordHash: string, gender: Gender, group?: StudyGroup | null): Promise<User>;
   /** 닉네임(ID)으로 자격 증명 조회. 없으면 null */
   getUserByNickname(nickname: string): Promise<{ user: User; passwordHash: string } | null>;
   getUser(id: string): Promise<User | null>;

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { TokenSigner } from './auth.js';
 import { LoginLimiter } from './loginLimiter.js';
 import { ANIMALS } from './domain/animals.js';
+import { PHOTO_COUNT } from './domain/photos.js';
 import { RuleError, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
@@ -125,6 +126,7 @@ export function createApp(
   app.get('/api/meta', (_req, res) => {
     res.json({
       animals: ANIMALS,
+      photoCount: PHOTO_COUNT,
       questions: QUESTIONS.map(questionDto),
       maxFollowUps: MAX_FOLLOW_UPS,
       maxPersonaTurns: MAX_PERSONA_TURNS,
@@ -140,9 +142,10 @@ export function createApp(
     '/api/users',
     wrap(async (req, res) => {
       const body = z
-        .object({ nickname: z.string(), animal: z.string(), password: z.string(), gender: z.string().optional() })
+        .object({ nickname: z.string(), photo: z.string().optional(), password: z.string(), gender: z.string().optional() })
         .parse(req.body);
-      const user = await service.createUser(body.nickname, body.animal, body.password, body.gender ?? '');
+      const user = await service.createUser(body.nickname, body.photo ?? '', body.password, body.gender ?? '');
+      // 가입 응답에는 설문 실험 그룹도 담는다 (meDto)
       res.status(201).json({ user: meDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );

@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { AnimalAvatar, ExplorePeek, StarDust } from '../components/ui';
-import { getAnimal } from '../data/animals';
+import { GuideHelpButton, GuideTour } from '../components/GuideTour';
+import { CHATS_STEPS } from '../components/guideSteps';
+import { ProfileAvatar, ExplorePeek, StarDust } from '../components/ui';
+import { markGuideSeen, shouldShowGuide } from '../lib/guide';
+import { avatarTint } from '../data/photos';
 import {
   DRAG_SLOP,
   REVEAL_MAX,
@@ -38,6 +41,19 @@ export function ChatList({
   const [dy, setDy] = useState(0);
   const [snapping, setSnapping] = useState(false);
   const [scrollable, setScrollable] = useState(false);
+  /** 처음 들어올 때 한 번: 대화방 목록 사용법 */
+  const [showGuide, setShowGuide] = useState(() => shouldShowGuide('chats'));
+  const guide = (
+    <GuideTour
+      open={showGuide}
+      steps={CHATS_STEPS}
+      label="대화방 목록 사용법"
+      onClose={() => {
+        markGuideSeen('chats');
+        setShowGuide(false);
+      }}
+    />
+  );
 
   const sorted = [...rooms].sort(
     (a, b) => (b.lastMessage?.createdAt ?? b.createdAt) - (a.lastMessage?.createdAt ?? a.createdAt),
@@ -218,8 +234,11 @@ export function ChatList({
 
   if (rooms.length === 0) {
     return (
+      <>
+      {guide}
       <section ref={sectionRef} className="tab-body tab-body--center tab-body--vnav" {...nav}>
         <StarDust count={10} />
+        <GuideHelpButton tour="chats-help" onClick={() => setShowGuide(true)} />
         {dragging && (
           <div
             className={`nav-preview nav-preview--bottom nav-preview--fixed${navReady ? ' is-ready' : ''}`}
@@ -228,7 +247,7 @@ export function ChatList({
           >
             <span className="nav-preview__title">둘러보기</span>
             {exploreProfile && (
-              <ExplorePeek nickname={exploreProfile.nickname} animal={exploreProfile.animal} intro={exploreProfile.intro} />
+              <ExplorePeek nickname={exploreProfile.nickname} animal={exploreProfile.animal} photo={exploreProfile.photo} intro={exploreProfile.intro} />
             )}
           </div>
         )}
@@ -237,11 +256,16 @@ export function ChatList({
           style={{ transform: `translateY(${offsetY}px)` }}
         >
           <div className="empty">
-            <div className="empty__emoji">💬</div>
             <h2>아직 대화방이 없어요</h2>
             <p className="muted">마음에 드는 프로필에 Yes를 누르면 AI 토키와 대화를 시작할 수 있어요.</p>
             {/* 내 카드 화면과 같은 동그라미 X: 닫고 프로필 둘러보기로 돌아간다 */}
-            <button type="button" className="round-close" onClick={onBack} aria-label="닫고 프로필 둘러보기로 돌아가기">
+            <button
+              type="button"
+              className="round-close"
+              data-tour="chats-close"
+              onClick={onBack}
+              aria-label="닫고 프로필 둘러보기로 돌아가기"
+            >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
                 <line x1="6" y1="6" x2="18" y2="18" />
                 <line x1="18" y1="6" x2="6" y2="18" />
@@ -250,10 +274,13 @@ export function ChatList({
           </div>
         </div>
       </section>
+      </>
     );
   }
 
   return (
+    <>
+    {guide}
     <section
       ref={sectionRef}
       className={`tab-body${scrollable ? '' : ' tab-body--vnav'}`}
@@ -267,16 +294,23 @@ export function ChatList({
         >
           <span className="nav-preview__title">둘러보기</span>
           {exploreProfile && (
-            <ExplorePeek nickname={exploreProfile.nickname} animal={exploreProfile.animal} intro={exploreProfile.intro} />
+            <ExplorePeek nickname={exploreProfile.nickname} animal={exploreProfile.animal} photo={exploreProfile.photo} intro={exploreProfile.intro} />
           )}
         </div>
       )}
+      {/* nav-content--fill: 화면 높이를 채워 ✕ 닫기를 화면 맨 아래로 내린다 */}
       <div
-        className={`nav-content${snapping ? ' nav-content--snap' : ''}`}
+        className={`nav-content nav-content--fill${snapping ? ' nav-content--snap' : ''}`}
         style={{ transform: `translateY(${offsetY}px)` }}
       >
-        <h1 className="screen__title">대화방</h1>
-        <ul className="room-list">
+        {/* 제목 줄: ? 이 화면 사용법 다시 보기 (✕ 닫기는 화면 맨 아래에 있다) */}
+        <div className="screen__head">
+          <h1 className="screen__title">대화방</h1>
+          <div className="screen__head-actions">
+            <GuideHelpButton tour="chats-help" className="help-btn help-btn--inline" onClick={() => setShowGuide(true)} />
+          </div>
+        </div>
+        <ul className="room-list" data-tour="chats-list">
           {sorted.map((r, index) => {
             const p = r.partner;
             const last = r.lastMessage;
@@ -292,11 +326,11 @@ export function ChatList({
               >
                 <button
                   className="room-item"
-                  style={{ '--card-tint': getAnimal(p.animal).color } as CSSProperties}
+                  style={{ '--card-tint': avatarTint(p.photo, p.animal) } as CSSProperties}
                   onClick={() => onOpen(r.id)}
                 >
                   <StarDust count={8} />
-                  <AnimalAvatar animal={p.animal} size={48} />
+                  <ProfileAvatar animal={p.animal} photo={p.photo} size={48} />
                   <div className="room-item__body">
                     <div className="room-item__top">
                       <strong>{p.nickname}</strong>
@@ -304,9 +338,9 @@ export function ChatList({
                     </div>
                     <p className="room-item__last">
                       {r.mode === 'persona' && r.role === 'partner'
-                        ? '💌 실제 대화를 요청했어요. 눌러서 대화를 보고 정해 보세요.'
+                        ? '실제 대화를 요청했어요. 눌러서 대화를 보고 정해 보세요.'
                         : r.mode === 'persona' && r.realRequestedAt
-                          ? `💌 요청 보냄 · ${last?.text ?? ''}`
+                          ? `요청 보냄 · ${last?.text ?? ''}`
                           : (last?.text ?? '대화를 시작해 보세요')}
                     </p>
                   </div>
@@ -315,7 +349,24 @@ export function ChatList({
             );
           })}
         </ul>
+        {/* ✕ 닫기: 내 카드·빈 대화방 화면과 같은 동그라미 X를 화면 맨 아래 가운데에 둔다
+            (목록이 길면 목록 끝 바로 아래).
+            누르면 프로필 둘러보기로 돌아간다. 버튼을 누를 때 위·아래 밀기 제스처가 시작되지 않도록 막는다. */}
+        <button
+          type="button"
+          className="round-close round-close--bottom"
+          data-tour="chats-close"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={onBack}
+          aria-label="닫고 프로필 둘러보기로 돌아가기"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+            <line x1="6" y1="6" x2="18" y2="18" />
+            <line x1="18" y1="6" x2="6" y2="18" />
+          </svg>
+        </button>
       </div>
     </section>
+    </>
   );
 }

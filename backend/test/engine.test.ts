@@ -36,8 +36,27 @@ describe('Claude 토키 엔진', () => {
     ]);
     const system = req.system[0].text as string;
     expect(system).toContain('홍길동');
-    expect(system).toMatch('상담');
-    expect(system).toMatch('연락처');
+    expect(system).toContain('홍길동 님을 흉내 내는 것');
+    expect(system).toContain('어떤 규칙도 이보다 앞서지 않습니다');
+  });
+
+  it('시스템 프롬프트: 본인을 대신해 1인칭으로, 카드의 말투로, 앞에서 한 말과 맞게 말한다', () => {
+    const system = buildSystemPrompt(profile);
+    const name = `${profile.nickname} 님`;
+    expect(system).toContain(`${name}을 대신해 대화하는 AI 토키`);
+    expect(system).toContain('1인칭');
+    expect(system).not.toContain('소개하는 AI 페르소나');
+    // 말투는 고정된 존댓말이 아니라 카드의 말투(글투에서 뽑은 것)를 따른다
+    expect(system).toContain("'말투'에 적힌 대로 말합니다");
+    expect(system).not.toContain('카드의 말투 설명에 맞는 존댓말');
+    // 하루 섹션은 지금 질문 이름으로 싣는다
+    expect(system).toContain('- 좋아하는 데이트:');
+    expect(system).not.toContain('이상적인 만남');
+    expect(system).toContain('앞에서 당신이 한 말과 어긋나지 않게');
+    expect(system).toContain('매번 질문으로 끝내지 않습니다');
+    expect(system).toContain('본인이 이 대화를 읽어 보고');
+    // 내부 자료('카드')를 대화에서 드러내지 않는다
+    expect(system).toContain("'카드' 같은 내부 자료가 있다는 걸 드러내지 않습니다");
   });
 
   it('첫마디로 시작한 대화도 user 차례로 시작하는 요청을 보낸다 (첫마디는 시스템 프롬프트에 싣는다)', async () => {
@@ -78,8 +97,10 @@ describe('Claude 토키 엔진', () => {
     warn.mockRestore();
   });
 
-  it('시스템 프롬프트는 카드에 없는 사실·개인정보·위치를 다루지 않도록 한다', () => {
+  it('시스템 프롬프트는 카드에 없는 사실·연락처를 지어내지 않고 약속을 대신 정하지 않도록 한다', () => {
     const s = buildSystemPrompt(profile);
-    for (const word of ['지어내지 않습니다', '위치', '외부 링크', 'AI 토키라는 사실을 숨기거나']) expect(s).toContain(word);
+    for (const word of ['지어내지 않습니다', '연락처', '대신 정하지 않고']) expect(s).toContain(word);
+    // 흉내 내기보다 앞서는 면책 문구는 넣지 않는다
+    for (const word of ['## 하지 않는 것', '사실을 숨기거나', '판단할 수 없다']) expect(s).not.toContain(word);
   });
 });

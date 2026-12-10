@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimalAvatar, StarDust } from '../components/ui';
+import { ProfileAvatar, StarDust } from '../components/ui';
 import { QUESTIONS } from '../data/questions';
 import { haptic } from '../lib/motion';
+import { formatPercent, onboardingProgress } from '../lib/onboardingProgress';
 import type { AnimalId } from '../types';
 import type { Api, FollowUpPrompt, OnboardingQuestion } from '../api/types';
 
@@ -37,6 +38,7 @@ export function Questionnaire({
   onBack,
   onContinue,
   animal,
+  photo,
   nickname,
 }: {
   api: Api;
@@ -46,7 +48,9 @@ export function Questionnaire({
   /** 카드 작성 완료 후 프로필 둘러보기로 이동 */
   onContinue: () => void;
   /** 왼쪽에 표시할 토키 프로필 아바타 */
-  animal: AnimalId;
+  animal: AnimalId | null;
+  /** 가입할 때 고른 사람 캐릭터 사진 (없으면 동물 캐릭터) */
+  photo?: string | null;
   nickname: string;
 }) {
   const [step, setStep] = useState<Step | null>(null);
@@ -58,6 +62,8 @@ export function Questionnaire({
   const [phase, setPhase] = useState<'chat' | 'writing' | 'done' | 'error'>('chat');
   const timer = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  /** 답변 입력창: 보내고 나서도 포커스를 지켜 휴대폰 키보드가 닫히지 않게 한다 */
+  const inputRef = useRef<HTMLInputElement | null>(null);
   /** 지금까지 답한 질문 id (진행률 표시용) */
   const [answeredIds, setAnsweredIds] = useState<string[]>([]);
 
@@ -71,6 +77,11 @@ export function Questionnaire({
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, typing]);
+
+  // 다음 질문이 나오면 바로 이어서 쓸 수 있게 입력창에 포커스를 준다
+  useEffect(() => {
+    if (phase === 'chat' && step && !typing && !busy) inputRef.current?.focus({ preventScroll: true });
+  }, [phase, step, typing, busy]);
 
   /** 봇 버블을 타이핑 애니메이션 뒤에 추가한다 */
   const say = (message: string, then?: () => void) => {
@@ -159,12 +170,16 @@ export function Questionnaire({
     if (!body || typing || busy || !step) return;
     setMessages((m) => [...m, { id: msgId(), role: 'me', text: body }]);
     setText('');
+    // 전송한 뒤에도 키보드가 열려 있도록 (누른 그 순간에 포커스를 지켜야 휴대폰이 키보드를 닫지 않는다)
+    inputRef.current?.focus({ preventScroll: true });
     submit(step.kind === 'followUp' ? step.q.questionId : step.q.id, body);
   };
 
   const mainAnswered = answeredIds.filter((id) => !isFollowUpId(id)).length;
   const isFollow = step?.kind === 'followUp';
-  const progress = Math.round(((mainAnswered + (isFollow ? 0.5 : 0)) / QUESTIONS.length) * 100);
+  /** 학습 정도(%) — 꼬리 질문 중에는 그 칸의 일부만 채운다 */
+  const progress = onboardingProgress(mainAnswered, isFollow, QUESTIONS.length);
+  const progressLabel = formatPercent(progress);
   /** 꼬리 질문(백엔드 LLM 문장)에는 placeholder가 없다 */
   const placeholder =
     step && 'textPlaceholder' in step.q ? step.q.textPlaceholder ?? '답변 입력' : '답변 입력';
@@ -187,7 +202,7 @@ export function Questionnaire({
             <span className="q-orbit__dot" />
           </span>
           <span className="q-done__avatar">
-            <AnimalAvatar animal={animal} size={112} />
+            <ProfileAvatar animal={animal} photo={photo} size={112} />
           </span>
         </div>
         <h1 className="q-done__name">{nickname}</h1>
@@ -227,19 +242,17 @@ export function Questionnaire({
         <button className="btn btn--ghost btn--sm" onClick={onBack} aria-label="이전 화면">
           ←
         </button>
-        <div className="progress" aria-label={`진행률 ${progress}%`}>
+        <div className="progress" aria-label={`학습 정도 ${progressLabel}`}>
           <div className="progress__bar" style={{ width: `${Math.max(progress, 4)}%` }} />
         </div>
-        <span className="q-count">
-          {Math.min(mainAnswered + 1, QUESTIONS.length)}/{QUESTIONS.length}
-        </span>
+        <span className="q-count q-count--pct">{progressLabel}</span>
       </div>
 
       <div className="chat__list" ref={listRef}>
         {messages.map((m) =>
           m.role === 'bot' ? (
             <div key={m.id} className="bubble-row bubble-row--them q-ask">
-              <AnimalAvatar animal={animal} size={32} />
+              <ProfileAvatar animal={animal} photo={photo} size={32} />
               <div className="q-ask__col">
                 <span className="bubble__label">{BOT_NAME}</span>
                 <div className="bubble bubble--persona">{m.text}</div>
@@ -253,7 +266,7 @@ export function Questionnaire({
         )}
         {(typing || busy) && (
           <div className="bubble-row bubble-row--them q-ask">
-            <AnimalAvatar animal={animal} size={32} />
+            <ProfileAvatar animal={animal} photo={photo} size={32} />
             <div className="q-ask__col">
               <span className="bubble__label">{BOT_NAME}</span>
               <div className="bubble bubble--persona typing">
@@ -276,12 +289,14 @@ export function Questionnaire({
             sendText();
           }}
         >
+          {/* 다음 질문을 기다리는 동안에도 입력창을 끄지 않는다 (끄면 포커스가 빠져 키보드가 닫힌다). 전송만 막는다 */}
           <input
+            ref={inputRef}
             className="input composer__input"
             value={text}
             maxLength={TEXT_MAX}
-            disabled={typing || busy}
             placeholder={placeholder}
+            enterKeyHint="send"
             onChange={(e) => {
               setText(e.target.value);
             }}
@@ -291,6 +306,8 @@ export function Questionnaire({
             className="btn btn--primary composer__send"
             type="submit"
             disabled={typing || busy || !text.trim()}
+            // 전송 버튼을 눌러도 포커스가 입력창에 남게 한다
+            onMouseDown={(e) => e.preventDefault()}
           >
             전송
           </button>

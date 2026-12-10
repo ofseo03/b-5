@@ -3,7 +3,7 @@ import { MAX_PERSONA_TURNS } from './personaChat.js';
 
 /**
  * '불확실성 감소 이론' 기반 설문 (A/B 실험).
- * 같은 규칙이 DB(database/migrations/016_uncertainty_survey.sql)와 프론트 데모(frontend/src/lib/survey.ts)에도 있다.
+ * 같은 규칙이 DB(database/migrations/017_uncertainty_survey.sql)와 프론트 데모(frontend/src/lib/survey.ts)에도 있다.
  *
  * - A(실험군): 상대의 AI 토키와 먼저 대화한 뒤 실제 대화로 간다. 사전(pre)·사후(post)·후속(followup) 설문.
  * - B(비교군): 토키 없이 프로필만 보고 바로 실제 대화를 요청한다. 사후(post) 설문만.
