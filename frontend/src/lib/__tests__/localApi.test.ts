@@ -26,12 +26,15 @@ async function answerAll(api: LocalApi, skip: string[] = []) {
 }
 
 /** 데모 모드가 기기에 저장해 둔 내 카드 (화면으로는 내려오지 않는다) */
+/** 기존 흐름(토키 먼저) 테스트는 설문 실험 A그룹으로 고정한다. B그룹은 survey.test.ts에서 따로 확인한다 */
+const GROUP_A = { assignGroup: () => 'A' as const };
+
 const cardOf = (api: LocalApi) => (api as unknown as { state: AppState }).state.user!.persona;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function ready(delays: { persona: number; partner: number; accept?: number } = { persona: 0, partner: 0 }) {
-  const api = new LocalApi(delays);
+  const api = new LocalApi(delays, GROUP_A);
   await api.deleteAll();
   await api.signUp('산책하는 수달', '/profiles/M01.webp', '123456', 'male');
   await answerAll(api);
@@ -40,7 +43,7 @@ async function ready(delays: { persona: number; partner: number; accept?: number
 
 describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   it('회원가입 뒤에는 로그아웃하고, 로그인하면 토키 없이(토키 만들기부터) 시작한다', async () => {
-    const api = new LocalApi({ persona: 0, partner: 0 });
+    const api = new LocalApi({ persona: 0, partner: 0 }, GROUP_A);
     await api.deleteAll();
     await api.signUp('가입하는 수달', '/profiles/M01.webp', '123456', 'male');
     api.logout();
@@ -64,7 +67,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(forMale.map((r) => r.profile.nickname)).toContain('이영희');
     expect(new Set(forMale.map((r) => genderOf(r.profile.id)))).toEqual(new Set(['female']));
 
-    const api = new LocalApi({ persona: 0, partner: 0 });
+    const api = new LocalApi({ persona: 0, partner: 0 }, GROUP_A);
     await api.deleteAll();
     await api.signUp('여성수달', '/profiles/F01.webp', '123456', 'female');
     await answerAll(api);
@@ -74,7 +77,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   });
 
   it('온보딩은 질문 순서대로 하나씩만 받고, 완료 전에는 세션이 저장되지 않는다', async () => {
-    const api = new LocalApi();
+    const api = new LocalApi(undefined, GROUP_A);
     await api.deleteAll();
     await api.signUp('산책하는 수달', '/profiles/F01.webp', '123456', 'female');
     expect(await api.restore()).toBeNull();
@@ -90,7 +93,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   });
 
   it('온보딩 완료 시 5섹션 토키 카드가 확정된다', async () => {
-    const api = new LocalApi();
+    const api = new LocalApi(undefined, GROUP_A);
     await api.deleteAll();
     await api.signUp('산책하는 수달', '/profiles/F01.webp', '123456', 'female');
     const state = await api.getOnboarding();

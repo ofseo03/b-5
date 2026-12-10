@@ -1,3 +1,4 @@
+import type { SurveyAnswer, SurveyRange, SurveyStatus, SurveySummary } from '../lib/survey';
 import type { Answer, ChatMessage, Gender } from '../types';
 import {
   ApiError,
@@ -46,12 +47,13 @@ export class RemoteApi implements Api {
     this.baseUrl = baseUrl.replace(/\/$/, '');
   }
 
-  private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async req<T>(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
     const res = await fetch(`${this.baseUrl}${path}`, {
       method,
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+        ...extraHeaders,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -184,6 +186,19 @@ export class RemoteApi implements Api {
 
   async unblock(targetId: string) {
     await this.req('DELETE', `/api/blocks/${targetId}`);
+  }
+
+  async getSurvey(roomId: string): Promise<SurveyStatus> {
+    return this.req<SurveyStatus>('GET', `/api/rooms/${roomId}/survey`);
+  }
+
+  async submitSurvey(roomId: string, answer: SurveyAnswer): Promise<SurveyStatus> {
+    return this.req<SurveyStatus>('POST', `/api/rooms/${roomId}/survey`, answer);
+  }
+
+  /** 관리자 설문 결과: 로그인 토큰과 함께 관리자 비밀번호를 X-Admin-Password 헤더로 보낸다 */
+  async surveySummary(range: SurveyRange, adminPassword = ''): Promise<SurveySummary> {
+    return this.req<SurveySummary>('GET', `/api/admin/survey/summary?range=${range}`, undefined, { 'X-Admin-Password': adminPassword });
   }
 
   async leave(roomId: string) {
