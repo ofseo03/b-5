@@ -101,7 +101,7 @@ describe('Claude 토키 엔진', () => {
     const s = buildSystemPrompt(profile);
     for (const word of ['카드에 비추어', '최대한 비슷하게', '카드 내용에 비추어', '지어내지 않습니다', '대신 정하지 않고']) expect(s).toContain(word);
     // 흉내 내기보다 앞서는 면책 문구, 말을 흐리는 단서, 정해 둔 회피 멘트는 넣지 않는다
-    for (const word of ['## 하지 않는 것', '사실을 숨기거나', '판단할 수 없다', '보인 경향', '알려 드릴게요', '아마 ~ 쪽일']) {
+    for (const word of ['## 하지 않는 것', '사실을 숨기거나', '판단할 수 없다', '보인 경향', '알려 드릴게요', '아마 ~ 쪽일', '구체적인 경험']) {
       expect(s).not.toContain(word);
     }
   });
