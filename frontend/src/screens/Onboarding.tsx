@@ -1,6 +1,6 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { findPhoto, photosFor, randomPhoto } from '../data/photos';
-import { ProfileAvatar, StarDust, ThemeToggle, photoSrc } from '../components/ui';
+import { Notice, ProfileAvatar, StarDust, ThemeToggle, photoSrc } from '../components/ui';
 import {
   DRAG_SLOP,
   REVEAL_MAX,
@@ -73,6 +73,92 @@ export function Onboarding({
   const heroRef = useRef<HTMLDivElement | null>(null);
   /** 히어로 텍스트가 화면 밖으로 잘리지 않는 최대 이동폭 */
   const heroMaxShift = useRef(REVEAL_MAX);
+  /** 회원가입을 마치고 로그인 화면으로 넘어왔을 때 보여 줄 안내 */
+  const [signedUpNotice, setSignedUpNotice] = useState<string | null>(null);
+  /** 로그인·회원가입 화면을 옆으로 밀어 첫 화면으로 돌아가는 제스처 */
+  const backGestureRef = useRef<(GestureTrack & { axis: 'x' | 'y' | null }) | null>(null);
+  const [backDx, setBackDx] = useState(0);
+  const [backSnap, setBackSnap] = useState(false);
+
+  /** 로그인·회원가입 화면 → 첫 화면. 들어올 때와 반대로 패널이 닫히며 인트로가 미끄러져 들어온다 */
+  const backToIntro = (from: 'login' | 'signup') => {
+    setPanelFromOffset(0);
+    setBackDx(0);
+    setSignedUpNotice(null);
+    setServerError(null);
+    setReturnFrom(from === 'login' ? 'left' : 'right');
+    setStep('intro');
+  };
+
+  /**
+   * 첫 화면에서 왼쪽으로 밀어 연 로그인 화면은 오른쪽으로, 오른쪽으로 밀어 연 회원가입 화면은 왼쪽으로 밀면 돌아간다.
+   * (들어온 방향을 되돌리는 방향). 입력창에서 시작한 드래그는 글자 선택에 쓰도록 제스처로 보지 않는다.
+   */
+  const backSwipe = (from: 'login' | 'signup') => {
+    const dir = from === 'login' ? 1 : -1;
+    return {
+      onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+        if (!e.isPrimary || busy) return;
+        if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+        backGestureRef.current = { ...beginGesture(e), axis: null };
+        setBackSnap(false);
+      },
+      onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+        const g = backGestureRef.current;
+        if (!g || g.id !== e.pointerId) return;
+        if (e.pointerType === 'mouse' && e.buttons === 0) {
+          backGestureRef.current = null;
+          setBackDx(0);
+          return;
+        }
+        const { dx, dy } = updateGestureVelocity(g, e.clientX, e.clientY);
+        if (g.axis === null && Math.hypot(dx, dy) > DRAG_SLOP) {
+          // 가로로 더 많이 움직였을 때만 돌아가기 제스처. 세로면 화면 스크롤에 맡긴다
+          g.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+          if (g.axis === 'x') {
+            try {
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              g.captured = true;
+            } catch {
+              /* ignore */
+            }
+            setPanelFrom(null); // 들어올 때의 애니메이션을 걷어내야 손가락을 따라 움직인다
+          }
+        }
+        if (g.axis !== 'x') return;
+        const crossed = dx * dir >= SWIPE_THRESHOLD;
+        if (crossed && !g.crossedThreshold) {
+          g.crossedThreshold = true;
+          haptic(10);
+        } else if (!crossed) {
+          g.crossedThreshold = false;
+        }
+        // 돌아가는 방향은 그대로 따라가고, 반대 방향은 살짝만 움직인다
+        setBackDx(dx * dir > 0 ? dx : rubberBand(dx, 0, 6));
+      },
+      onPointerUp: (e: ReactPointerEvent<HTMLElement>) => {
+        const g = backGestureRef.current;
+        if (!g || g.id !== e.pointerId) return;
+        backGestureRef.current = null;
+        const d = e.clientX - g.startX;
+        const { vx } = freshVelocity(g);
+        if (g.axis === 'x' && d * dir > 0 && isSwipeTriggered(d, vx)) {
+          haptic(12);
+          backToIntro(from);
+          return;
+        }
+        setBackSnap(true); // 덜 밀었으면 제자리로
+        setBackDx(0);
+      },
+      onPointerCancel: (e: ReactPointerEvent<HTMLElement>) => {
+        const g = backGestureRef.current;
+        if (!g || g.id !== e.pointerId) return;
+        backGestureRef.current = null;
+        setBackSnap(true);
+        setBackDx(0);
+      },
+    };
+  };
 
   const measureHeroShift = () => {
     const screen = screenRef.current;
@@ -242,26 +328,25 @@ export function Onboarding({
     );
   }
 
-  const panelStyle =
-    panelFromOffset > 0
-      ? ({ '--panel-from-offset': `${panelFromOffset}px` } as CSSProperties)
-      : undefined;
+  const panelStyle: CSSProperties = {
+    ...(panelFromOffset > 0 ? ({ '--panel-from-offset': `${panelFromOffset}px` } as CSSProperties) : {}),
+    ...(backDx !== 0 ? { transform: `translateX(${backDx}px)` } : {}),
+  };
+  const panelDragClass = `panel-drag${backSnap ? ' panel-drag--snap' : ''}`;
 
   if (step === 'login') {
     return (
-      <main className={`screen${panelFrom === 'right' ? ' tr-panel--right' : ''}`} style={panelStyle}>
-        <button
-          className="link-btn"
-          type="button"
-          onClick={() => {
-            setPanelFromOffset(0);
-            setReturnFrom('left'); // 오른쪽 패널이 닫히며 인트로가 왼쪽에서 미끄러져 들어온다
-            setStep('intro');
-          }}
-        >
+      <main
+        className={`screen ${panelDragClass}${panelFrom === 'right' ? ' tr-panel--right' : ''}`}
+        style={panelStyle}
+        {...backSwipe('login')}
+      >
+        <button className="link-btn" type="button" onClick={() => backToIntro('login')}>
           ← 돌아가기
         </button>
         <h1 className="screen__title">로그인</h1>
+        <p className="muted small">오른쪽으로 밀면 첫 화면으로 돌아가요.</p>
+        {signedUpNotice && <Notice tone="safe">{signedUpNotice}</Notice>}
 
         <form
           onSubmit={(e) => {
@@ -317,25 +402,31 @@ export function Onboarding({
   }
 
   return (
-    <main className={`screen${panelFrom === 'left' ? ' tr-panel--left' : ''}`} style={panelStyle}>
-      <button
-        className="link-btn"
-        type="button"
-        onClick={() => {
-          setPanelFromOffset(0);
-          setReturnFrom('right');
-          setStep('intro');
-        }}
-      >
+    <main
+      className={`screen ${panelDragClass}${panelFrom === 'left' ? ' tr-panel--left' : ''}`}
+      style={panelStyle}
+      {...backSwipe('signup')}
+    >
+      <button className="link-btn" type="button" onClick={() => backToIntro('signup')}>
         ← 돌아가기
       </button>
       <h1 className="screen__title">프로필 만들기</h1>
+      <p className="muted small">왼쪽으로 밀면 첫 화면으로 돌아가요.</p>
 
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (!canSignUp || !photo || !gender || busy) return;
-          run(() => onSignUp(trimmed, photo, password, gender));
+          // 가입이 끝나면 바로 토키 질문으로 가지 않고 로그인 화면으로 넘어간다 (닉네임은 채워 두고 비밀번호는 다시 입력)
+          run(async () => {
+            await onSignUp(trimmed, photo, password, gender);
+            setPassword('');
+            setShowPassword(false);
+            setPanelFrom('right');
+            setPanelFromOffset(0);
+            setSignedUpNotice('가입이 끝났어요. 방금 만든 닉네임과 비밀번호로 로그인하면 토키를 만들 수 있어요.');
+            setStep('login');
+          });
         }}
       >
         <label className="field">
@@ -470,7 +561,7 @@ export function Onboarding({
 
         {serverError && <p className="field__help field__help--error">{serverError}</p>}
         <button className="btn btn--primary btn--block" type="submit" disabled={!canSignUp || busy}>
-          다음: 토키 질문
+          가입하기
         </button>
       </form>
     </main>

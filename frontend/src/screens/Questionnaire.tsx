@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ComposerInput } from '../components/ComposerInput';
 import { ProfileAvatar, StarDust } from '../components/ui';
 import { QUESTIONS } from '../data/questions';
 import { haptic } from '../lib/motion';
@@ -63,7 +64,7 @@ export function Questionnaire({
   const timer = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   /** 답변 입력창: 보내고 나서도 포커스를 지켜 휴대폰 키보드가 닫히지 않게 한다 */
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   /** 지금까지 답한 질문 id (진행률 표시용) */
   const [answeredIds, setAnsweredIds] = useState<string[]>([]);
 
@@ -290,10 +291,11 @@ export function Questionnaire({
           }}
         >
           {/* 다음 질문을 기다리는 동안에도 입력창을 끄지 않는다 (끄면 포커스가 빠져 키보드가 닫힌다). 전송만 막는다 */}
-          <input
-            ref={inputRef}
-            className="input composer__input"
+          {/* Enter로 보내고, Shift+Enter로 줄을 바꾼다. 글이 길어지면 입력창이 세로로 늘어난다 */}
+          <ComposerInput
+            inputRef={inputRef}
             value={text}
+            onSend={sendText}
             maxLength={TEXT_MAX}
             placeholder={placeholder}
             enterKeyHint="send"

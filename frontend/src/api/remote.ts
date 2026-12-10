@@ -190,6 +190,14 @@ export class RemoteApi implements Api {
     await this.req('POST', `/api/rooms/${roomId}/leave`);
   }
 
+  logout() {
+    // 토큰과 실시간 연결만 끊는다. 서버의 계정·토키는 그대로 남아 다시 로그인할 수 있다
+    this.token = null;
+    writeToken(null);
+    this.ws?.close();
+    this.ws = null;
+  }
+
   async deleteAll() {
     await this.req('DELETE', '/api/me');
     this.token = null;

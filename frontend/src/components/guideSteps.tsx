@@ -43,7 +43,7 @@ export const EXPLORE_STEPS: TourStep[] = [
   {
     id: 'me',
     title: '위로 밀면 내 카드',
-    body: <p>화면 테마, 토키와 더 이야기하기, 사용법 다시 보기가 있어요. 내 카드에서 아래로 밀면 돌아와요.</p>,
+    body: <p>화면 테마, 사용법 다시 보기가 있어요. 내 카드에서 아래로 밀면 돌아와요.</p>,
     practice: 'up',
   },
   {
@@ -250,13 +250,6 @@ export const CHAT_REAL_STEPS: TourStep[] = [
 
 /** 내 카드(마이) */
 export const ME_STEPS: TourStep[] = [
-  {
-    id: 'refine',
-    title: '토키와 더 이야기하기',
-    body: <p>질문에 더 답할수록 내 AI 토키가 나다워져요. 최대 5번까지 이야기할 수 있어요.</p>,
-    target: 'me-refine',
-    optional: true,
-  },
   {
     id: 'theme',
     title: '화면 테마',

@@ -39,6 +39,24 @@ async function ready(delays: { persona: number; partner: number; accept?: number
 }
 
 describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
+  it('회원가입 뒤에는 로그아웃하고, 로그인하면 토키 없이(토키 만들기부터) 시작한다', async () => {
+    const api = new LocalApi({ persona: 0, partner: 0 });
+    await api.deleteAll();
+    await api.signUp('가입하는 수달', '/profiles/M01.webp', '123456', 'male');
+    api.logout();
+    // 비밀번호가 틀리면 들어갈 수 없다
+    await expect(api.login('가입하는 수달', '000000')).rejects.toMatchObject({ code: 'invalid_credentials' });
+    // 로그아웃한 뒤에도 가입한 계정으로 로그인할 수 있다 (계정은 기기에 저장돼 있다)
+    const again = api;
+    const s = await again.login('가입하는 수달', '123456');
+    expect(s).toMatchObject({ hasPersona: false, hasOpener: false, user: { nickname: '가입하는 수달', photo: '/profiles/M01.webp' } });
+    // 로그인 뒤 가입 질문을 마치면 토키가 생기고, 같은 계정으로 다시 로그인하면 토키가 있다
+    const done = await answerAll(again);
+    expect(done.step).toBe('done');
+    again.logout();
+    expect(await again.login('가입하는 수달', '123456')).toMatchObject({ hasPersona: true });
+  });
+
   it('남성에게는 여성, 여성에게는 남성 가상 프로필만 추천한다', async () => {
     const genderOf = (id: string) => MOCK_PROFILES.find((p) => p.id === id)?.gender;
     const forMale = (await (await ready()).recommendations()).items;

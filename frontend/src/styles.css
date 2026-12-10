@@ -1582,7 +1582,18 @@ p {
 }
 .composer {
   display: flex;
+  align-items: flex-end; /* 입력창이 여러 줄로 늘어나도 전송 버튼은 아래쪽에 붙어 있다 */
   gap: 8px;
+}
+/* 여러 줄 입력창: 한 줄 높이에서 시작해 내용만큼 늘어난다 (최대 높이는 ComposerInput에서 정한다) */
+.composer__textarea {
+  display: block;
+  resize: none;
+  line-height: 1.4;
+  overflow-y: hidden;
+}
+.composer__send {
+  height: 48px; /* 한 줄 입력창과 같은 높이. 입력창이 늘어나도 아래쪽에 그대로 있다 */
 }
 .composer__input {
   flex: 1;
@@ -1656,6 +1667,7 @@ p {
   padding-left: 4px;
 }
 .bubble {
+  white-space: pre-wrap; /* Shift+Enter로 넣은 줄바꿈을 그대로 보여 준다 */
   padding: 10px 14px;
   border-radius: 18px;
   font-size: 15px;
@@ -2542,6 +2554,10 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
 .tour-edge--up {
   background: linear-gradient(to bottom, rgb(var(--primary-rgb) / 0.7), rgb(var(--primary-rgb) / 0.16) 40%, transparent 70%);
 }
+/* 둘러보기 실제 카드의 가장자리 빛: 카드·버튼 아래에 깔리고 터치는 막지 않는다 */
+.swipe-edge {
+  z-index: 0;
+}
 .tour-edge.is-flash {
   animation: tour-edge-flash 700ms var(--ease-out) both;
 }
@@ -2992,4 +3008,36 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
 .round-close:focus-visible {
   color: var(--ink);
   border-color: var(--muted);
+}
+
+/* 토키 만들기 시작 화면 (회원가입 → 로그인 뒤, 토키가 없을 때) */
+.persona-create {
+  gap: 20px;
+  padding-bottom: 150px; /* 아래 고정 버튼(hero__actions)에 안내문이 가리지 않게 */
+}
+.persona-create__head {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.persona-create__head .screen__title {
+  margin: 0;
+}
+.persona-create__list {
+  position: relative;
+  max-width: 340px;
+  color: var(--muted);
+  font-size: 14px;
+  gap: 6px;
+}
+
+/* 로그인·회원가입 화면을 옆으로 밀어 첫 화면으로 돌아갈 때: 손가락을 따라 화면이 움직인다 */
+.panel-drag {
+  touch-action: pan-y;
+}
+.panel-drag--snap {
+  transition: transform var(--dur-fast) var(--ease-out);
 }

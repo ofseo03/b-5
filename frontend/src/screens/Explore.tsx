@@ -313,6 +313,16 @@ export function Explore({
     <>
     {guide}
     <section className="tab-body tab-body--deck">
+      {/* 사용법 연습 카드와 같은 효과: Yes(오른쪽)면 초록, No(왼쪽)면 빨강으로 미는 쪽 화면 가장자리가 물들고,
+          끝까지 밀어 넘기면 한 번 번쩍인다. 카드가 바뀔 때마다(key) 효과를 새로 시작한다 */}
+      {(glowSide === 'yes' || glowSide === 'no') && glowStrength > 0 && (
+        <span
+          key={`edge-${profile.id}-${glowSide}`}
+          className={`tour-edge swipe-edge tour-edge--${glowSide === 'yes' ? 'right' : 'left'}${leaving ? ' is-flash' : ''}`}
+          style={leaving ? undefined : { opacity: glowStrength * 0.85 }}
+          aria-hidden
+        />
+      )}
       <div className="deck">
         {queue[1] && (
           <div

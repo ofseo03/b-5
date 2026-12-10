@@ -137,11 +137,30 @@ export class LocalApi implements Api {
     if (!photosFor(gender).some((p) => p.path === photo)) throw new ApiError(422, 'invalid_photo', '프로필 사진을 골라 주세요.');
     this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal: null, photo, gender };
     this.draftPassword = password;
+    // 가입한 계정을 기기에 남겨 둔다: 가입 뒤 로그인 화면에서 이 닉네임·비밀번호로 들어와 토키를 만든다
+    this.commit({ ...this.state, pendingAccount: { id: this.draft.id, nickname, photo, gender, password } });
     return this.draft;
+  }
+
+  logout() {
+    // 데모: 만들던 토키 초안만 비운다. 저장된 계정(토키를 만든 계정·가입만 한 계정)은 그대로 둔다
+    this.draft = null;
+    this.draftPassword = null;
+    this.onboardingAnswers = [];
+    this.pendingFollowUp = null;
+    this.followUpsUsed = 0;
   }
 
   async login(nickname: string, password: string): Promise<Session> {
     const u = this.state.user;
+    const pending = this.state.pendingAccount;
+    // 가입만 하고 토키를 아직 만들지 않은 계정: 로그인하면 '토키 만들기'부터 시작한다
+    if (pending && pending.nickname === nickname && pending.password === password && !(u && u.nickname === nickname && this.state.password === password)) {
+      this.logout();
+      this.draft = { id: pending.id, nickname: pending.nickname, animal: null, photo: pending.photo, gender: pending.gender };
+      this.draftPassword = pending.password;
+      return { user: { ...this.draft, photo: pending.photo, gender: pending.gender }, hasPersona: false, hasOpener: false };
+    }
     if (!u || u.nickname !== nickname || this.state.password !== password) {
       throw new ApiError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
     }
@@ -200,7 +219,8 @@ export class LocalApi implements Api {
     const user = { id: base.id, nickname: base.nickname, animal: base.animal, photo: base.photo ?? null, gender: base.gender ?? null, persona, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
     const isNew = this.draft && this.draft.id !== this.state.user?.id;
-    this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user, refinements: [] });
+    // (토키를 다 만들었으니 '가입만 한 계정' 기록은 지운다)
+    this.commit(isNew ? { ...EMPTY_STATE, user, password: this.draftPassword } : { ...this.state, user, refinements: [], pendingAccount: null });
     this.draft = null;
     this.draftPassword = null;
     this.onboardingAnswers = [];

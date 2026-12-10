@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ComposerInput } from '../components/ComposerInput';
 import { ApiError, type Api, type RoomView } from '../api';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import { GuideTour } from '../components/GuideTour';
@@ -466,9 +467,10 @@ export function ChatRoomScreen({
             send();
           }}
         >
-          <input
-            className="input composer__input"
+          {/* Enter로 보내고, Shift+Enter로 줄을 바꾼다. 글이 길어지면 입력창이 세로로 늘어난다 */}
+          <ComposerInput
             value={text}
+            onSend={() => void send()}
             maxLength={MSG_MAX}
             disabled={inputDisabled}
             onChange={(e) => {

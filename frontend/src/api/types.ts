@@ -131,6 +131,8 @@ export interface Api {
   restore(): Promise<Session | null>;
   signUp(nickname: string, photo: string, password: string, gender: Gender): Promise<Me>;
   login(nickname: string, password: string): Promise<Session>;
+  /** 이 기기에서 로그아웃한다 (계정은 그대로). 회원가입 직후 로그인 화면으로 보낼 때 쓴다 */
+  logout(): void;
   /** 온보딩 진행 상태: 대기 중 꼬리 질문 또는 다음 질문 */
   getOnboarding(): Promise<OnboardingState>;
   /** 온보딩 답변 하나를 제출 — 꼬리 질문/다음 질문/완료를 응답으로 받는다 */

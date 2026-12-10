@@ -10,8 +10,8 @@ import { clearReadRooms } from './lib/unread';
 import { Explore } from './screens/Explore';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
+import { PersonaCreate } from './screens/PersonaCreate';
 import { PersonaOpener } from './screens/PersonaOpener';
-import { PersonaRefine } from './screens/PersonaRefine';
 import { Questionnaire } from './screens/Questionnaire';
 import type { Gender } from './types';
 
@@ -19,13 +19,13 @@ type Tab = 'explore' | 'chats' | 'me';
 type View =
   | { name: 'loading' }
   | { name: 'onboarding' }
+  | { name: 'create' }
   | { name: 'questions' }
   | { name: 'opener' }
   | { name: 'main'; tab: Tab }
-  | { name: 'refine' }
   | { name: 'chat'; roomId: string };
 
-/** 로그인·복원 뒤 갈 곳: 토키가 없으면 가입 질문, 첫마디를 아직 안 썼으면 첫마디 쓰기 */
+/** 로그인·복원 뒤 갈 곳: 토키가 없으면 '토키 만들기' 화면(fallback), 첫마디를 아직 안 썼으면 첫마디 쓰기 */
 function homeOf(s: Session | null, fallback: View): View {
   if (!s?.hasPersona) return fallback;
   return s.hasOpener ? { name: 'main', tab: 'explore' } : { name: 'opener' };
@@ -34,11 +34,11 @@ function homeOf(s: Session | null, fallback: View): View {
 /** 뷰 전환 방향: 온보딩 → 질문 → 메인 → 채팅방 순서의 push/pop */
 const VIEW_ORDER: Record<string, number> = {
   onboarding: 0,
+  create: 0.5,
   questions: 1,
   opener: 1.5,
   main: 2,
   chat: 3,
-  refine: 3,
 };
 
 function viewDirOf(from: string, to: string): TrDir {
@@ -89,7 +89,8 @@ export default function App() {
       .restore()
       .then((s) => {
         setSession(s);
-        setView(homeOf(s, { name: 'onboarding' }));
+        // 로그인은 돼 있는데 토키가 아직 없으면 '토키 만들기' 화면부터
+        setView(s ? homeOf(s, { name: 'create' }) : { name: 'onboarding' });
       })
       .catch((err) => {
         setView({ name: 'onboarding' });
@@ -125,13 +126,25 @@ export default function App() {
     [api, view.name],
   );
 
+  /**
+   * 회원가입: 계정만 만들고 바로 토키 질문으로 넘어가지 않는다.
+   * 로그아웃 상태로 두고 로그인 화면으로 보낸다 (Onboarding이 로그인 단계로 바꾼다).
+   * 로그인하면 '토키 만들기' 화면에서 시작한다.
+   */
   const handleSignUp = async (nickname: string, photo: string, password: string, gender: Gender) => {
-    const user = await api.signUp(nickname, photo, password, gender);
+    await api.signUp(nickname, photo, password, gender);
+    api.logout();
     resetGuides(); // 새로 가입하면 사용법 가이드를 처음부터 보여 준다
     setHasPassed(false);
     deferredIds.current = [];
-    setSession({ user, hasPersona: false, hasOpener: false });
-    setView({ name: 'questions' });
+    setSession(null);
+  };
+
+  /** 로그아웃: 이 기기에서만 나간다 (계정은 그대로). 첫 화면으로 */
+  const handleLogout = () => {
+    api.logout();
+    setSession(null);
+    setView({ name: 'onboarding' });
   };
 
   const handleLogin = async (nickname: string, password: string) => {
@@ -139,7 +152,7 @@ export default function App() {
     setHasPassed(false);
     deferredIds.current = [];
     setSession(s);
-    setView(homeOf(s, { name: 'questions' }));
+    setView(homeOf(s, { name: 'create' }));
   };
 
   const handleAnswers = async () => {
@@ -203,6 +216,17 @@ export default function App() {
     case 'onboarding':
       content = <Onboarding onSignUp={handleSignUp} onLogin={handleLogin} />;
       break;
+    case 'create':
+      content = session ? (
+        <PersonaCreate
+          nickname={session.user.nickname}
+          animal={session.user.animal}
+          photo={session.user.photo}
+          onStart={() => setView({ name: 'questions' })}
+          onLogout={handleLogout}
+        />
+      ) : null;
+      break;
     case 'questions':
       content = session ? (
         <Questionnaire
@@ -211,7 +235,7 @@ export default function App() {
           photo={session.user.photo}
           nickname={session.user.nickname}
           onDone={handleAnswers}
-          onBack={() => setView(session?.hasPersona ? { name: 'main', tab: 'me' } : { name: 'onboarding' })}
+          onBack={() => setView(session?.hasPersona ? { name: 'main', tab: 'me' } : { name: 'create' })}
           onContinue={() => setView(session?.hasOpener ? { name: 'main', tab: 'explore' } : { name: 'opener' })}
         />
       ) : null;
@@ -228,12 +252,6 @@ export default function App() {
             setView({ name: 'main', tab: 'explore' });
           }}
         />
-      ) : null;
-      break;
-    case 'refine':
-      content = session ? (
-        <PersonaRefine api={api} animal={session.user.animal}
-          photo={session.user.photo} onBack={() => setView({ name: 'main', tab: 'me' })} />
       ) : null;
       break;
     case 'chat':
@@ -307,7 +325,6 @@ export default function App() {
               exploreProfile={queue[0]?.profile ?? null}
               onBack={() => setView({ name: 'main', tab: 'explore' })}
               onReset={handleReset}
-              onRefine={() => setView({ name: 'refine' })}
               onReplayGuide={() => {
                 // 모든 화면 가이드를 다시 켜고, 둘러보기에서 연습 카드부터 시작한다
                 resetGuides();

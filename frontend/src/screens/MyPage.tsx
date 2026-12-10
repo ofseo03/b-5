@@ -29,7 +29,6 @@ export function MyPage({
   exploreProfile,
   onBack,
   onReset,
-  onRefine,
   onReplayGuide,
   loadBlocks,
   onUnblock,
@@ -50,8 +49,6 @@ export function MyPage({
   /** 아래로 스와이프하면 둘러보기로 돌아간다 */
   onBack: () => void;
   onReset: () => void;
-  /** 토키 구체화 대화 열기 */
-  onRefine: () => void;
   /** 사용법 가이드를 처음부터 다시 본다 (둘러보기로 이동해 연습 카드부터) */
   onReplayGuide: () => void;
 }) {
@@ -269,9 +266,7 @@ export function MyPage({
         </div>
 
         <div className="bottom-actions bottom-actions--stack">
-          <button className="btn btn--primary btn--block" data-tour="me-refine" onClick={onRefine}>
-            토키와 더 이야기하기
-          </button>
+          {/* 내 토키와 대화하는 버튼('토키와 더 이야기하기')은 두지 않는다. 토키는 가입 질문으로만 만든다 */}
           <button className="btn btn--ghost btn--block" data-tour="me-guide" onClick={onReplayGuide}>
             사용법 다시 보기
           </button>

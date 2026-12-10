@@ -1,4 +1,4 @@
-import type { ChatRoom, UserProfile } from '../types';
+import type { ChatRoom, Gender, UserProfile } from '../types';
 import type { Refinement } from './refine';
 
 /**
@@ -23,6 +23,8 @@ export interface AppState {
   demoRequestSeeded: boolean;
   /** 신고 기록 (데모: 이 기기에만 남는다) */
   reports: { targetId: string; roomId: string | null; reason: string; detail: string; createdAt: number }[];
+  /** 데모: 가입만 하고 아직 토키를 만들지 않은 계정. 가입 뒤 로그인할 수 있게 저장해 둔다 */
+  pendingAccount: { id: string; nickname: string; photo: string; gender: Gender; password: string } | null;
 }
 
 const KEY = 'b-five:v1';
@@ -37,6 +39,7 @@ export const EMPTY_STATE: AppState = {
   reports: [],
   demoRequestSeeded: false,
   dailySwipes: { day: '', count: 0 },
+  pendingAccount: null,
 };
 
 export function loadState(): AppState {
@@ -54,6 +57,7 @@ export function loadState(): AppState {
       dailySwipes: parsed.dailySwipes ?? { day: '', count: 0 },
       reports: parsed.reports ?? [],
       demoRequestSeeded: parsed.demoRequestSeeded ?? false,
+      pendingAccount: parsed.pendingAccount ?? null,
     };
   } catch {
     return EMPTY_STATE;
