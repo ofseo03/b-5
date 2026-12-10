@@ -29,8 +29,6 @@ import {
   type Session,
 } from './types';
 
-/** 데모 모드 꼬리 질문: 서버(backend/src/domain/questions.ts)와 같은 전체 한도 */
-const MAX_FOLLOW_UPS = 2;
 /** 데모 모드에서는 이 글자 수보다 짧은 답에 꼬리 질문을 한다 (서버는 LLM이 판단) */
 const DEMO_FOLLOW_UP_UNDER = 12;
 
@@ -178,8 +176,8 @@ export class LocalApi implements Api {
     if (answer.questionId !== next.id) throw new ApiError(422, 'invalid_answer', '질문 순서대로 답해 주세요.');
 
     this.onboardingAnswers.push(answer);
-    // 데모: 답이 짧으면 꼬리 질문을 한다 (서버와 같은 한도: 질문당 1개, 전체 MAX_FOLLOW_UPS개)
-    if (answer.text.trim().length < DEMO_FOLLOW_UP_UNDER && this.followUpsUsed < MAX_FOLLOW_UPS) {
+    // 데모: 답이 짧으면 꼬리 질문을 한다 (서버와 같은 한도: 질문당 1개, 전체 개수 제한 없음)
+    if (answer.text.trim().length < DEMO_FOLLOW_UP_UNDER) {
       this.followUpsUsed += 1;
       this.pendingFollowUp = { questionId: `${next.id}_more`, text: '조금만 더 들려줄래요? 예를 들면 어떤 장면이 떠올라요?' };
       return { step: 'followUp', followUp: this.pendingFollowUp };
@@ -201,7 +199,6 @@ export class LocalApi implements Api {
     this.draftPassword = null;
     this.onboardingAnswers = [];
     this.pendingFollowUp = null;
-    this.followUpsUsed = 0;
     this.followUpsUsed = 0;
     return { step: 'done' };
   }

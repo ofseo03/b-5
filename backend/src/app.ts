@@ -5,7 +5,7 @@ import { ANIMALS } from './domain/animals.js';
 import { PHOTO_COUNT } from './domain/photos.js';
 import { RuleError, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS } from './domain/personaChat.js';
-import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
+import { QUESTIONS } from './domain/questions.js';
 import { REPORT_REASONS } from './domain/report.js';
 import { SAFETY_TIPS } from './domain/safety.js';
 import type { Question } from './domain/types.js';
@@ -77,7 +77,6 @@ export function createApp(
       animals: ANIMALS,
       photoCount: PHOTO_COUNT,
       questions: QUESTIONS.map(questionDto),
-      maxFollowUps: MAX_FOLLOW_UPS,
       maxPersonaTurns: MAX_PERSONA_TURNS,
       maxOpenerLength: OPENER_MAX,
       safetyTips: SAFETY_TIPS,

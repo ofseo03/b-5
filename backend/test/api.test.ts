@@ -10,7 +10,7 @@ import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 import { PgStore } from '../src/store/pgStore.js';
 import type { Store } from '../src/store/store.js';
-import { ANSWERS, CARD, HONG, REFINE_QUESTION, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
+import { ANSWERS, CARD, HONG, REFINE_QUESTION, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterAlwaysFollowUp, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
 
 /**
  * 같은 API 시나리오를 두 저장소에서 돌린다.
@@ -241,6 +241,22 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       for (const answer of ANSWERS.slice(1)) {
         const res = await answerOnboarding(followUpApp, auth, answer).expect(200);
         if (answer.questionId === 'ideal') expect(res.body.step).toBe('done');
+      }
+    });
+
+    it('꼬리 질문은 질문마다 1개씩, 전체 개수 제한 없이 모든 질문에 붙을 수 있다', async () => {
+      const followUpApp = createApp(
+        new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriterAlwaysFollowUp()),
+        new TokenSigner('t'),
+      );
+      const { auth } = await signUp(followUpApp);
+      for (const answer of ANSWERS) {
+        const first = await answerOnboarding(followUpApp, auth, answer).expect(200);
+        expect(first.body.step).toBe('followUp');
+        expect(first.body.followUp.questionId).toBe(`${answer.questionId}_more`);
+        // 꼬리 질문에 답하면 또 꼬리 질문을 하지 않고 다음 질문(또는 완료)으로 간다
+        const second = await answerOnboarding(followUpApp, auth, { questionId: `${answer.questionId}_more`, text: '조금 더 말해 볼게요' }).expect(200);
+        expect(second.body.step).toBe(answer.questionId === 'ideal' ? 'done' : 'question');
       }
     });
 

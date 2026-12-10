@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { RuleError, type Answer, type Message, type NewModerationFlag, type Room, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
-import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
+import { QUESTIONS } from './domain/questions.js';
 import { introFromCard } from './domain/intro.js';
 import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendToCard, appendWithin, type Refinement } from './domain/refine.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
@@ -266,9 +266,9 @@ export class BFiveService {
     if (!section) throw new HttpError(422, 'invalid_answer', '알 수 없는 질문이에요.');
     draft.answers.push(answer);
 
-    // 꼬리 질문은 횟수 제한을 넘기면 더 못 하고, 꼬리 질문의 답변에는 또 꼬리 질문을 하지 않는다
+    // 꼬리 질문은 가입 질문마다 1개: 꼬리 질문의 답변에는 또 꼬리 질문을 하지 않는다 (전체 개수는 제한하지 않는다)
     const isFollowUpAnswer = /_more$/.test(answer.questionId);
-    const allowFollowUp = !isFollowUpAnswer && draft.followUpsUsed < MAX_FOLLOW_UPS;
+    const allowFollowUp = !isFollowUpAnswer;
 
     // 꼬리 질문이 다른 가입 질문과 겹치지 않게 다른 질문들을 함께 넘긴다
     const mainId = answer.questionId.replace(/_more$/, '');
