@@ -763,7 +763,10 @@ export class BFiveService {
       }
     };
     const delay = this.options.mockReplyDelayMs ?? 1200;
+    // 지연 전송은 방 큐(inRoom)에 넣어 한 번에 하나씩 처리한다. 두 답장이 동시에 몇 번째인지 세면
+    // 둘 다 0으로 읽고 첫 인사를 두 번 할 수 있다. delay <= 0이면 이미 inRoom 안에서 불리므로 바로 보낸다
+    // (여기서 다시 inRoom을 기다리면 자기 자신을 기다려 멈춘다).
     if (delay <= 0) await send();
-    else setTimeout(send, delay).unref?.();
+    else setTimeout(() => void this.inRoom(room.id, send), delay).unref?.();
   }
 }
