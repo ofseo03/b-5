@@ -2604,22 +2604,6 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.survey__skip {
-  flex: none;
-  min-height: 36px;
-  padding: 0 4px;
-  border: none;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.survey__skip:hover,
-.survey__skip:focus-visible {
-  color: var(--ink);
-}
 .survey__list {
   list-style: none;
   margin: 0;

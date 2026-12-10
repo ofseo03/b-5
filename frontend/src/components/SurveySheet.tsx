@@ -6,8 +6,8 @@ import { PHASE_COPY, PHASE_ITEMS, SCALE, SCALE_LABELS, SURVEY_QUESTIONS, type Su
  * 설문 바텀시트 ('불확실성 감소 이론' A/B 실험).
  * - 한 화면에 그 단계의 문항을 모두 보여 주고, 문항마다 1~5 원형 버튼을 한 번 눌러 고른다.
  * - 버튼 아래 양 끝에 '전혀 그렇지 않다' · '매우 그렇다'.
- * - 모든 문항에 답해야 '완료'가 켜진다. 오른쪽 위 '건너뛰기'로 넘겨도 다음 화면으로 그대로 간다.
- * - 끌어서 닫기·바깥 눌러 닫기는 없다 (완료 또는 건너뛰기로만 닫힌다 → 응답이 애매하게 남지 않는다).
+ * - 모든 문항에 답해야 '완료'가 켜진다. 건너뛰기 버튼은 두지 않는다 (모든 응답을 받기 위해).
+ * - 끌어서 닫기·바깥 눌러 닫기·Esc 닫기도 없다 (완료로만 닫힌다 → 응답이 애매하게 남지 않는다).
  */
 export function SurveySheet({
   phase,
@@ -15,7 +15,7 @@ export function SurveySheet({
 }: {
   /** 띄울 단계. null이면 닫힌다 */
   phase: SurveyPhase | null;
-  /** 완료(점수) 또는 건너뛰기(skipped). 저장은 부모가 하고, 실패해도 다음 화면으로 간다 */
+  /** 완료(점수). 저장은 부모가 하고, 실패해도 다음 화면으로 간다 */
   onDone: (answer: SurveyAnswer) => void;
 }) {
   const [scores, setScores] = useState<Partial<Record<SurveyItem, number>>>({});
@@ -24,14 +24,6 @@ export function SurveySheet({
   useEffect(() => {
     setScores({});
   }, [phase]);
-
-  // Esc는 건너뛰기와 같다
-  useEffect(() => {
-    if (!phase) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onDone({ phase, skipped: true });
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [phase, onDone]);
 
   if (!phase) return null;
   const items = PHASE_ITEMS[phase];
@@ -51,9 +43,6 @@ export function SurveySheet({
               {copy.lead} <span className="survey__time">약 10초</span>
             </p>
           </div>
-          <button type="button" className="survey__skip" onClick={() => onDone({ phase, skipped: true })}>
-            건너뛰기
-          </button>
         </header>
 
         <ol className="survey__list">
@@ -104,7 +93,7 @@ export function SurveySheet({
 
 /**
  * 설문 흐름 공통 처리: 띄울 단계인지 서버(데모는 브라우저)에 묻고 → 시트를 띄우고 → 저장한 뒤 다음 화면으로.
- * ask()는 설문이 끝나거나(완료·건너뛰기) 띄울 필요가 없으면 끝나는 Promise를 돌려준다.
+ * ask()는 설문이 끝나거나(완료) 띄울 필요가 없으면 끝나는 Promise를 돌려준다.
  * 저장이 실패해도 사용자를 막지 않는다 (설문 때문에 대화가 막히면 안 된다).
  */
 export function useSurvey(api: Api): { ask: (roomId: string, phase: SurveyPhase) => Promise<void>; sheet: ReactNode } {
