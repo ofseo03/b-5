@@ -3,7 +3,7 @@ import { RuleError, type Answer, type Message, type NewModerationFlag, type Room
 import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { introFromCard } from './domain/intro.js';
-import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendToCard, appendWithin, type Refinement } from './domain/refine.js';
+import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendWithin, isCardFull, type CardAdditions, type Refinement } from './domain/refine.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import { hasAssertiveLabel } from './domain/safety.js';
 import { isPhotoFor } from './domain/photos.js';
@@ -122,8 +122,10 @@ export function kstDay(date: Date): string {
 export class BFiveService {
   readonly events = new EventEmitter();
   private loginLimiter: LoginLimiter;
-  /** 아직 끝나지 않은 조정 검사 */
-  private moderationJobs = new Set<Promise<void>>();
+  /** 아직 끝나지 않은 백그라운드 작업 (조정 검사, 토키 대화에서 배우기) */
+  private backgroundJobs = new Set<Promise<void>>();
+  /** 사용자별 '토키 대화에서 배우기' 작업 줄 (한 사람의 카드에는 한 번에 하나씩, 들어온 순서대로 덧붙인다) */
+  private learnQueues = new Map<string, Promise<void>>();
 
   constructor(
     readonly store: Store,
@@ -390,7 +392,8 @@ export class BFiveService {
     const added = (result.kind === 'section' ? [result.content].flat() : [])
       .map((x) => String(x).trim())
       .filter((x) => x && !hasAssertiveLabel(x));
-    await this.store.answerRefinement(user.id, pending.turn, text.trim(), appendToCard(card, pending.section, added));
+    // 저장하는 시점의 카드에 덧붙인다 (그사이 토키 대화에서 배운 내용을 덮어쓰지 않게)
+    await this.store.answerRefinement(user.id, pending.turn, text.trim(), pending.section, added);
     return refineState(await this.store.listRefinements(user.id));
   }
 
@@ -422,14 +425,54 @@ export class BFiveService {
       .then(async (result) => {
         if (result.flagged) await this.store.addModerationFlag({ ...flag, categories: result.categories });
       })
-      .catch((err) => console.warn('[moderation] check failed:', err instanceof Error ? err.message : err))
-      .finally(() => this.moderationJobs.delete(job));
-    this.moderationJobs.add(job);
+      .catch((err) => console.warn('[moderation] check failed:', err instanceof Error ? err.message : err));
+    this.track(job);
   }
 
-  /** 진행 중인 조정 검사가 끝날 때까지 기다린다 (서버 종료·테스트용) */
-  async moderationIdle(): Promise<void> {
-    await Promise.all([...this.moderationJobs]);
+  /** 백그라운드 작업을 기록해 둔다 (끝나면 지운다) */
+  private track(job: Promise<void>) {
+    this.backgroundJobs.add(job);
+    void job.finally(() => this.backgroundJobs.delete(job));
+  }
+
+  /** 진행 중인 백그라운드 작업(조정 검사, 토키 대화에서 배우기)이 끝날 때까지 기다린다 (서버 종료·테스트용) */
+  async backgroundIdle(): Promise<void> {
+    while (this.backgroundJobs.size) await Promise.all([...this.backgroundJobs]);
+  }
+
+  // ---------------------------------------------------------------- learn from chat
+  /**
+   * 토키 대화에서 배우기: 상대 토키와 나눈 대화에서 내가 쓴 메시지를 읽고, 새로 드러난 내 이야기를 내 토키 카드에 덧붙인다.
+   * 응답을 기다리지 않는 백그라운드 작업이라 채팅에는 영향이 없다 (실패해도 로그만 남긴다).
+   * 기존 카드 내용은 지우거나 바꾸지 않고, 구체화 대화와 같은 섹션 한도(REFINE_LIMITS) 안에서만 덧붙인다.
+   * 결과는 화면·API 응답에 담지 않는다 (카드는 본인에게 보여 주지 않는다).
+   */
+  private learnFromChat(userId: string, history: { from: 'user' | 'persona'; text: string }[], message: string) {
+    if (!this.cardWriter.ready) return;
+    const partnerLine = [...history].reverse().find((t) => t.from === 'persona')?.text ?? null;
+    const earlier = history.filter((t) => t.from === 'user').map((t) => t.text);
+    const run = async () => {
+      const persona = await this.store.getPersona(userId);
+      if (!persona) return;
+      const { intro: _intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
+      if (isCardFull(card)) return;
+      const raw = await this.cardWriter.learnFromChat({ card, partnerLine, message, earlier });
+      // 단정 표현은 카드에 넣지 않는다
+      const additions: CardAdditions = {};
+      for (const [section, content] of Object.entries(raw) as [keyof CardAdditions, string[] | string][]) {
+        const items = [content].flat().map((x) => String(x).trim()).filter((x) => x && !hasAssertiveLabel(x));
+        if (items.length) additions[section] = items;
+      }
+      if (Object.keys(additions).length) await this.store.appendToPersona(userId, additions);
+    };
+    const job = (this.learnQueues.get(userId) ?? Promise.resolve())
+      .then(run)
+      .catch((err) => console.warn('[learn] card update failed:', err instanceof Error ? err.message : err));
+    this.learnQueues.set(userId, job);
+    void job.then(() => {
+      if (this.learnQueues.get(userId) === job) this.learnQueues.delete(userId);
+    });
+    this.track(job);
   }
 
   // ---------------------------------------------------------------- explore
@@ -541,6 +584,8 @@ export class BFiveService {
       const mine = await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'persona', body });
       created.push(mine);
       this.moderate({ userId: user.id, roomId: room.id, messageId: mine.id, source: 'message' }, body);
+      // 내가 쓴 메시지에서 드러난 내 이야기를 내 토키 카드에 덧붙인다 (백그라운드, 답장을 기다리지 않는다)
+      this.learnFromChat(user.id, history, body);
 
       const reply = await this.engine.reply({ profile, history, userText: body, turn });
       created.push(await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: reply }));

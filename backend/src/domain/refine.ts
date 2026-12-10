@@ -54,7 +54,7 @@ export interface Refinement {
  * 새 내용을 카드 섹션에 덧붙인다. 기존 내용은 그대로 앞에 남는다.
  * 목록 섹션은 새 문장을 중복 없이 뒤에 붙이고, 말투·하루는 문장을 이어 붙인다. 모두 글자 수 한도 안에서만 덧붙인다.
  */
-export function appendToCard(card: PersonaCard, section: CardSection, content: string[] | string): PersonaCard {
+export function appendToCard<T extends PersonaCard>(card: T, section: CardSection, content: string[] | string): T {
   const items = (Array.isArray(content) ? content : [content]).map((x) => String(x).trim()).filter(Boolean);
   const limit = REFINE_LIMITS[section];
   if (section === 'hobbies' || section === 'personality' || section === 'values') {
@@ -68,4 +68,29 @@ export function appendToCard(card: PersonaCard, section: CardSection, content: s
     text = next;
   }
   return { ...card, [section]: text };
+}
+
+/**
+ * 섹션별로 덧붙일 내용 (구체화 대화는 한 섹션, 토키 대화에서 배우기는 여러 섹션).
+ * 목록 섹션은 문장 배열, 말투·하루는 문장 하나.
+ */
+export type CardAdditions = Partial<Record<CardSection, string[] | string>>;
+
+/** 여러 섹션의 새 내용을 카드에 덧붙인다 (섹션마다 appendToCard와 같은 규칙) */
+export function appendAllToCard<T extends PersonaCard>(card: T, additions: CardAdditions): T {
+  let next = card;
+  for (const section of CARD_SECTIONS) {
+    const content = additions[section];
+    if (content !== undefined) next = appendToCard(next, section, content);
+  }
+  return next;
+}
+
+/** 덧붙일 자리가 남지 않은 카드인지 (모든 섹션이 한도에서 짧은 문장 하나도 더 들어가지 않을 만큼 찼다) */
+export function isCardFull(card: PersonaCard, room = 10): boolean {
+  return CARD_SECTIONS.every((section) => {
+    const content = card[section];
+    const used = Array.isArray(content) ? content.reduce((sum, item) => sum + item.length, 0) : content.trim().length + 1;
+    return used + room > REFINE_LIMITS[section];
+  });
 }

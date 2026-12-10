@@ -849,7 +849,7 @@ describe('가드레일', () => {
     await say('검사 고장').expect(201);
     await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth).expect(200);
     await say('실제 대화에서도 나쁜말').expect(201);
-    await service.moderationIdle();
+    await service.backgroundIdle();
 
     expect(checked).toEqual(['나쁜말 첫마디', '나쁜말이에요', '주말엔 뭐 해요?', '검사 고장', '실제 대화에서도 나쁜말']);
     expect(store.moderationFlags.map((f) => [f.source, f.categories])).toEqual([

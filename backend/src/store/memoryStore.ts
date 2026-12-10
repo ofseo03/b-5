@@ -15,7 +15,7 @@ import {
 } from '../domain/model.js';
 import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
 import { QUESTIONS } from '../domain/questions.js';
-import { MAX_REFINE_TURNS, type CardSection, type Refinement } from '../domain/refine.js';
+import { MAX_REFINE_TURNS, appendAllToCard, type CardAdditions, type CardSection, type Refinement } from '../domain/refine.js';
 import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
 import { canSee } from '../domain/visibility.js';
 import { loadSeedProfiles, type SeedProfile } from './seedProfiles.js';
@@ -148,12 +148,17 @@ export class MemoryStore implements Store {
     return { ...item };
   }
 
-  async answerRefinement(userId: string, turn: number, answer: string, card: PersonaCard) {
+  async answerRefinement(userId: string, turn: number, answer: string, section: CardSection, added: string[]) {
     const prev = this.personas.get(userId);
     const item = this.refinements.get(userId)?.find((r) => r.turn === turn && r.answer === null);
     if (!prev || !item) throw new RuleError('invalid', 'no pending refine question');
     item.answer = answer;
-    this.personas.set(userId, { ...prev, ...card });
+    this.personas.set(userId, appendAllToCard(prev, { [section]: added }));
+  }
+
+  async appendToPersona(userId: string, additions: CardAdditions) {
+    const prev = this.personas.get(userId);
+    if (prev) this.personas.set(userId, appendAllToCard(prev, additions));
   }
 
   async recommend(userId: string, limit: number): Promise<Recommendation[]> {

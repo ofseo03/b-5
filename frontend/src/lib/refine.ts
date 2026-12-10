@@ -86,3 +86,14 @@ export const DEMO_REFINE_QUESTIONS: { section: CardSection; text: string }[] = [
 export function refineCard(card: PersonaCard, section: CardSection, answer: string): PersonaCard {
   return appendToCard(card, section, extractForSection(section, answer));
 }
+
+/**
+ * 토키 대화에서 배우기 (백엔드 BFiveService.learnFromChat과 같은 규칙).
+ * 상대 토키와 나눈 대화에서 내가 쓴 메시지를 읽고, 새로 드러난 내 이야기를 카드에 덧붙인다 (기존 내용은 그대로, REFINE_LIMITS 안에서).
+ * 실제 서비스에서는 백엔드 LLM이 백그라운드로 고르고, 데모 모드에서는 답변에서 찾은 취미·성격·가치관만 덧붙인다.
+ * 결과 카드는 본인에게 보여 주지 않는다.
+ */
+export function learnFromChat(card: PersonaCard, message: string): PersonaCard {
+  const sections: CardSection[] = ['hobbies', 'personality', 'values'];
+  return sections.reduce((next, section) => appendToCard(next, section, extractForSection(section, message)), card);
+}

@@ -1,5 +1,5 @@
 import type { Answer, Message, NewMessage, NewModerationFlag, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
-import type { CardSection, Refinement } from '../domain/refine.js';
+import type { CardAdditions, CardSection, Refinement } from '../domain/refine.js';
 import type { Gender, PersonaCard } from '../domain/types.js';
 
 /**
@@ -44,8 +44,16 @@ export interface Store {
   listRefinements(userId: string): Promise<Refinement[]>;
   /** 다음 회차의 질문을 던져 놓는다. 5회를 넘거나 답하지 않은 질문이 있으면 거절 */
   addRefineQuestion(userId: string, section: CardSection, question: string): Promise<Refinement>;
-  /** 던져 놓은 질문에 답을 적고, 내용을 덧붙인 카드를 함께 저장한다 */
-  answerRefinement(userId: string, turn: number, answer: string, card: PersonaCard): Promise<void>;
+  /**
+   * 던져 놓은 질문에 답을 적고, 새 내용을 그 시점의 카드에 덧붙여 함께 저장한다 (appendToCard 규칙).
+   * 저장할 때의 카드에 덧붙이므로, 그사이 다른 곳(토키 대화에서 배우기)에서 덧붙인 내용도 남는다.
+   */
+  answerRefinement(userId: string, turn: number, answer: string, section: CardSection, added: string[]): Promise<void>;
+  /**
+   * 새 내용을 그 시점의 카드에 덧붙인다 (appendAllToCard 규칙, 기존 내용은 그대로). 토키 대화에서 배우기에 쓴다.
+   * 토키가 없으면 아무것도 하지 않는다.
+   */
+  appendToPersona(userId: string, additions: CardAdditions): Promise<void>;
 
   /** 추천 목록 (반대 성별만, 넘겼거나 대화 중인 사람·차단한 사이는 뺀다) */
   recommend(userId: string, limit: number): Promise<Recommendation[]>;

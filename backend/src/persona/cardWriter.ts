@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { CARD_SECTIONS, type CardSection, type Refinement } from '../domain/refine.js';
+import { CARD_SECTIONS, type CardAdditions, type CardSection, type Refinement } from '../domain/refine.js';
 import type { Answer, Question } from '../domain/types.js';
 
 /** 꼬리 질문: 불명확한 답변에 대해 사용자에게 다시 던질 질문 */
@@ -29,9 +29,27 @@ export type CardDraft = Record<Section, string[] | string>;
  */
 export interface CardWriter {
   readonly name: string;
+  /** 작성할 수 있는 상태인지 (키가 없으면 false). 백그라운드 작업은 false면 부르지 않는다 */
+  readonly ready: boolean;
   writeSection(input: SectionInput): Promise<SectionResult>;
   /** 토키 구체화 대화: 완성된 카드를 더 구체적으로 만들 추가 질문 하나를 정한다 */
   askRefine(input: RefineQuestionInput): Promise<RefineQuestion>;
+  /**
+   * 토키 대화에서 배우기: 상대 토키와 나눈 대화에서 사용자가 자기 이야기로 새로 드러낸 내용을 섹션별로 뽑는다.
+   * 기존 카드 내용은 다시 쓰지 않는다 (덧붙일 것만 돌려준다). 새로 드러난 내용이 없으면 빈 객체.
+   */
+  learnFromChat(input: ChatLearnInput): Promise<CardAdditions>;
+}
+
+export interface ChatLearnInput {
+  /** 지금 카드 */
+  card: CardDraft;
+  /** 사용자가 답한 상대 토키의 말 (방의 첫 메시지라면 상대 토키의 첫마디). 없으면 null */
+  partnerLine: string | null;
+  /** 이번에 사용자가 쓴 메시지 */
+  message: string;
+  /** 이 방에서 사용자가 앞서 쓴 메시지들 (말투를 뽑을 자료, 오래된 순) */
+  earlier: string[];
 }
 
 /** 구체화 대화의 추가 질문: 어느 섹션을 채울 질문인지와 질문 문장 */
@@ -207,6 +225,50 @@ export function buildRefineQuestionPrompt(input: RefineQuestionInput): string {
   ].join('\n');
 }
 
+/** 토키 대화에서 배우기: 한 메시지로 섹션마다 덧붙이는 분량 (글자 수). 구체화 대화보다 작게 잡는다 */
+const CHAT_LEARN_CHARS: Record<Section, number> = { hobbies: 80, personality: 80, values: 80, tone: 60, ideal: 60 };
+
+/** 토키 대화에서 배우기의 시스템 프롬프트 */
+export function chatLearnSystemPrompt(): string {
+  return [
+    '당신은 토키(사용자를 대신해 대화하는 AI 페르소나) 카드 작성 프로파일링 에이전트다.',
+    '사용자가 다른 사람의 AI 토키와 나눈 대화 한 토막을 읽고, 사용자가 자기 자신에 대해 새로 드러낸 내용이 있으면 카드에 덧붙일 문장을 섹션별로 쓴다.',
+    '',
+    '## 섹션',
+    ...CARD_SECTIONS.map((section) => {
+      const form = LIST_SECTIONS.has(section) ? '문자열 배열' : '문자열 하나';
+      return `- ${section}: ${SECTION_GUIDE[section]} (${form}, ${CHAT_LEARN_CHARS[section]}자 이내).`;
+    }),
+    '',
+    '## 판단 규칙',
+    '- 사용자 메시지에서 사용자 본인의 취미·성격·가치관·좋아하는 데이트가 분명하게 드러난 것만 쓴다. 인사, 맞장구, 상대에게 던진 질문, 농담이나 가정은 쓰지 않는다.',
+    '- 상대 토키의 말은 맥락을 이해하는 데만 쓴다. 상대에 대한 내용을 사용자의 카드에 쓰지 않는다.',
+    '- 지금 카드에 이미 있는 내용과 같거나 비슷하면 쓰지 않는다. 기존 문장을 다시 쓰거나 고치지 않는다.',
+    '- 말투(tone)는 이번 메시지와 앞서 쓴 메시지들의 글투에서, 지금 카드의 말투 문장에 없던 특징이 분명히 보일 때만 쓴다.',
+    '- 대부분의 메시지에는 덧붙일 내용이 없다. 확실하지 않으면 쓰지 않는다.',
+    '- 실명, 연락처, SNS 아이디, 직장·학교 이름, 사는 동네, 자주 가는 가게·장소 이름처럼 사람을 특정할 수 있는 정보는 카드에 옮기지 않는다.',
+    ...SENTENCE_RULES,
+    '',
+    '다음 JSON 형식으로만 답한다 (다른 텍스트 없이). 덧붙일 내용이 없는 섹션은 빼고, 아무것도 없으면 {}로 답한다:',
+    '{"hobbies": ["..."], "personality": ["..."], "values": ["..."], "tone": "...", "ideal": "..."}',
+  ].join('\n');
+}
+
+/** 토키 대화에서 배우기의 유저 프롬프트 */
+export function buildChatLearnPrompt(input: ChatLearnInput): string {
+  return [
+    '## 지금 카드',
+    ...Object.entries(input.card).map(([section, content]) => `- ${section}: ${Array.isArray(content) ? content.join(' / ') : content}`),
+    '',
+    ...(input.earlier.length ? ['## 사용자가 이 대화에서 앞서 쓴 메시지', ...input.earlier.map((text) => `- ${text}`), ''] : []),
+    '## 상대 토키의 말',
+    input.partnerLine ?? '(없음)',
+    '',
+    '## 사용자의 메시지',
+    input.message,
+  ].join('\n');
+}
+
 /** Claude 카드 작성 에이전트. 키가 없거나 호출이 실패하면 그 시점에 오류를 뱉는다 (폴백 없음) */
 export class ClaudeCardWriter implements CardWriter {
   readonly name = 'claude';
@@ -217,6 +279,10 @@ export class ClaudeCardWriter implements CardWriter {
     private model = process.env.CARD_MODEL ?? 'claude-sonnet-5-5',
   ) {
     this.client = client ?? (process.env.ANTHROPIC_API_KEY ? new Anthropic() : null);
+  }
+
+  get ready() {
+    return this.client !== null;
   }
 
   /** Claude를 한 번 불러 JSON 객체 하나를 받는다 */
@@ -247,6 +313,21 @@ export class ClaudeCardWriter implements CardWriter {
     const text = typeof parsed.text === 'string' ? parsed.text.trim() : '';
     if (!section || !text) throw new Error('추가 질문을 만들지 못했어요.');
     return { section, text };
+  }
+
+  async learnFromChat(input: ChatLearnInput): Promise<CardAdditions> {
+    const parsed = await this.completeJson(chatLearnSystemPrompt(), buildChatLearnPrompt(input));
+    const additions: CardAdditions = {};
+    for (const section of CARD_SECTIONS) {
+      const value = parsed[section];
+      if (LIST_SECTIONS.has(section)) {
+        const items = (Array.isArray(value) ? value : []).map((x) => String(x).trim()).filter(Boolean);
+        if (items.length) additions[section] = items;
+      } else if (typeof value === 'string' && value.trim()) {
+        additions[section] = value.trim();
+      }
+    }
+    return additions;
   }
 
   async writeSection(input: SectionInput): Promise<SectionResult> {
