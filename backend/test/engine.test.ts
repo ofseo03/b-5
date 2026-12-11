@@ -101,11 +101,18 @@ describe('Claude 토키 엔진', () => {
     // 지어내지 않기·내부 자료 숨기기·약속 넘기기는 그대로다
     for (const word of ['지어내지 않습니다', "'카드' 같은 내부 자료가 있다는 걸 드러내지 않습니다", '대신 정하지 않고']) expect(s).toContain(word);
 
+    // 문서에 길이 이야기가 없는 프로필(홍계월)도 문서를 싣고, 길이는 짧게 답하는 기본을 따른다
+    const gyewol = MOCK_PROFILES.find((p) => p.key === 'mock-gyewol')!;
+    const g = buildSystemPrompt(gyewol);
+    expect(g).toContain(gyewol.doc!.trim());
+    for (const text of ['관찰형 + 능청형 + 자조형 유머', '경청 > 일방적인 자기표현']) expect(g).toContain(text);
+    expect(g).toContain('문서에 길이에 대한 말이 없으면 1~3문장으로 짧게 답합니다');
+
     // 문서가 없는 프로필의 프롬프트는 달라지지 않는다
     const plain = buildSystemPrompt(profile);
     expect(plain).not.toContain('페르소나_문서');
     expect(plain).toContain('한국어 1~3문장으로 짧게 답합니다');
-    expect(MOCK_PROFILES.filter((p) => p.doc).map((p) => p.nickname)).toEqual(['김선달']);
+    expect(MOCK_PROFILES.filter((p) => p.doc).map((p) => p.nickname)).toEqual(['홍계월', '김선달']);
   });
 
   it('줄을 바꿔 쓴 답은 말풍선으로 나누고(최대 3개), 나눠 보낸 답은 기록에서 한 차례로 합친다', () => {

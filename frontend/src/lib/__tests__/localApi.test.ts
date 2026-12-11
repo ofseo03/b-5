@@ -192,6 +192,18 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(messages.at(-1)?.text.trim().length).toBeGreaterThan(0);
   });
 
+  it('남성 가입자는 홍계월(문장 형식 카드)에게 Yes를 눌러 AI 토키 대화방을 열 수 있다', async () => {
+    const api = await ready();
+    await api.setOpener('안녕하세요! 반가워요');
+    // 데모 요청은 목록 맨 뒤 여성 가상 프로필이 보낸다. 홍계월은 그 앞에 있어 둘러보기에 남는다
+    expect((await api.listRooms()).map((r) => r.partner.id)).toEqual(['mock-hyangdan']);
+
+    const gyewol = MOCK_PROFILES.find((p) => p.id === 'mock-gyewol')!;
+    const room = (await api.swipe('mock-gyewol', true))!;
+    expect(room).toMatchObject({ mode: 'persona', role: 'initiator', personaTurns: 0 });
+    expect((await api.getRoom(room.id)).messages.at(-1)).toMatchObject({ sender: 'persona', text: gyewol.opener });
+  });
+
   it('데모: 받은 요청은 대화를 먼저 보고, 수락하면 같은 방에서 실제 대화가 시작된다', async () => {
     const api = await ready();
     await api.setOpener('안녕하세요! 저는 산책을 좋아해요');

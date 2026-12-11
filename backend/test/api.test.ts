@@ -10,7 +10,7 @@ import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 import { PgStore } from '../src/store/pgStore.js';
 import type { Store } from '../src/store/store.js';
-import { ANSWERS, CARD, HONG, REFINE_QUESTION, SEONDAL, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
+import { ANSWERS, CARD, GYEWOL, HONG, REFINE_QUESTION, SEONDAL, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
 
 /**
  * 같은 API 시나리오를 두 저장소에서 돌린다.
@@ -758,7 +758,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
   });
 
-  describe('페르소나 문서 원문이 있는 가상 프로필 (김선달)', () => {
+  describe('페르소나 문서 원문이 있는 가상 프로필 (김선달·홍계월)', () => {
     it('문서가 엔진까지 전달되고, 줄을 바꿔 쓴 답은 말풍선 여러 개로 온다. 문서는 응답에 담기지 않는다', async () => {
       const seen: PersonaReplyInput[] = [];
       const engine: PersonaEngine = {
@@ -794,6 +794,26 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       // 문서 원문은 카드처럼 어떤 응답에도 담기지 않는다
       const room = await request(linesApp).get(`/api/rooms/${roomId}`).set(me.auth).expect(200);
       for (const body of [recs.body, opened.body, sent.body, room.body]) expect(JSON.stringify(body)).not.toContain('AI Persona v2.0');
+    });
+
+    it('홍계월: 남성 가입자에게 추천되고, 문서가 엔진까지 전달된다. 한 줄 답은 말풍선 하나로 온다', async () => {
+      const seen: PersonaReplyInput[] = [];
+      const engine: PersonaEngine = {
+        name: 'one-line',
+        async reply(input) {
+          seen.push(input);
+          return '별일 아닌 얘기가 제일 별일이더라고요.';
+        },
+      };
+      const oneApp = createApp(new BFiveService(store, engine, makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+      const me = await onboard(oneApp, '계월보는수달', 'male');
+      const recs = await request(oneApp).get('/api/recommendations').set(me.auth).expect(200);
+      expect(recs.body.items.map((r: { profile: { nickname: string } }) => r.profile.nickname)).toContain('홍계월');
+      const opened = await request(oneApp).post('/api/swipes').set(me.auth).send({ targetId: GYEWOL, liked: true }).expect(201);
+      const sent = await request(oneApp).post(`/api/rooms/${opened.body.room.id}/messages`).set(me.auth).send({ text: '안녕하세요' }).expect(201);
+      expect(sent.body.messages.map((m: { sender: string }) => m.sender)).toEqual(['me', 'persona']);
+      expect(seen[0].profile.doc).toContain('관찰형 + 능청형 + 자조형 유머');
+      expect(JSON.stringify([recs.body, opened.body, sent.body])).not.toContain('AI Persona v1.0');
     });
 
     it('문서가 없는 프로필의 답은 줄을 바꿔도 말풍선 하나로 온다', async () => {

@@ -105,17 +105,17 @@ describe('스키마 가드레일', () => {
     await expect(insert(0)).rejects.toThrow(/personas_personality_check/);
   });
 
-  it('성별은 male/female만 저장할 수 있고, 가상 프로필은 여성 15명, 남성 16명이다', async () => {
+  it('성별은 male/female만 저장할 수 있고, 가상 프로필은 남녀 16명씩이다', async () => {
     await expect(db.query("INSERT INTO users (nickname, animal, gender) VALUES ('성별오류', 'cat', 'x')")).rejects.toThrow();
     await db.query("INSERT INTO users (nickname, animal, gender) VALUES ('성별수달', 'otter', 'female')");
     const { rows } = await db.query('SELECT gender, count(*)::int AS n FROM users WHERE is_mock GROUP BY gender ORDER BY gender');
-    expect(rows).toEqual([{ gender: 'female', n: 15 }, { gender: 'male', n: 16 }]);
+    expect(rows).toEqual([{ gender: 'female', n: 16 }, { gender: 'male', n: 16 }]);
   });
 
-  it('가상 프로필 31명은 모두 성별에 맞는 서로 다른 사진을 쓴다', async () => {
+  it('가상 프로필 32명은 모두 성별에 맞는 서로 다른 사진을 쓴다', async () => {
     const { rows } = await db.query('SELECT nickname, gender, photo FROM users WHERE is_mock');
-    expect(rows).toHaveLength(31);
-    expect(new Set(rows.map((r) => r.photo)).size).toBe(31);
+    expect(rows).toHaveLength(32);
+    expect(new Set(rows.map((r) => r.photo)).size).toBe(32);
     for (const r of rows) expect(r.photo).toMatch(r.gender === 'male' ? /^\/profiles\/M\d\d\.webp$/ : /^\/profiles\/F\d\d\.webp$/);
     expect(rows.find((r) => r.nickname === '홍길동').photo).toBe('/profiles/M01.webp');
   });
@@ -357,13 +357,14 @@ describe('토키 구체화 대화', () => {
 });
 
 describe('페르소나 문서 원문 (가상 프로필)', () => {
-  it('페르소나 문서 원문은 시드에 "doc"이 있는 가상 프로필(김선달)에만 들어 있고, 빈 문자열은 저장할 수 없다', async () => {
+  it('페르소나 문서 원문은 시드에 "doc"이 있는 가상 프로필(김선달·홍계월)에만 들어 있고, 빈 문자열은 저장할 수 없다', async () => {
     const { rows } = await db.query(
-      'SELECT u.nickname, p.persona_doc FROM personas p JOIN users u ON u.id = p.user_id WHERE p.persona_doc IS NOT NULL',
+      'SELECT u.nickname, p.persona_doc FROM personas p JOIN users u ON u.id = p.user_id WHERE p.persona_doc IS NOT NULL ORDER BY u.nickname',
     );
-    expect(rows.map((r) => r.nickname)).toEqual(['김선달']);
+    expect(rows.map((r) => r.nickname)).toEqual(['김선달', '홍계월']);
     expect(rows[0].persona_doc).toContain('자주 사용하는 표현');
-    expect(rows[0].persona_doc).toContain('대화의 기본 원칙');
+    expect(rows[1].persona_doc).toContain('관찰형 + 능청형 + 자조형 유머');
+    for (const r of rows) expect(r.persona_doc).toContain('대화의 기본 원칙');
     const me = await newUser();
     await newPersona(me, ['카페 탐방'], ['배려']);
     await expect(db.query("UPDATE personas SET persona_doc = '  ' WHERE user_id = $1", [me])).rejects.toThrow(/check/);
@@ -380,7 +381,7 @@ describe('토키 첫마디', () => {
     const { rows } = await db.query(
       'SELECT count(*)::int AS n FROM personas p JOIN users u ON u.id = p.user_id WHERE u.is_mock AND p.opener IS NOT NULL',
     );
-    expect(rows[0].n).toBe(31);
+    expect(rows[0].n).toBe(32);
   });
 
   it('첫마디는 모의 대화 횟수에 들어가지 않는다', async () => {
