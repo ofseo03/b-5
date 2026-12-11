@@ -7,7 +7,7 @@ import { uid } from '../lib/id';
 import { isSentence } from '../lib/josa';
 import { rankProfiles } from '../lib/matching';
 import { buildPersona } from '../lib/persona';
-import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, refineCard } from '../lib/refine';
+import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, learnFromChat, refineCard } from '../lib/refine';
 import { MAX_PERSONA_TURNS, PERSONA_MESSAGE_MAX, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
 import {
@@ -445,6 +445,9 @@ export class LocalApi implements Api {
       const turn = room.personaTurns;
       const created: ChatMessage[] = [makeMessage('me', body, 'persona')];
       const updated = this.updateRoom(room.id, (r) => ({ ...addMessages(r, ...created), personaTurns: r.personaTurns + 1 }));
+      // 토키 대화에서 배우기: 내가 쓴 메시지에서 드러난 내 이야기를 내 토키 카드에 덧붙인다 (보여 주지 않는다)
+      const me = this.state.user;
+      if (me) this.commit({ ...this.state, user: { ...me, persona: learnFromChat(me.persona, body) } });
 
       const replyText = replyAsPersona(profile, body, turn).text;
       const deliver = () => {

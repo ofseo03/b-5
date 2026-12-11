@@ -3,7 +3,6 @@ import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { TokenSigner } from '../src/auth.js';
-import { hasAssertiveLabel } from '../src/domain/safety.js';
 
 import { MockPersonaEngine } from '../src/persona/engine.js';
 import { BFiveService } from '../src/service.js';
@@ -210,7 +209,6 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
           expect(p.values).toEqual(CARD.values);
           expect(p.ideal).toContain('전시');
           expect(p.personality.length).toBeGreaterThan(0);
-          expect(hasAssertiveLabel([...p.personality, p.tone].join(' '))).toBe(false);
         }
       }
     });
@@ -933,7 +931,7 @@ describe('가드레일', () => {
     await say('검사 고장').expect(201);
     await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth).expect(200);
     await say('실제 대화에서도 나쁜말').expect(201);
-    await service.moderationIdle();
+    await service.backgroundIdle();
 
     expect(checked).toEqual(['나쁜말 첫마디', '나쁜말이에요', '주말엔 뭐 해요?', '검사 고장', '실제 대화에서도 나쁜말']);
     expect(store.moderationFlags.map((f) => [f.source, f.categories])).toEqual([

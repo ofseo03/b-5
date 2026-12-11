@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { CARD_SECTIONS, type CardSection, type Refinement } from '../domain/refine.js';
+import { CARD_SECTIONS, type CardAdditions, type CardSection, type Refinement } from '../domain/refine.js';
 import type { Answer, Question } from '../domain/types.js';
 
 /** 꼬리 질문: 불명확한 답변에 대해 사용자에게 다시 던질 질문 */
@@ -29,9 +29,27 @@ export type CardDraft = Record<Section, string[] | string>;
  */
 export interface CardWriter {
   readonly name: string;
+  /** 작성할 수 있는 상태인지 (키가 없으면 false). 백그라운드 작업은 false면 부르지 않는다 */
+  readonly ready: boolean;
   writeSection(input: SectionInput): Promise<SectionResult>;
   /** 토키 구체화 대화: 완성된 카드를 더 구체적으로 만들 추가 질문 하나를 정한다 */
   askRefine(input: RefineQuestionInput): Promise<RefineQuestion>;
+  /**
+   * 토키 대화에서 배우기: 상대 토키와 나눈 대화에서 사용자가 자기 이야기로 새로 드러낸 내용을 섹션별로 뽑는다.
+   * 기존 카드 내용은 다시 쓰지 않는다 (덧붙일 것만 돌려준다). 새로 드러난 내용이 없으면 빈 객체.
+   */
+  learnFromChat(input: ChatLearnInput): Promise<CardAdditions>;
+}
+
+export interface ChatLearnInput {
+  /** 지금 카드 */
+  card: CardDraft;
+  /** 사용자가 답한 상대 토키의 말 (방의 첫 메시지라면 상대 토키의 첫마디). 없으면 null */
+  partnerLine: string | null;
+  /** 이번에 사용자가 쓴 메시지 */
+  message: string;
+  /** 이 방에서 사용자가 앞서 쓴 메시지들 (말투를 뽑을 자료, 오래된 순) */
+  earlier: string[];
 }
 
 /** 구체화 대화의 추가 질문: 어느 섹션을 채울 질문인지와 질문 문장 */
@@ -107,7 +125,7 @@ const REFINE_ANSWER_CHARS: Record<Section, number> = { hobbies: 160, personality
 
 const SECTION_GUIDE: Record<Section, string> = {
   hobbies: '취미·여가. 답변에서 드러난 취미마다 한 문장씩 쓴다. 무엇을 좋아하는지와 함께, 답변에 나온 만큼 어떻게·왜 즐기는지를 담는다',
-  personality: "성격. 답변에서 드러난 성향마다 한 문장씩 쓴다. '○○형'처럼 유형으로 단정하지 않는다",
+  personality: '성격. 답변에서 드러난 성향마다 한 문장씩 쓴다',
   tone:
     "이 사람의 말투. AI 페르소나가 이 사람처럼 말하는 데 쓴다. 답변 내용이 아니라 '이 사람이 직접 쓴 답변 원문'의 글투를 프로파일링해서 뽑는다: " +
     '존댓말·반말, 끝맺음, 문장 길이, 웃음·감탄 표현과 이모티콘, 자주 쓰는 어휘와 표현. 원문에서 실제로 보이는 특징만 한 문장으로 쓴다',
@@ -115,23 +133,36 @@ const SECTION_GUIDE: Record<Section, string> = {
   ideal: '좋아하는 데이트. 북적이는 곳과 조용한 곳 중 어느 쪽을 좋아하는지와 떠올린 데이트의 분위기·할 일을 다듬어 한 문장으로 쓴다',
 };
 
+/**
+ * 구체화 대화에서 덧붙일 때 섹션 설명을 바꾸는 것.
+ * 하루(ideal)의 가입 질문 설명은 가입 질문의 선택지(북적이는 곳/조용한 곳)를 전제한다.
+ * 구체화 질문은 에이전트가 새로 만들어 그 선택지가 없을 수 있으므로, 답변에 드러난 만큼만 쓰게 한다.
+ */
+const REFINE_SECTION_GUIDE: Partial<Record<Section, string>> = {
+  ideal: '좋아하는 데이트. 답변에서 좋아하는 데이트의 장소·분위기·할 일이 드러났을 때, 드러난 만큼만 한 문장으로 쓴다',
+};
+
 /** 섹션 설명: 형식(문자열 배열 / 문자열 하나)과 이번에 쓸 분량(글자 수) */
 function sectionSpec(section: Section, mode?: 'refine'): string {
   const chars = (mode === 'refine' ? REFINE_ANSWER_CHARS : ANSWER_CHARS)[section];
   const form = LIST_SECTIONS.has(section) ? `문자열 배열, 문장들을 합쳐 ${chars}자 이내` : `문자열 하나, ${chars}자 이내`;
-  return `${SECTION_GUIDE[section]} (${form}).`;
+  const guide = (mode === 'refine' && REFINE_SECTION_GUIDE[section]) || SECTION_GUIDE[section];
+  return `${guide} (${form}).`;
 }
 
 /**
  * 문장 쓰는 법 (모든 섹션 공통). 카드는 라벨이 아니라 문장으로 쓴다: 일치도(글자 n-gram)와 AI 토키가 쓸 재료가 된다.
  * 문장마다 표현을 달리 쓴다: 모든 카드에 같은 꼴이 들어가면 일치도를 부풀린다. 카드는 본인에게 보여 주지 않는다.
  */
-const SENTENCE_RULES = [
-  '- 모든 항목은 낱말이나 라벨이 아니라 완결된 한국어 문장으로 쓴다 ("~해요"체).',
-  '- 답변을 분석해 이 사람이 어떤 사람인지 서술한다. 답변을 그대로 옮겨 적지 않고, 답변에 없는 내용을 보태지도 않는다.',
-  '- 문장마다 표현과 끝맺음을 다르게 쓴다.',
-  "- '저는', '이 사람은' 같은 주어는 쓰지 않는다.",
-];
+function sentenceRules(source: '답변' | '메시지'): string[] {
+  const object = source === '답변' ? '답변을' : '메시지를';
+  return [
+    '- 모든 항목은 낱말이나 라벨이 아니라 완결된 한국어 문장으로 쓴다 ("~해요"체).',
+    `- ${object} 분석해 이 사람이 어떤 사람인지 서술한다. ${object} 그대로 옮겨 적지 않고, ${source}에 없는 내용을 보태지도 않는다.`,
+    '- 문장마다 표현과 끝맺음을 다르게 쓴다.',
+    "- '저는', '이 사람은' 같은 주어는 쓰지 않는다.",
+  ];
+}
 
 export function sectionSystemPrompt(input: SectionInput): string {
   const followUpRule = input.allowFollowUp
@@ -156,7 +187,7 @@ export function sectionSystemPrompt(input: SectionInput): string {
     '',
     '## 작성 규칙',
     '- 실명, 연락처, SNS 아이디, 직장·학교 이름, 사는 동네, 자주 가는 가게·장소 이름처럼 사람을 특정할 수 있는 정보는 답변에 있어도 카드에 옮기지 않는다. 필요하면 "평일엔 회사 일로 바쁜 편이에요", "분위기 좋은 작은 카페"처럼 특정할 수 없게 쓴다.',
-    ...SENTENCE_RULES,
+    ...sentenceRules('답변'),
     ...(input.previous
       ? ['- 이번 답변은 꼬리 질문에 대한 답이다. 앞선 답변과 이번 답변을 함께 보고, 두 답변에서 드러난 내용을 모두 담는다.']
       : []),
@@ -187,7 +218,6 @@ export function refineQuestionSystemPrompt(): string {
     "- 말투(tone)는 답변의 글투에서 뽑는다. tone을 고르더라도 '어떤 말투가 좋아요?'처럼 말투를 직접 묻지 말고, 편하게 길게 이야기할 수 있는 질문을 한다.",
     '- 이미 한 질문과 겹치지 않게 하고, 바로 앞 질문과 같은 섹션은 고르지 않는다.',
     '- 한국어 한 문장, 80자 이내. 밝고 가벼운 말투의 열린 질문으로 쓴다.',
-    '- 실명, 연락처, 나이, 직장·학교, 사는 곳, 외모 같은 개인정보를 묻지 않는다.',
     '- 카드에 적힌 내용을 질문에 옮겨 적지 않는다 (사용자는 자기 카드를 볼 수 없다).',
     '',
     `다음 JSON 형식으로만 답한다 (다른 텍스트 없이): {"section": "${CARD_SECTIONS.join('|')}", "text": "<질문>"}`,
@@ -207,6 +237,66 @@ export function buildRefineQuestionPrompt(input: RefineQuestionInput): string {
   ].join('\n');
 }
 
+/** 토키 대화에서 배우기: 한 메시지로 섹션마다 덧붙이는 분량 (글자 수). 구체화 대화보다 작게 잡는다 */
+const CHAT_LEARN_CHARS: Record<Section, number> = { hobbies: 80, personality: 80, values: 80, tone: 60, ideal: 60 };
+
+/**
+ * 토키 대화에서 배우기의 섹션 설명. 가입 질문용(SECTION_GUIDE)과 달리 질문·선택지 없이 대화 메시지를 읽으므로 따로 둔다.
+ * 메시지에 실제로 드러난 것만 쓰게 하고, 가입 질문의 선택지(북적이는 곳/조용한 곳 등)를 전제하지 않는다.
+ */
+const CHAT_SECTION_GUIDE: Record<Section, string> = {
+  hobbies: '취미·여가. 메시지에서 드러난 취미마다 한 문장씩 쓴다. 무엇을 좋아하는지와 함께, 메시지에 나온 만큼 어떻게·왜 즐기는지를 담는다',
+  personality: '성격. 메시지에서 드러난 성향마다 한 문장씩 쓴다',
+  tone:
+    '이 사람의 말투. AI 페르소나가 이 사람처럼 말하는 데 쓴다. 메시지 내용이 아니라 이 사람이 쓴 메시지들의 글투를 프로파일링해서 뽑는다: ' +
+    '존댓말·반말, 끝맺음, 문장 길이, 웃음·감탄 표현과 이모티콘, 자주 쓰는 어휘와 표현. 메시지에서 실제로 보이는 특징만 한 문장으로 쓴다',
+  values: '관계에서 소중히 여기는 것. 메시지에서 드러난 가치관마다 한 문장씩 쓴다',
+  ideal: '좋아하는 데이트. 메시지에서 좋아하는 데이트의 장소·분위기·할 일이 드러났을 때, 드러난 만큼만 한 문장으로 쓴다',
+};
+
+/** 토키 대화에서 배우기의 시스템 프롬프트 */
+export function chatLearnSystemPrompt(): string {
+  return [
+    '당신은 토키(사용자를 대신해 대화하는 AI 페르소나) 카드 작성 프로파일링 에이전트다.',
+    '사용자가 다른 사람의 AI 토키와 나눈 대화 한 토막을 읽고, 사용자가 자기 자신에 대해 새로 드러낸 내용이 있으면 카드에 덧붙일 문장을 섹션별로 쓴다.',
+    '',
+    '## 섹션',
+    ...CARD_SECTIONS.map((section) => {
+      const form = LIST_SECTIONS.has(section) ? '문자열 배열' : '문자열 하나';
+      return `- ${section}: ${CHAT_SECTION_GUIDE[section]} (${form}, ${CHAT_LEARN_CHARS[section]}자 이내).`;
+    }),
+    '',
+    '## 판단 규칙',
+    '- 사용자 메시지에서 사용자 본인의 취미·성격·가치관·좋아하는 데이트가 분명하게 드러난 것만 쓴다. 인사, 맞장구, 상대에게 던진 질문, 농담이나 가정은 쓰지 않는다.',
+    '- 상대 토키의 말은 맥락을 이해하는 데만 쓴다. 상대에 대한 내용을 사용자의 카드에 쓰지 않는다.',
+    '- 지금 카드에 이미 있는 내용과 같거나 비슷하면 쓰지 않는다. 기존 문장을 다시 쓰거나 고치지 않는다.',
+    '- 말투(tone)는 이번 메시지와 앞서 쓴 메시지들의 글투에서, 지금 카드의 말투 문장에 없던 특징이 분명히 보일 때만 쓴다.',
+    '- 대부분의 메시지에는 덧붙일 내용이 없다. 확실하지 않으면 쓰지 않는다.',
+    '- 실명, 연락처, SNS 아이디, 직장·학교 이름, 사는 동네, 자주 가는 가게·장소 이름처럼 사람을 특정할 수 있는 정보는 카드에 옮기지 않는다.',
+    '',
+    '## 문장 쓰는 법',
+    ...sentenceRules('메시지'),
+    '',
+    '다음 JSON 형식으로만 답한다 (다른 텍스트 없이). 덧붙일 내용이 없는 섹션은 빼고, 아무것도 없으면 {}로 답한다:',
+    '{"hobbies": ["..."], "personality": ["..."], "values": ["..."], "tone": "...", "ideal": "..."}',
+  ].join('\n');
+}
+
+/** 토키 대화에서 배우기의 유저 프롬프트 */
+export function buildChatLearnPrompt(input: ChatLearnInput): string {
+  return [
+    '## 지금 카드',
+    ...Object.entries(input.card).map(([section, content]) => `- ${section}: ${Array.isArray(content) ? content.join(' / ') : content}`),
+    '',
+    ...(input.earlier.length ? ['## 사용자가 이 대화에서 앞서 쓴 메시지', ...input.earlier.map((text) => `- ${text}`), ''] : []),
+    '## 상대 토키의 말',
+    input.partnerLine ?? '(없음)',
+    '',
+    '## 사용자의 메시지',
+    input.message,
+  ].join('\n');
+}
+
 /** Claude 카드 작성 에이전트. 키가 없거나 호출이 실패하면 그 시점에 오류를 뱉는다 (폴백 없음) */
 export class ClaudeCardWriter implements CardWriter {
   readonly name = 'claude';
@@ -217,6 +307,10 @@ export class ClaudeCardWriter implements CardWriter {
     private model = process.env.CARD_MODEL ?? 'claude-sonnet-5-5',
   ) {
     this.client = client ?? (process.env.ANTHROPIC_API_KEY ? new Anthropic() : null);
+  }
+
+  get ready() {
+    return this.client !== null;
   }
 
   /** Claude를 한 번 불러 JSON 객체 하나를 받는다 */
@@ -247,6 +341,21 @@ export class ClaudeCardWriter implements CardWriter {
     const text = typeof parsed.text === 'string' ? parsed.text.trim() : '';
     if (!section || !text) throw new Error('추가 질문을 만들지 못했어요.');
     return { section, text };
+  }
+
+  async learnFromChat(input: ChatLearnInput): Promise<CardAdditions> {
+    const parsed = await this.completeJson(chatLearnSystemPrompt(), buildChatLearnPrompt(input));
+    const additions: CardAdditions = {};
+    for (const section of CARD_SECTIONS) {
+      const value = parsed[section];
+      if (LIST_SECTIONS.has(section)) {
+        const items = (Array.isArray(value) ? value : []).map((x) => String(x).trim()).filter(Boolean);
+        if (items.length) additions[section] = items;
+      } else if (typeof value === 'string' && value.trim()) {
+        additions[section] = value.trim();
+      }
+    }
+    return additions;
   }
 
   async writeSection(input: SectionInput): Promise<SectionResult> {

@@ -3,7 +3,7 @@ import { RuleError, type Answer, type Message, type NewMessage, type NewModerati
 import { introFromCard } from '../domain/intro.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
-import type { CardSection, Refinement } from '../domain/refine.js';
+import { appendAllToCard, type CardAdditions, type CardSection, type Refinement } from '../domain/refine.js';
 import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
 import type { MatchMessageCount, StudyGroup, SurveyPhase, SurveyResponse } from '../domain/survey.js';
 import type { OnboardingDraft, Store } from './store.js';
@@ -131,21 +131,42 @@ export class PgStore implements Store {
     return { turn: rows[0].turn, section, question, answer: null };
   }
 
-  async answerRefinement(userId: string, turn: number, answer: string, card: PersonaCard) {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+  async answerRefinement(userId: string, turn: number, answer: string, section: CardSection, added: string[]) {
+    await this.appendInTransaction(userId, { [section]: added }, async (client) => {
       const { rowCount } = await client.query(
         `UPDATE persona_refinements SET answer_text = $3, answered_at = now()
          WHERE user_id = $1 AND turn = $2 AND answer_text IS NULL`,
         [userId, turn, answer],
       );
       if (!rowCount) throw new RuleError('invalid', 'no pending refine question');
-      await client.query(
-        `UPDATE personas SET personality = $2, tone = $3, hobbies = $4, "values" = $5, ideal = $6, updated_at = now()
-         WHERE user_id = $1`,
-        [userId, card.personality, card.tone, card.hobbies, card.values, card.ideal],
+    });
+  }
+
+  async appendToPersona(userId: string, additions: CardAdditions) {
+    await this.appendInTransaction(userId, additions);
+  }
+
+  /**
+   * 카드 행을 잠그고(FOR UPDATE) 그 시점의 카드에 새 내용을 덧붙여 저장한다.
+   * 구체화 대화와 토키 대화에서 배우기가 동시에 덧붙여도 서로의 내용을 덮어쓰지 않는다.
+   */
+  private async appendInTransaction(userId: string, additions: CardAdditions, before?: (client: pg.PoolClient) => Promise<void>) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await before?.(client);
+      const { rows } = await client.query(
+        'SELECT personality, tone, hobbies, "values", ideal FROM personas WHERE user_id = $1 FOR UPDATE',
+        [userId],
       );
+      if (rows[0]) {
+        const card = appendAllToCard(rows[0] as PersonaCard, additions);
+        await client.query(
+          `UPDATE personas SET personality = $2, tone = $3, hobbies = $4, "values" = $5, ideal = $6, updated_at = now()
+           WHERE user_id = $1`,
+          [userId, card.personality, card.tone, card.hobbies, card.values, card.ideal],
+        );
+      }
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK');

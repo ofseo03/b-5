@@ -69,8 +69,8 @@ describe('카드 작성 프롬프트', () => {
       allowFollowUp: false,
     });
     expect(prompt).not.toContain('경향이 보여요');
-    // 유형으로 단정하지 않는다는 규칙은 그대로
-    expect(prompt).toContain('단정');
+    // 화면 카피용 단정 금지 규칙은 카드(본인에게도 보이지 않는 내부 자료)에 싣지 않는다
+    expect(prompt).not.toContain('단정');
   });
 
   it('가입 질문에서도 목록 섹션은 새 항목만 쓰게 한다 (기존 항목을 다듬어 돌려주면 뒤 답변이 잘린다)', () => {
@@ -162,6 +162,8 @@ describe('카드 작성 프롬프트', () => {
 
   it('구체화 질문은 말투를 직접 묻지 않는다', () => {
     expect(refineQuestionSystemPrompt()).toContain("말투를 직접 묻지 말고");
+    // 질문 범위는 카드 섹션으로 정해져 있어 개인정보 금지 목록은 따로 싣지 않는다
+    expect(refineQuestionSystemPrompt()).not.toContain('개인정보');
   });
 
   it('마지막 말투 작성이 실패하면 마지막 답변을 저장하지 않아 다시 보낼 수 있다', async () => {

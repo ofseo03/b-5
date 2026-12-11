@@ -193,6 +193,22 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(err.code).toBe('persona_turn_limit');
   });
 
+  it('토키 대화에서 배우기: 내가 쓴 메시지의 내 이야기를 카드에 덧붙이고, 화면으로는 내려오지 않는다', async () => {
+    const api = await ready();
+    const before = cardOf(api);
+    const room = (await api.swipe('mock-hong', true))!;
+    const res = await api.send(room.id, '요즘 등산이랑 요리에 빠졌어요');
+    expect(JSON.stringify(res)).not.toContain('운동·산책');
+    const after = cardOf(api);
+    // 기존 내용은 그대로 앞에 남고, 새 취미만 뒤에 붙는다
+    expect(after.hobbies).toEqual([...before.hobbies, '운동·산책', '요리·베이킹']);
+    expect({ ...after, hobbies: before.hobbies }).toEqual(before);
+    // 실제 대화로 넘어간 뒤의 메시지는 반영하지 않는다
+    await api.switchToReal(room.id);
+    await api.send(room.id, '솔직함이 중요해요');
+    expect(cardOf(api).values).toEqual(before.values);
+  });
+
   it('데모: 받은 요청은 대화를 먼저 보고, 수락하면 같은 방에서 실제 대화가 시작된다', async () => {
     const api = await ready();
     await api.setOpener('안녕하세요! 저는 산책을 좋아해요');
