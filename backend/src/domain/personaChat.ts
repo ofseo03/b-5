@@ -3,6 +3,8 @@ import { isSentence, josa } from './josa.js';
 
 /** 상대 AI 토키와의 모의 대화 최대 횟수 */
 export const MAX_PERSONA_TURNS = 5;
+/** 상대 AI 토키에게 보내는 메시지 한 개의 최대 글자 수 (실제 대화는 따로 300자) */
+export const PERSONA_MESSAGE_MAX = 150;
 
 const ENDINGS = { greet: "안녕하세요, 만나서 반가워요.", ask: "당신은 어때요?", react: "그렇군요, 공감돼요." };
 
@@ -94,14 +96,21 @@ export function replyAsPersona(profile: MockProfile, userText: string, turn: num
   return { text: fallbacks[turn % fallbacks.length] };
 }
 
-/** 실제 대화 단계에서 상대 응답 시뮬레이션 (데모 전용) */
-export function simulatePartnerReply(profile: MockProfile, _userText: string, count: number): string {
+/**
+ * 실제 대화 단계에서 상대 응답 시뮬레이션 (데모 전용)
+ * direct: 설문 실험 B그룹처럼 토키 대화 없이 프로필만 보고 바로 시작한 방. 토키 이야기를 꺼내지 않는다.
+ */
+export function simulatePartnerReply(profile: MockProfile, _userText: string, count: number, direct = false): string {
   if (count === 0) {
-    return `안녕하세요, ${josa(profile.nickname, '이에요', '예요')}! 제 AI 토키랑 나눈 이야기 저도 방금 봤어요. 실제로도 반가워요 🙂`;
+    return direct
+      ? `안녕하세요, ${josa(profile.nickname, '이에요', '예요')}! 프로필 보고 먼저 말 걸어 주셔서 반가워요.`
+      : `안녕하세요, ${josa(profile.nickname, '이에요', '예요')}! 제 AI 토키랑 나눈 이야기 저도 방금 봤어요. 실제로도 반가워요 🙂`;
   }
   const lines = [
     '오 그렇군요! 저도 비슷한 생각을 한 적 있어요.',
-    '토키가 한 말이랑 제 실제 생각은 조금 다를 수도 있어요 ㅎㅎ 직접 이야기하니까 더 좋네요.',
+    direct
+      ? '프로필로만 봤을 때보다 직접 이야기하니까 더 좋네요.'
+      : '토키가 한 말이랑 제 실제 생각은 조금 다를 수도 있어요 ㅎㅎ 직접 이야기하니까 더 좋네요.',
     '그 얘기 더 듣고 싶어요. 요즘 제일 즐거운 일은 뭐예요?',
     '좋아요, 우리 천천히 알아가 봐요.',
   ];

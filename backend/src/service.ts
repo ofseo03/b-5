@@ -1,11 +1,10 @@
 import { EventEmitter } from 'node:events';
 import { RuleError, type Answer, type Message, type NewModerationFlag, type Room, type User } from './domain/model.js';
-import { MAX_PERSONA_TURNS, simulatePartnerReply, splitBubbles } from './domain/personaChat.js';
-import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
+import { MAX_PERSONA_TURNS, PERSONA_MESSAGE_MAX, simulatePartnerReply, splitBubbles } from './domain/personaChat.js';
+import { QUESTIONS } from './domain/questions.js';
 import { introFromCard } from './domain/intro.js';
-import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendToCard, appendWithin, type Refinement } from './domain/refine.js';
+import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendWithin, isCardFull, type Refinement } from './domain/refine.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
-import { hasAssertiveLabel } from './domain/safety.js';
 import { isPhotoFor } from './domain/photos.js';
 import { GENDERS, type Gender, type MockProfile, type Question } from './domain/types.js';
 import { canSee, canSeeRoom } from './domain/visibility.js';
@@ -14,6 +13,19 @@ import type { PersonaEngine } from './persona/engine.js';
 import { LoginLimiter } from './loginLimiter.js';
 import type { Moderator } from './moderation.js';
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './password.js';
+import {
+  SURVEY_MATCH_LIMIT,
+  assignStudyGroup,
+  dueSurveyPhases,
+  normalizeAnswers,
+  rangeStart,
+  summarizeSurvey,
+  type StudyGroup,
+  type SurveyAnswerInput,
+  type SurveyPhase,
+  type SurveyRange,
+  type SurveySummary,
+} from './domain/survey.js';
 import type { OnboardingDraft, Store } from './store/store.js';
 
 
@@ -97,6 +109,11 @@ export const DEFAULT_OPENER = '안녕하세요! 만나서 반가워요 🙂';
 export interface ServiceOptions {
   /** 가상 프로필 상대의 실제 대화 응답 지연 (데모). 0이면 요청 안에서 바로 답한다 */
   mockReplyDelayMs?: number;
+  /**
+   * 가상 프로필이 실제 대화 요청을 읽고 수락하기까지 걸리는 시간 (데모).
+   * 수락 전에는 실제 대화가 시작되지 않는다. 기본은 응답 지연의 2배, 0이면 요청 안에서 바로 수락한다
+   */
+  mockAcceptDelayMs?: number;
   /** 하루에 넘길 수 있는 프로필 수 (Yes·No 모두). 0이면 제한 없음 */
   dailySwipeLimit?: number;
   /** 현재 시각 (테스트용) */
@@ -106,7 +123,23 @@ export interface ServiceOptions {
   /** 로그인 시도 제한: window 안에 이만큼 틀리면 잠시 막는다 (기본 5번 / 15분) */
   loginMaxAttempts?: number;
   loginWindowMs?: number;
+  /** 설문 실험 그룹 배정 (테스트용). 없으면 50:50 무작위 */
+  assignGroup?: () => StudyGroup;
 }
+
+/** 설문 상태: 이 매칭에서 지금 띄울 단계 */
+export interface SurveyStatus {
+  group: StudyGroup | null;
+  /** 이 매칭이 설문 대상인지 (실험 그룹이 있고, 내가 연 처음 3번의 매칭) */
+  eligible: boolean;
+  /** 아직 저장하지 않았고 지금 띄울 수 있는 단계 */
+  due: SurveyPhase[];
+  /** 실제 대화에서 오간 메시지 수 (후속 설문 기준: 10개) */
+  realMessageCount: number;
+}
+
+/** B그룹(비교군) 방에 띄우는 안내: 토키 없이 바로 실제 대화를 요청했다 */
+const DIRECT_NOTICE = '프로필을 보고 바로 실제 대화를 요청했어요. 상대가 수락하면 이 방에서 대화가 시작돼요.';
 
 export interface DailyQuota {
   limit: number;
@@ -122,8 +155,10 @@ export function kstDay(date: Date): string {
 export class BFiveService {
   readonly events = new EventEmitter();
   private loginLimiter: LoginLimiter;
-  /** 아직 끝나지 않은 조정 검사 */
-  private moderationJobs = new Set<Promise<void>>();
+  /** 아직 끝나지 않은 백그라운드 작업 (조정 검사, 토키 대화에서 배우기) */
+  private backgroundJobs = new Set<Promise<void>>();
+  /** 사용자별 '토키 대화에서 배우기' 작업 줄 (한 사람의 카드에는 한 번에 하나씩, 들어온 순서대로 덧붙인다) */
+  private learnQueues = new Map<string, Promise<void>>();
 
   constructor(
     readonly store: Store,
@@ -163,7 +198,9 @@ export class BFiveService {
     }
     const passwordHash = await hashPassword(password);
     try {
-      return await this.store.createUser(name, photo, passwordHash, gender as Gender);
+      // 설문 실험: 새로 가입하는 사람을 A(토키 먼저)·B(바로 실제 대화)로 50:50 무작위 배정한다
+      const group = (this.options.assignGroup ?? assignStudyGroup)();
+      return await this.store.createUser(name, photo, passwordHash, gender as Gender, group);
     } catch (err) {
       // 가상 프로필이 쓰는 이름이거나, 같은 이름으로 동시에 가입한 경우 (닉네임 고유 제약)
       if (err instanceof RuleError && /users_nickname_unique|nickname already taken/.test(err.message)) {
@@ -266,9 +303,9 @@ export class BFiveService {
     if (!section) throw new HttpError(422, 'invalid_answer', '알 수 없는 질문이에요.');
     draft.answers.push(answer);
 
-    // 꼬리 질문은 횟수 제한을 넘기면 더 못 하고, 꼬리 질문의 답변에는 또 꼬리 질문을 하지 않는다
+    // 꼬리 질문은 가입 질문마다 1개: 꼬리 질문의 답변에는 또 꼬리 질문을 하지 않는다 (전체 개수는 제한하지 않는다)
     const isFollowUpAnswer = /_more$/.test(answer.questionId);
-    const allowFollowUp = !isFollowUpAnswer && draft.followUpsUsed < MAX_FOLLOW_UPS;
+    const allowFollowUp = !isFollowUpAnswer;
 
     // 꼬리 질문이 다른 가입 질문과 겹치지 않게 다른 질문들을 함께 넘긴다
     const mainId = answer.questionId.replace(/_more$/, '');
@@ -386,11 +423,9 @@ export class BFiveService {
     } catch (err) {
       throw new HttpError(503, 'card_writer_failed', err instanceof Error ? err.message : '토키 카드 작성에 실패했어요.');
     }
-    // 단정 표현은 카드에 넣지 않는다
-    const added = (result.kind === 'section' ? [result.content].flat() : [])
-      .map((x) => String(x).trim())
-      .filter((x) => x && !hasAssertiveLabel(x));
-    await this.store.answerRefinement(user.id, pending.turn, text.trim(), appendToCard(card, pending.section, added));
+    const added = (result.kind === 'section' ? [result.content].flat() : []).map((x) => String(x).trim()).filter(Boolean);
+    // 저장하는 시점의 카드에 덧붙인다 (그사이 토키 대화에서 배운 내용을 덮어쓰지 않게)
+    await this.store.answerRefinement(user.id, pending.turn, text.trim(), pending.section, added);
     return refineState(await this.store.listRefinements(user.id));
   }
 
@@ -422,14 +457,48 @@ export class BFiveService {
       .then(async (result) => {
         if (result.flagged) await this.store.addModerationFlag({ ...flag, categories: result.categories });
       })
-      .catch((err) => console.warn('[moderation] check failed:', err instanceof Error ? err.message : err))
-      .finally(() => this.moderationJobs.delete(job));
-    this.moderationJobs.add(job);
+      .catch((err) => console.warn('[moderation] check failed:', err instanceof Error ? err.message : err));
+    this.track(job);
   }
 
-  /** 진행 중인 조정 검사가 끝날 때까지 기다린다 (서버 종료·테스트용) */
-  async moderationIdle(): Promise<void> {
-    await Promise.all([...this.moderationJobs]);
+  /** 백그라운드 작업을 기록해 둔다 (끝나면 지운다) */
+  private track(job: Promise<void>) {
+    this.backgroundJobs.add(job);
+    void job.finally(() => this.backgroundJobs.delete(job));
+  }
+
+  /** 진행 중인 백그라운드 작업(조정 검사, 토키 대화에서 배우기)이 끝날 때까지 기다린다 (서버 종료·테스트용) */
+  async backgroundIdle(): Promise<void> {
+    while (this.backgroundJobs.size) await Promise.all([...this.backgroundJobs]);
+  }
+
+  // ---------------------------------------------------------------- learn from chat
+  /**
+   * 토키 대화에서 배우기: 상대 토키와 나눈 대화에서 내가 쓴 메시지를 읽고, 새로 드러난 내 이야기를 내 토키 카드에 덧붙인다.
+   * 응답을 기다리지 않는 백그라운드 작업이라 채팅에는 영향이 없다 (실패해도 로그만 남긴다).
+   * 기존 카드 내용은 지우거나 바꾸지 않고, 구체화 대화와 같은 섹션 한도(REFINE_LIMITS) 안에서만 덧붙인다.
+   * 결과는 화면·API 응답에 담지 않는다 (카드는 본인에게 보여 주지 않는다).
+   */
+  private learnFromChat(userId: string, history: { from: 'user' | 'persona'; text: string }[], message: string) {
+    if (!this.cardWriter.ready) return;
+    const partnerLine = [...history].reverse().find((t) => t.from === 'persona')?.text ?? null;
+    const earlier = history.filter((t) => t.from === 'user').map((t) => t.text);
+    const run = async () => {
+      const persona = await this.store.getPersona(userId);
+      if (!persona) return;
+      const { intro: _intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
+      if (isCardFull(card)) return;
+      const raw = await this.cardWriter.learnFromChat({ card, partnerLine, message, earlier });
+      if (Object.keys(raw).length) await this.store.appendToPersona(userId, raw);
+    };
+    const job = (this.learnQueues.get(userId) ?? Promise.resolve())
+      .then(run)
+      .catch((err) => console.warn('[learn] card update failed:', err instanceof Error ? err.message : err));
+    this.learnQueues.set(userId, job);
+    void job.then(() => {
+      if (this.learnQueues.get(userId) === job) this.learnQueues.delete(userId);
+    });
+    this.track(job);
   }
 
   // ---------------------------------------------------------------- explore
@@ -466,6 +535,11 @@ export class BFiveService {
     const existing = await this.store.findOpenRoom(user.id, target.id);
     if (existing) return existing;
     const room = await this.store.createRoom(user.id, target.id);
+    if (user.group === 'B') {
+      // 설문 실험 B그룹(비교군): 토키 없이 프로필만 보고 같은 방에서 바로 실제 대화를 요청한다
+      await this.store.addMessage({ roomId: room.id, senderType: 'system', phase: 'persona', kind: 'notice', audienceId: user.id, body: DIRECT_NOTICE });
+      return (await this.requestRealChat(user, room.id)).room;
+    }
     await this.store.addMessage({
       roomId: room.id,
       senderType: 'system',
@@ -528,6 +602,12 @@ export class BFiveService {
 
     if (room.mode === 'persona') {
       if (room.initiatorId !== user.id) throw new HttpError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      // 상대 토키에게는 짧게: 한 번에 PERSONA_MESSAGE_MAX자까지 (실제 대화는 MESSAGE_MAX자)
+      if (body.length > PERSONA_MESSAGE_MAX) {
+        throw new HttpError(422, 'invalid_message', `AI 토키에게는 한 번에 ${PERSONA_MESSAGE_MAX}자까지 보낼 수 있어요.`);
+      }
+      // B그룹(비교군)은 토키 없이 실제 대화만 한다
+      if (user.group === 'B') throw new HttpError(403, 'toki_unavailable', '상대가 수락하면 이 방에서 실제 대화를 시작할 수 있어요.');
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new HttpError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }
@@ -541,6 +621,8 @@ export class BFiveService {
       const mine = await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'persona', body });
       created.push(mine);
       this.moderate({ userId: user.id, roomId: room.id, messageId: mine.id, source: 'message' }, body);
+      // 내가 쓴 메시지에서 드러난 내 이야기를 내 토키 카드에 덧붙인다 (백그라운드, 답장을 기다리지 않는다)
+      this.learnFromChat(user.id, history, body);
 
       const reply = await this.engine.reply({ profile, history, userText: body, turn });
       // 문서 원문이 있는 토키는 그 사람처럼 짧은 말을 여러 번 나눠 보낸다 (줄마다 말풍선 하나)
@@ -575,8 +657,8 @@ export class BFiveService {
 
   /**
    * '대화하기': initiator가 실제 대화를 요청한다. partner는 그동안의 토키 대화를 보고 수락·거절을 정한다.
-   * 같은 방에서 partner가 수락하면 시작된다.
-   * 가상 프로필은 바로 수락한다 (데모).
+   * 같은 방에서 partner가 수락(동의)해야만 실제 대화가 시작된다. 요청만으로는 시작되지 않는다.
+   * 가상 프로필(데모)도 같은 절차를 거친다: 요청을 받고 잠시 뒤 수락한다 (scheduleMockConsent).
    */
   requestRealChat(user: User, roomId: string): Promise<{ room: Room; messages: Message[] }> {
     return this.inRoom(roomId, () => this.requestRealChatNow(user, roomId));
@@ -590,13 +672,12 @@ export class BFiveService {
     }
     const requested = await this.store.requestRealChat(before.id, user.id);
     const partner = await this.store.getUser(requested.partnerId);
-    if (partner?.isMock) {
-      await this.beginRealChat(requested, partner.id);
-      await this.maybeSimulatePartner((await this.store.getRoom(requested.id))!, user, '');
-    } else if (!before.realRequestedAt) {
+    if (!before.realRequestedAt) {
       // 상대 목록에 요청이 나타나도록 알린다 (이때부터 상대도 토키 대화를 볼 수 있다)
       for (const id of [requested.initiatorId, requested.partnerId]) this.emit({ type: 'room', userId: id, room: requested });
     }
+    // 가상 프로필도 바로 시작하지 않고, 요청을 읽고 수락(동의)한 뒤에 실제 대화로 넘어간다
+    if (partner?.isMock) await this.scheduleMockConsent(requested.id, user, partner.id);
     const room = (await this.store.getRoom(requested.id))!;
     return { room, messages: await this.store.visibleMessages(room.id, user.id) };
   }
@@ -712,6 +793,58 @@ export class BFiveService {
     await this.blockAndClose(user.id, target.id);
   }
 
+  // ---------------------------------------------------------------- 설문 (불확실성 감소 이론, A/B 실험)
+  /** 이 매칭에서 지금 띄울 설문 단계 */
+  async surveyStatus(user: User, roomId: string): Promise<SurveyStatus> {
+    const room = await this.requireRoom(user, roomId);
+    const group = user.group ?? null;
+    const isInitiator = room.initiatorId === user.id;
+    const [matchIndex, recorded, realMessageCount] = await Promise.all([
+      this.store.matchIndex(room.id),
+      this.store.listSurveyPhases(user.id, room.id),
+      this.store.realMessageCount(room.id),
+    ]);
+    const eligible = Boolean(group) && isInitiator && matchIndex < SURVEY_MATCH_LIMIT;
+    return {
+      group,
+      eligible,
+      due: dueSurveyPhases({ group, matchIndex, isInitiator, recorded, room, realMessageCount }),
+      realMessageCount,
+    };
+  }
+
+  /** 설문 응답(또는 건너뛰기) 저장. 지금 띄울 수 없는 단계면 409 */
+  async submitSurvey(user: User, roomId: string, input: SurveyAnswerInput): Promise<SurveyStatus> {
+    const status = await this.surveyStatus(user, roomId);
+    if (!status.group || !status.due.includes(input.phase)) {
+      throw new HttpError(409, 'survey_not_due', '지금은 이 설문에 답할 수 없어요.');
+    }
+    const normalized = normalizeAnswers(input);
+    if ('error' in normalized) throw new HttpError(422, 'invalid_survey', normalized.error);
+    try {
+      await this.store.addSurveyResponse({
+        userId: user.id,
+        matchId: roomId,
+        group: status.group,
+        phase: input.phase,
+        ...normalized.scores,
+        skipped: input.skipped,
+      });
+    } catch (err) {
+      // 같은 단계를 동시에 두 번 보낸 경우 (예: 버튼 두 번 누름)
+      if (err instanceof RuleError && err.code === 'survey_duplicate') throw new HttpError(409, 'survey_not_due', '이미 답한 설문이에요.');
+      throw err;
+    }
+    return this.surveyStatus(user, roomId);
+  }
+
+  /** 관리자 화면용 설문 집계 (기간: 최근 7일 / 30일 / 전체) */
+  async surveySummary(range: SurveyRange): Promise<SurveySummary> {
+    const since = rangeStart(range, this.options.now?.() ?? new Date());
+    const [rows, matches] = await Promise.all([this.store.listSurveyResponses(since), this.store.listMatchMessageCounts(since)]);
+    return summarizeSurvey(range, since, rows, matches);
+  }
+
   async listRooms(user: User) {
     const rooms = await this.store.listRooms(user.id);
     return rooms.filter((r) => canSeeRoom(r, user.id));
@@ -743,6 +876,27 @@ export class BFiveService {
     }
   }
 
+  /**
+   * 데모: 가상 프로필이 실제 대화 요청에 동의(수락)한다.
+   * 지연 시간 뒤에 방이 아직 열려 있고, 요청 상태(토키 대화 중 + 요청됨)일 때만 수락한다.
+   * 그사이 방을 나갔거나 차단했으면 아무것도 하지 않는다.
+   */
+  private async scheduleMockConsent(roomId: string, initiator: User, partnerId: string) {
+    const accept = async () => {
+      try {
+        const room = await this.store.getRoom(roomId);
+        if (!room || room.closedAt || room.mode === 'real' || !room.realRequestedAt) return;
+        const started = await this.beginRealChat(room, partnerId);
+        await this.maybeSimulatePartner(started, initiator, '');
+      } catch (err) {
+        if (!(err instanceof RuleError)) console.warn('[demo] mock consent failed', err);
+      }
+    };
+    const delay = this.options.mockAcceptDelayMs ?? (this.options.mockReplyDelayMs ?? 1200) * 2;
+    if (delay <= 0) await accept();
+    else setTimeout(() => void this.inRoom(roomId, accept), delay).unref?.();
+  }
+
   /** 데모: 상대가 가상 프로필이면 실제 상대 응답을 시뮬레이션한다 */
   private async maybeSimulatePartner(room: Room, sender: User, text: string) {
     const otherId = room.initiatorId === sender.id ? room.partnerId : room.initiatorId;
@@ -758,7 +912,8 @@ export class BFiveService {
           senderType: 'user',
           senderUserId: other.id,
           phase: 'real',
-          body: simulatePartnerReply(profile, text, count),
+          // B그룹(토키 없이 바로 대화)이 연 방이면 토키 이야기를 꺼내지 않는다
+          body: simulatePartnerReply(profile, text, count, room.initiatorId === sender.id && sender.group === 'B'),
         });
         await this.broadcast(room, [m]);
       } catch (err) {

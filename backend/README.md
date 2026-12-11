@@ -27,6 +27,7 @@ npm run dev
 | `CORS_ORIGIN` | 허용할 프론트엔드 주소. 쉼표로 여러 개 | `*` |
 | `OPENAI_API_KEY` | 있으면 채팅 메시지와 토키 첫마디를 OpenAI Moderation API로 확인해 위험·욕설 표현에 플래그를 남긴다. 없으면 확인하지 않는다 | 없음 |
 | `MODERATION_MODEL` | Moderation 모델 | `omni-moderation-latest` |
+| `ADMIN_PASSWORD` | 관리자 모드 비밀번호 (4자 이상). 설문 결과 API `GET /api/admin/survey/summary`를 `X-Admin-Password` 헤더로 열 때 쓴다. 없거나 4자보다 짧으면 관리자 API가 열리지 않는다 (404) | 없음 |
 
 PostgreSQL을 쓸 때는 `database/`(데이터베이스 브랜치)의 마이그레이션과 시드를 먼저 적용하세요. 가상 프로필(홍길동 등)은 서버 코드가 아니라 DB에 있습니다 (`npm run seed`).
 
@@ -62,7 +63,7 @@ src/
 | 메서드 · 경로 | 설명 |
 | --- | --- |
 | `GET /api/health` | `{ ok: true }` |
-| `GET /api/meta` | `animals`(사진이 없는 이전 가입자용), `photoCount`(성별마다 고를 수 있는 사진 수, 30), `questions`(자유 서술 6개), `maxFollowUps`, `maxPersonaTurns`, `maxOpenerLength`, `safetyTips`, `reportReasons` |
+| `GET /api/meta` | `animals`(사진이 없는 이전 가입자용), `photoCount`(성별마다 고를 수 있는 사진 수, 30), `questions`(자유 서술 6개), `maxPersonaTurns`, `maxOpenerLength`, `safetyTips`, `reportReasons` |
 | `POST /api/users` | `{ nickname, photo, password, gender }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID). `gender`는 `male`/`female`(없거나 다른 값이면 422 `invalid_gender`)이고, 추천은 반대 성별만 보여 준다. `photo`는 고른 성별의 사람 캐릭터 사진 경로(남성 `/profiles/M01.webp`~`M30`, 여성 `F01`~`F30`, 아니면 422 `invalid_photo`). 동물 캐릭터는 받지 않고 `user.animal`은 `null`이다. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
 | `POST /api/auth/login` | `{ nickname, password }` → `{ user, token }`. 틀리면 401 `invalid_credentials`. 같은 닉네임으로 15분 안에 5번 틀리면 429 `too_many_attempts` (`details.retryAfterSeconds`) |
 | `PUT /api/me/password` | `{ currentPassword, newPassword }` → `{ token }` (지금 기기용 새 토큰, 다른 기기는 로그아웃 — 이후 401 `session_expired`). 지금 비밀번호가 틀리면 403 `wrong_password`(로그아웃되지 않게 401 대신), 정책 위반 422 `invalid_password`, 같은 비밀번호 422 `same_password` |
@@ -70,7 +71,7 @@ src/
 | `PUT /api/me/opener` | `{ text }` → `{ hasOpener: true }`. 내 토키가 상대에게 건넬 첫마디(1~80자, 아니면 422 `invalid_opener`). 카드가 없으면 409 `persona_required` |
 | `DELETE /api/me` | 내 데이터 모두 삭제 |
 | `GET /api/me/onboarding` | 진행 상태. `{ draft: null, nextQuestion }` (시작 전) 또는 `{ draft: { answered, followUpsUsed }, nextQuestion \| followUp }` |
-| `POST /api/me/onboarding/answer` | `{ answer: { questionId, text } }` → `{ step: 'question', nextQuestion }` / `{ step: 'followUp', followUp: { questionId, text } }` / `{ step: 'done' }` (완성된 카드는 응답에 담지 않는다). 질문 순서대로 하나씩, 꼬리 질문은 `<질문id>_more`로 최대 2개. 카드 작성 실패는 503 `card_writer_failed` |
+| `POST /api/me/onboarding/answer` | `{ answer: { questionId, text } }` → `{ step: 'question', nextQuestion }` / `{ step: 'followUp', followUp: { questionId, text } }` / `{ step: 'done' }` (완성된 카드는 응답에 담지 않는다). 질문 순서대로 하나씩, 꼬리 질문은 `<질문id>_more`로 질문마다 최대 1개 (전체 개수 제한 없음). 카드 작성 실패는 503 `card_writer_failed` |
 | `GET /api/me/refine` | 토키 구체화 대화 진행 상태 `{ turns, maxTurns: 5, question: { text } \| null }`. 카드가 없으면 409 `persona_required` |
 | `POST /api/me/refine/question` | 다음 추가 질문 → 진행 상태. 질문은 카드 작성기(LLM)가 지금 카드를 보고 정한다. 답하지 않은 질문이 있으면 그 질문을 다시 준다. 5회를 모두 썼으면 409 `refine_limit` |
 | `POST /api/me/refine/answer` | `{ text }` → 진행 상태. 답변에서 새로 드러난 내용만 카드에 덧붙인다(기존 내용은 그대로). 응답에 카드는 없다. 질문 없이 답하면 409 `refine_no_question` |
@@ -79,8 +80,8 @@ src/
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
 | `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화를 요청받았거나 시작된 방만 보임) |
 | `GET /api/rooms/:id` | `{ room, messages }` — 공개 규칙을 적용한 메시지 |
-| `POST /api/rooms/:id/messages` | `{ text }` → 201 `{ room, messages }` (새로 생긴 메시지들). 모의 대화 5회 초과 409 `persona_turn_limit`. 내용으로 메시지를 막지 않는다 |
-| `POST /api/rooms/:id/switch` | '대화하기' = 실제 대화 **요청** (initiator만) → `{ room, messages, safetyTips }`. `room.realRequestedAt`이 채워지고, 상대 목록에 요청이 나타나며, 상대도 지금까지의 토키 대화를 볼 수 있다. 가상 프로필은 바로 수락해 `mode: 'real'` |
+| `POST /api/rooms/:id/messages` | `{ text }` → 201 `{ room, messages }` (새로 생긴 메시지들). 모의 대화 5회 초과 409 `persona_turn_limit`. 길이: AI 토키에게는 1~150자, 실제 대화는 1~300자 (넘으면 422 `invalid_message`). 내용으로 메시지를 막지 않는다 |
+| `POST /api/rooms/:id/switch` | '대화하기' = 실제 대화 **요청** (initiator만) → `{ room, messages, safetyTips }`. `room.realRequestedAt`이 채워지고, 상대 목록에 요청이 나타나며, 상대도 지금까지의 토키 대화를 볼 수 있다. 이 응답의 `room.mode`는 아직 `'persona'`이며, 상대가 수락해야 `'real'`이 된다. 가상 프로필도 바로 넘어가지 않고 잠시 뒤(`mockAcceptDelayMs`, 기본 `mockReplyDelayMs`×2) 수락하며, 그 전에 방을 나가면 수락하지 않는다 |
 | `POST /api/rooms/:id/accept` | 요청을 받은 사람(partner)이 수락 → 같은 방에서 실제 대화 시작 `{ room, messages, safetyTips }`. 요청이 없으면 409 `real_not_requested` |
 | `POST /api/rooms/:id/decline` | partner가 거절 → 204, 방이 닫힌다 (요청한 쪽에는 나간 방과 같게 410) |
 | `POST /api/rooms/:id/leave` | 방 나가기 |
@@ -88,6 +89,9 @@ src/
 | `GET /api/blocks` | 내가 차단한 사람 `{ items: [{ profile, blockedAt }] }` (최근 순) |
 | `DELETE /api/blocks/:targetId` | 차단 풀기 → 204. 다시 추천에 나올 수 있다 (상대도 나를 차단했다면 그대로). 닫힌 대화방은 다시 열리지 않는다 |
 | `POST /api/reports` | `{ targetId, roomId?, reason, detail? }` → `{ blocked: true }`. 사유는 `/api/meta`의 `reportReasons`. 신고하면 차단도 된다 |
+| `GET /api/rooms/:id/survey` | 이 방(매치)의 설문 상태 `{ group, matchIndex, due: ['pre'\|'post'\|'followup'], recorded, realMessageCount }`. `due`가 지금 띄울 설문 |
+| `POST /api/rooms/:id/survey` | `{ phase, skipped?, q1?, q2?, q3?, q4? }` (1~5 정수) → 201 설문 상태. 단계에 없는 문항은 null로 저장. 지금 띄울 단계가 아니면 409 `survey_not_due`, 이미 답했으면 409 `survey_duplicate`, 문항이 빠지거나 남으면 422 `invalid_survey` |
+| `GET /api/admin/survey/summary?range=7d\|30d\|all` | 관리자 모드: 로그인 + `X-Admin-Password`. 집계만 돌려준다: `prePost`, `postByGroup`, `followupQ4`, `messages`(그룹별 평균 실제 대화 메시지 수), `responses`(단계별 응답·건너뛰기 비율), `turnsEffect`(A그룹 post를 토키 대화 횟수 0~5회로 묶은 평균 `buckets`와, 대화 횟수와 세 문항 평균의 피어슨 상관계수 `trend: { r, n }`). 로그인하지 않으면 401, 비밀번호가 틀리면 403 `wrong_admin_password`, 한 사람 15분에 5번(서버 전체 30번) 틀리면 429 `too_many_attempts` |
 | `WS /ws?token=` | 서버 → 클라이언트 이벤트: `message`, `room` |
 
 메시지 형식: `{ id, roomId, sender: 'me'|'partner'|'persona'|'system', text, phase: 'persona'|'real', kind?, ownerOnly, createdAt }` (보는 사람 기준).
@@ -96,9 +100,10 @@ src/
 - **토키 모의 대화:** 관심(Yes)을 보낸 사람만, 최대 5회. 5회째에는 본인 전용 안내를 붙입니다.
 - **토키 첫마디:** 가입 질문을 마친 뒤 본인이 쓴다(1~80자). 방이 열리면 상대의 AI 토키가 이 말로 먼저 말을 건다. 모의 대화 5회에는 들어가지 않는다.
 - **위험·욕설 표현:** 개인정보·상담성 질문을 정규식으로 걸러 막거나 안내를 끼워 넣지 않는다. `OPENAI_API_KEY`가 있으면 채팅 메시지(토키 대화·실제 대화)와 첫마디를 OpenAI Moderation API로 확인하고, 걸리면 `moderation_flags`에 기록한다(보낸 사람·방·메시지·분류). DB 트리거가 그 사람의 `personas.flag_count`를 올린다. 확인은 응답을 기다리지 않고 뒤에서 하며, 메시지를 막지 않고, 플래그는 API 응답에 담지 않는다. 확인에 실패하면 플래그 없이 넘어간다.
-- **실제 대화 요청:** '대화하기'는 요청을 보내고, 상대가 수락해야 같은 방에서 실제 대화가 시작됩니다. 요청을 받은 상대에게는 방이 목록에 보이고, 수락하기 전에도 지금까지의 토키 대화를 읽을 수 있습니다 (대화를 보고 수락·거절).
+- **실제 대화 요청(상대 동의):** '대화하기'는 요청을 보내고, 상대가 수락해야만 같은 방에서 실제 대화가 시작됩니다. 수락 전에 보낸 메시지는 실제 상대가 아니라 토키에게 갑니다. 가상 프로필도 같은 절차(요청 → 잠시 뒤 수락)를 거칩니다. 요청을 받은 상대에게는 방이 목록에 보이고, 수락하기 전에도 지금까지의 토키 대화를 읽을 수 있습니다 (대화를 보고 수락·거절).
 - **처리 순서:** 한 방의 메시지 보내기와 실제 대화 시작은 들어온 순서대로 하나씩 처리합니다 (서버 한 대 기준). AI 토키의 답장을 기다리는 중에 '대화하기'가 들어오면, 그 답장을 저장한 뒤에 넘어갑니다.
 - **공개 규칙:** 실제 대화 요청 전에는 상대에게 방의 존재도, 메시지도 보이지 않습니다. 요청한 뒤에는 같은 방의 토키 대화가 상대에게도 보입니다. 본인 전용 안내는 계속 비공개입니다. REST 응답과 WebSocket 모두 같은 규칙(`domain/visibility.ts`)을 따릅니다.
+- **설문 A/B 실험:** 가입할 때 `group`(A/B)을 50:50으로 정한다 (`/api/me`·가입·로그인 응답의 `user.group`). B그룹은 Yes를 누르면 토키 첫마디 없이 바로 실제 대화를 요청한다 (가상 프로필도 A그룹과 같은 동의 절차로 잠시 뒤 수락). 설문은 initiator만, 첫 3번의 매치에서만, 매치·단계마다 한 번 (`domain/survey.ts`, DB `enforce_survey_rules` 트리거와 같은 규칙).
 - **1:1 전용:** 초대·그룹·위치·공유 API는 없습니다.
 
 ### 토키 카드 작성
@@ -119,6 +124,7 @@ src/
 - 한 문장은 80자 이내로 쓰게 하므로, 목록 한도는 80자 문장 기준으로 가입 질문 4·4·3문장, 구체화 대화 뒤 6·6·5문장 분량입니다.
 - 한도를 넘기는 문장부터는 덧붙이지 않습니다. 이미 있는 문장은 자르지 않습니다.
 - 프롬프트도 한 번의 답변으로 쓸 분량을 글자 수로 알려 줍니다 (`persona/cardWriter.ts`의 `ANSWER_CHARS`): 취미 240·성격 160·가치관 240자(문장 배열), 말투·하루 80자(문장 하나). 구체화 대화에서는 목록 160자, 말투·하루 80자씩 덧붙입니다.
+- **토키 대화에서 배우기**: 상대 AI 토키와의 모의 대화에서 내가 메시지를 보내면, 서버가 응답을 기다리지 않는 백그라운드 작업으로 카드 작성기(`learnFromChat`)에 지금 카드·상대 토키의 직전 말·내 메시지·이 방에서 앞서 쓴 내 메시지(말투 자료)를 넘깁니다. 새로 드러난 내 이야기만 섹션별로 받아 덧붙입니다 (한 메시지에 섹션마다 목록 80자, 말투·하루 60자까지). 한도는 구체화 대화 뒤와 같고, 카드가 가득 차면 부르지 않습니다. 한 사람의 작업은 들어온 순서대로 하나씩 처리하고, 저장소는 저장하는 시점의 카드에 덧붙이므로(`appendToPersona`, PostgreSQL은 `FOR UPDATE`) 구체화 대화 답변과 겹쳐도 서로 덮어쓰지 않습니다. 실패하면 로그만 남기고, 실제 대화로 넘어간 뒤의 메시지는 반영하지 않습니다. 서버를 끌 때는 `backgroundIdle()`로 남은 작업을 기다립니다.
 - 꼬리 질문에 답하면 목록 섹션은 새로 드러난 문장만 뒤에 덧붙입니다 (이미 쓴 문장은 고치지 않음).
 - 꼬리 질문을 부른 처음 답변은 그 시점에 카드에 쓰이지 않습니다. 꼬리 질문에 답할 때 원래 질문·처음 답변을 함께 넘겨, 두 답변의 내용을 모두 섹션에 담습니다.
 - 한 줄 소개는 첫 번째 취미 문장을 그대로 씁니다 (`domain/intro.ts`). 예전 카드처럼 취미가 라벨이면 "카페 탐방이랑 독서를 좋아해요."처럼 만듭니다.
@@ -130,7 +136,7 @@ src/
 - 점수만 계산합니다. 카드 문장을 꺼내 공통점·차이점으로 보여 주지 않습니다 (카드는 본인에게도 상대에게도 보이지 않습니다).
 
 ### Claude API 토키
-`ANTHROPIC_API_KEY`가 있으면 `claude-sonnet-5-5`(`PERSONA_MODEL`)가 `low` effort로 짧게 답합니다. 시스템 프롬프트에 토키 카드와 역할 제한(상담·평가 금지, 카드에 없는 사실을 지어내지 않기, 개인정보·위치·외부 링크 금지, 단정 표현 금지)을 담습니다. 응답 거절에는 서버 측 fallback(`fallbacks: "default"`)을 켜 두었습니다. 그래도 거절되거나 호출이 실패하면 목업 응답으로 대신합니다.
+`ANTHROPIC_API_KEY`가 있으면 `claude-sonnet-5-5`(`PERSONA_MODEL`)가 `low` effort로 짧게 답합니다. 시스템 프롬프트에는 토키 카드와, 그 사람을 1인칭으로 흉내 내는 데 필요한 지시(카드의 말투대로 짧게 말하기, 카드에 없는 사실을 지어내지 않고 알려진 성향에 비추어 답하기, 만날 약속은 대신 정하지 않기)만 담습니다. 응답 거절에는 서버 측 fallback(`fallbacks: "default"`)을 켜 두었습니다. 그래도 거절되거나 호출이 실패하면 목업 응답으로 대신합니다.
 
 가상 프로필에 페르소나 문서 원문(`doc`, DB `personas.persona_doc`)이 있으면 카드 뒤에 통째로 싣습니다 (지금은 김선달·홍계월). 카드는 글자 수 한도에 맞춰 줄인 것이라 둘이 다르면 문서를 따르게 하고, 답의 길이·줄 나눔·되묻기도 "1~3문장" 규칙 대신 문서에 적힌 방식을 따릅니다 (문서에 길이 이야기가 없으면 1~3문장). 이 프로필의 답은 줄마다 말풍선 하나로 나눠 저장합니다(`splitBubbles`, 한 번에 최대 3개 — 모의 대화 횟수는 사용자가 보낸 메시지만 셉니다). 문서 원문은 카드처럼 API 응답에 담지 않습니다. 데모 모드(규칙 기반)는 문서를 쓰지 않습니다.
 

@@ -1582,7 +1582,18 @@ p {
 }
 .composer {
   display: flex;
+  align-items: flex-end; /* 입력창이 여러 줄로 늘어나도 전송 버튼은 아래쪽에 붙어 있다 */
   gap: 8px;
+}
+/* 여러 줄 입력창: 한 줄 높이에서 시작해 내용만큼 늘어난다 (최대 높이는 ComposerInput에서 정한다) */
+.composer__textarea {
+  display: block;
+  resize: none;
+  line-height: 1.4;
+  overflow-y: hidden;
+}
+.composer__send {
+  height: 48px; /* 한 줄 입력창과 같은 높이. 입력창이 늘어나도 아래쪽에 그대로 있다 */
 }
 .composer__input {
   flex: 1;
@@ -1656,6 +1667,7 @@ p {
   padding-left: 4px;
 }
 .bubble {
+  white-space: pre-wrap; /* Shift+Enter로 넣은 줄바꿈을 그대로 보여 준다 */
   padding: 10px 14px;
   border-radius: 18px;
   font-size: 15px;
@@ -2542,6 +2554,10 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
 .tour-edge--up {
   background: linear-gradient(to bottom, rgb(var(--primary-rgb) / 0.7), rgb(var(--primary-rgb) / 0.16) 40%, transparent 70%);
 }
+/* 둘러보기 실제 카드의 가장자리 빛: 카드·버튼 아래에 깔리고 터치는 막지 않는다 */
+.swipe-edge {
+  z-index: 0;
+}
 .tour-edge.is-flash {
   animation: tour-edge-flash 700ms var(--ease-out) both;
 }
@@ -2992,4 +3008,548 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
 .round-close:focus-visible {
   color: var(--ink);
   border-color: var(--muted);
+}
+
+/* 토키 만들기 시작 화면 (회원가입 → 로그인 뒤, 토키가 없을 때) */
+.persona-create {
+  gap: 20px;
+  padding-bottom: 150px; /* 아래 고정 버튼(hero__actions)에 안내문이 가리지 않게 */
+}
+.persona-create__head {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.persona-create__head .screen__title {
+  margin: 0;
+}
+.persona-create__list {
+  position: relative;
+  max-width: 340px;
+  color: var(--muted);
+  font-size: 14px;
+  gap: 6px;
+}
+
+/* 로그인·회원가입 화면을 옆으로 밀어 첫 화면으로 돌아갈 때: 손가락을 따라 화면이 움직인다 */
+.panel-drag {
+  touch-action: pan-y;
+}
+.panel-drag--snap {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+/* ================= 설문 바텀시트 (불확실성 감소 이론 A/B 실험) =================
+   깔끔한 설문: 장식 없이 문항·척도·완료만. 고른 칸은 글자색(ink)으로 채워 브랜드 색과 구분한다.
+   10초 안에 끝나도록 한 화면에 모든 문항을 두고, 각 칸은 44px 이상 눌림 영역. */
+.survey {
+  gap: 18px;
+  padding-top: 18px;
+}
+.survey__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.survey__heading {
+  min-width: 0;
+}
+.survey__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+.survey__lead {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.survey__time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.survey__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.survey__item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.survey__item:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+.survey__question {
+  margin: 0;
+  display: flex;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.survey__num {
+  flex: none;
+  color: var(--muted);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.survey__scale {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.survey__dot {
+  flex: 1 1 0;
+  max-width: 52px;
+  aspect-ratio: 1;
+  min-height: 44px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
+}
+.survey__dot:hover {
+  border-color: var(--muted);
+  color: var(--ink);
+}
+.survey__dot:active {
+  transform: scale(0.94);
+}
+.survey__dot:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.survey__dot.is-selected {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+.survey__ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .survey__dot {
+    transition: none;
+  }
+}
+
+/* ---------- 관리자 모드: 설문 결과 (마이 → 관리자 모드) ----------
+   깔끔한 연구용 화면: 장식 없이 카드·막대·표만. 차트 색은 검증한 두 색(A 보라, B 초록) + 중립 회색(pre)
+   (validate_palette: 다크·라이트 모두 통과, 색만으로 구분하지 않도록 막대마다 이름·값을 직접 적는다) */
+:root {
+  --chart-a: #8b78f5;
+  --chart-b: #24a878;
+  --chart-pre: #6f6a7c;
+  --chart-track: rgba(255, 255, 255, 0.05);
+}
+html[data-appearance='light'] {
+  --chart-a: #6a55e0;
+  --chart-b: #17845d;
+  --chart-pre: #a49eaf;
+  --chart-track: rgba(34, 30, 41, 0.05);
+}
+.admin {
+  gap: 14px;
+}
+.admin__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+/* '앱으로' 버튼이 좁은 화면에서 세로로 꺾이지 않게 */
+.admin__head > .btn {
+  flex: none;
+  white-space: nowrap;
+}
+.admin__eyebrow {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+.admin__title {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-top: 2px;
+}
+.admin__lead {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.admin__token {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.admin__locked-title {
+  font-size: 15px;
+  font-weight: 800;
+}
+/* 마이 화면 맨 아래의 관리자 모드 진입 (눈에 덜 띄게) */
+.admin-entry {
+  align-self: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.admin__pin {
+  letter-spacing: 0.3em;
+  font-variant-numeric: tabular-nums;
+}
+.admin__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.admin__filters .seg {
+  max-width: none;
+  flex: 1 1 220px;
+}
+/* 예시 데이터 사용 켜기/끄기 (스위치 모양 버튼) */
+.admin-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 4px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  cursor: pointer;
+}
+.admin-toggle__track {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--chip);
+  border: 1px solid var(--line);
+  transition: background-color var(--dur-fast) ease;
+  flex: none;
+}
+.admin-toggle__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) ease;
+}
+.admin-toggle.is-on .admin-toggle__track {
+  background: var(--warn-soft);
+  border-color: var(--warn-text);
+}
+.admin-toggle.is-on .admin-toggle__knob {
+  transform: translateX(18px);
+  background: var(--warn-text);
+}
+.admin-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.admin-toggle__text b {
+  margin-left: 4px;
+}
+.admin__source {
+  font-size: 12px;
+  color: var(--muted);
+}
+.admin__banner {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin__empty {
+  font-size: 13px;
+  color: var(--muted);
+}
+.admin__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.admin-card {
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.admin-card__title {
+  font-size: 15px;
+  font-weight: 800;
+}
+.admin-card__sub {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.admin-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 12px 0 4px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.admin-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.admin-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.admin-swatch--pre,
+.admin-bars__fill--pre {
+  background: var(--chart-pre);
+}
+.admin-swatch--a,
+.admin-bars__fill--a {
+  background: var(--chart-a);
+}
+.admin-swatch--b,
+.admin-bars__fill--b {
+  background: var(--chart-b);
+}
+.admin-bars {
+  margin: 14px 0 0;
+}
+.admin-bars__label {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+/* 이름 | 막대 | 값 — 축 눈금도 같은 열을 쓴다 */
+.admin-bars__row,
+.admin-bars__axis {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 8px;
+}
+.admin-bars__row + .admin-bars__row {
+  margin-top: 2px; /* 막대 사이 표면 틈 */
+}
+.admin-bars__name {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.admin-bars__track {
+  height: 14px;
+  border-radius: 4px;
+  background: var(--chart-track);
+  overflow: hidden;
+}
+.admin-bars__fill {
+  height: 100%;
+  border-radius: 0 4px 4px 0; /* 0에 붙은 쪽은 각지게, 끝만 둥글게 */
+  transition: width var(--dur-base) var(--ease-out);
+}
+.admin-bars__value {
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.admin-bars__n {
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.admin-bars__axis {
+  margin-top: 4px;
+}
+/* 축 눈금: 모두 가운데(막대) 열에 겹쳐 두고 left %로 위치를 잡는다 */
+.admin-bars__axis {
+  grid-template-areas: '. ticks .';
+}
+.admin-bars__axis span {
+  grid-area: ticks;
+  justify-self: start;
+  position: relative;
+  transform: translateX(-50%);
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* 토키 대화 횟수별 세로 막대 (0~5회). 막대는 0에서 시작하고 위쪽 끝만 둥글게 */
+.admin-turns {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+  align-items: end;
+}
+.admin-turns__col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.admin-turns__value {
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.admin-turns__track {
+  position: relative;
+  width: 100%;
+  max-width: 36px;
+  height: 120px;
+  border-radius: 4px;
+  background: var(--chart-track);
+  overflow: hidden;
+}
+.admin-turns__fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 4px 4px 0 0;
+  background: var(--chart-a);
+  transition: height var(--dur-base) var(--ease-out);
+}
+.admin-turns__label {
+  font-size: 12px;
+  font-weight: 700;
+}
+.admin-turns__n {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.admin-turns__trend {
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.admin-table--compact th,
+.admin-table--compact td {
+  padding: 7px 4px;
+  font-size: 12px;
+}
+.admin-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.admin-tile {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.admin-tile__label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.admin-tile__value {
+  margin-top: 6px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.admin-tile__unit {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.admin-tile__note {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.admin-table {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.admin-table th,
+.admin-table td {
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.admin-table th:first-child {
+  text-align: left;
+}
+.admin-table thead th {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.admin-table tbody th {
+  font-weight: 600;
+}
+.admin-table tr:last-child th,
+.admin-table tr:last-child td {
+  border-bottom: none;
+}
+@media (max-width: 360px) {
+  .admin-tiles {
+    grid-template-columns: 1fr;
+  }
 }

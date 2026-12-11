@@ -106,6 +106,24 @@ export function makeCardWriterWithFollowUp(requests?: Array<{ system?: string; m
   return new ClaudeCardWriter({ beta: { messages: { create } } } as unknown as Anthropic);
 }
 
+/** 꼬리 질문이 허용될 때마다 꼬리 질문을 반환하는 카드 작성기 (테스트용: 질문마다 1개 한도 확인) */
+export function makeCardWriterAlwaysFollowUp() {
+  const create = vi.fn().mockImplementation((req: { system?: string; messages?: Array<{ content: string }> }) => {
+    const id = req.messages?.[0]?.content?.match(/## 질문 \((\w+)\)/)?.[1];
+    if (id && req.system?.includes('꼬리 질문을 수행')) {
+      return Promise.resolve({
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: JSON.stringify({ followUp: { questionId: `${id}_more`, text: '조금 더 들려줄래요?' } }) }],
+      });
+    }
+    return Promise.resolve({
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: JSON.stringify(sectionResponseOf(sectionOfRequest(req))) }],
+    });
+  });
+  return new ClaudeCardWriter({ beta: { messages: { create } } } as unknown as Anthropic);
+}
+
 /** 온보딩 답변 하나를 제출한다 */
 export function answerOnboarding(app: Express, auth: Record<string, string>, answer: { questionId: string; text: string }) {
   return request(app).post('/api/me/onboarding/answer').set(auth).send({ answer });

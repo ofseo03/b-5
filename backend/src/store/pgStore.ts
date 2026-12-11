@@ -3,8 +3,9 @@ import { RuleError, type Answer, type Message, type NewMessage, type NewModerati
 import { introFromCard } from '../domain/intro.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
-import type { CardSection, Refinement } from '../domain/refine.js';
+import { appendAllToCard, type CardAdditions, type CardSection, type Refinement } from '../domain/refine.js';
 import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
+import type { MatchMessageCount, StudyGroup, SurveyPhase, SurveyResponse } from '../domain/survey.js';
 import type { OnboardingDraft, Store } from './store.js';
 
 /**
@@ -26,10 +27,10 @@ export class PgStore implements Store {
     }
   }
 
-  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender) {
+  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender, group: StudyGroup | null = null) {
     const { rows } = await this.q(
-      'INSERT INTO users (nickname, photo, password_hash, gender) VALUES ($1, $2, $3, $4) RETURNING *',
-      [nickname, photo, passwordHash, gender],
+      'INSERT INTO users (nickname, photo, password_hash, gender, "group") VALUES ($1, $2, $3, $4, $5) RETURNING *',
+      [nickname, photo, passwordHash, gender, group],
     );
     return toUser(rows[0]);
   }
@@ -130,21 +131,42 @@ export class PgStore implements Store {
     return { turn: rows[0].turn, section, question, answer: null };
   }
 
-  async answerRefinement(userId: string, turn: number, answer: string, card: PersonaCard) {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+  async answerRefinement(userId: string, turn: number, answer: string, section: CardSection, added: string[]) {
+    await this.appendInTransaction(userId, { [section]: added }, async (client) => {
       const { rowCount } = await client.query(
         `UPDATE persona_refinements SET answer_text = $3, answered_at = now()
          WHERE user_id = $1 AND turn = $2 AND answer_text IS NULL`,
         [userId, turn, answer],
       );
       if (!rowCount) throw new RuleError('invalid', 'no pending refine question');
-      await client.query(
-        `UPDATE personas SET personality = $2, tone = $3, hobbies = $4, "values" = $5, ideal = $6, updated_at = now()
-         WHERE user_id = $1`,
-        [userId, card.personality, card.tone, card.hobbies, card.values, card.ideal],
+    });
+  }
+
+  async appendToPersona(userId: string, additions: CardAdditions) {
+    await this.appendInTransaction(userId, additions);
+  }
+
+  /**
+   * 카드 행을 잠그고(FOR UPDATE) 그 시점의 카드에 새 내용을 덧붙여 저장한다.
+   * 구체화 대화와 토키 대화에서 배우기가 동시에 덧붙여도 서로의 내용을 덮어쓰지 않는다.
+   */
+  private async appendInTransaction(userId: string, additions: CardAdditions, before?: (client: pg.PoolClient) => Promise<void>) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await before?.(client);
+      const { rows } = await client.query(
+        'SELECT personality, tone, hobbies, "values", ideal FROM personas WHERE user_id = $1 FOR UPDATE',
+        [userId],
       );
+      if (rows[0]) {
+        const card = appendAllToCard(rows[0] as PersonaCard, additions);
+        await client.query(
+          `UPDATE personas SET personality = $2, tone = $3, hobbies = $4, "values" = $5, ideal = $6, updated_at = now()
+           WHERE user_id = $1`,
+          [userId, card.personality, card.tone, card.hobbies, card.values, card.ideal],
+        );
+      }
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK');
@@ -368,6 +390,72 @@ export class PgStore implements Store {
     ]);
   }
 
+  // ---------------------------------------------------------------- 설문 (규칙은 DB 트리거 enforce_survey_rules)
+  async matchIndex(roomId: string) {
+    const { rows } = await this.q<{ i: number | null }>('SELECT survey_match_index($1) AS i', [roomId]);
+    return rows[0]?.i ?? 0;
+  }
+
+  async realMessageCount(roomId: string) {
+    const { rows } = await this.q<{ n: string }>('SELECT real_message_count AS n FROM match_message_counts WHERE match_id = $1', [roomId]);
+    return Number(rows[0]?.n ?? 0);
+  }
+
+  async listSurveyPhases(userId: string, matchId: string) {
+    const { rows } = await this.q<{ phase: SurveyPhase }>(
+      'SELECT phase FROM survey_responses WHERE user_id = $1 AND match_id = $2 ORDER BY id',
+      [userId, matchId],
+    );
+    return rows.map((r) => r.phase);
+  }
+
+  async addSurveyResponse(r: Omit<SurveyResponse, 'createdAt'>) {
+    await this.q(
+      `INSERT INTO survey_responses (user_id, match_id, "group", phase, q1, q2, q3, q4, skipped)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [r.userId, r.matchId, r.group, r.phase, r.q1, r.q2, r.q3, r.q4, r.skipped],
+    );
+  }
+
+  async listSurveyResponses(since: Date | null) {
+    const { rows } = await this.q(
+      'SELECT * FROM survey_responses WHERE $1::timestamptz IS NULL OR created_at >= $1 ORDER BY id',
+      [since],
+    );
+    return rows.map(
+      (r): SurveyResponse => ({
+        userId: r.user_id,
+        matchId: r.match_id,
+        group: r.group,
+        phase: r.phase,
+        q1: r.q1,
+        q2: r.q2,
+        q3: r.q3,
+        q4: r.q4,
+        skipped: r.skipped,
+        createdAt: r.created_at,
+      }),
+    );
+  }
+
+  async listMatchMessageCounts(since: Date | null) {
+    const { rows } = await this.q(
+      `SELECT match_id, "group", mode, real_message_count, persona_turns, created_at FROM match_message_counts
+       WHERE "group" IS NOT NULL AND ($1::timestamptz IS NULL OR created_at >= $1)`,
+      [since],
+    );
+    return rows.map(
+      (r): MatchMessageCount => ({
+        matchId: r.match_id,
+        group: r.group,
+        realStarted: r.mode === 'real',
+        realMessageCount: Number(r.real_message_count),
+        personaTurns: Number(r.persona_turns),
+        createdAt: r.created_at,
+      }),
+    );
+  }
+
   async close() {
     await this.pool.end();
   }
@@ -381,6 +469,7 @@ function toUser(r: any): User {
     animal: r.animal,
     gender: r.gender ?? null,
     photo: r.photo ?? null,
+    group: r.group ?? null,
     isMock: r.is_mock,
     sessionVersion: r.session_version ?? 0,
     createdAt: r.created_at,
@@ -429,6 +518,7 @@ const MESSAGE_CODES: [RegExp, RuleError['code']][] = [
   [/only the initiator requests/, 'not_initiator'],
   [/only the partner accepts/, 'not_member'],
   [/was not requested/, 'real_not_requested'],
+  [/survey_responses_user_id_match_id_phase_key/, 'survey_duplicate'],
 ];
 
 function toRuleError(err: unknown): unknown {
