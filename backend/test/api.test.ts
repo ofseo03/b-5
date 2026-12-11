@@ -849,7 +849,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
           return '엥?\n저도 그거 써 봤는데\n좋긴함 ㅋㅋㅋㅋ';
         },
       };
-      const linesApp = createApp(new BFiveService(store, engine, makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+      const linesApp = createApp(new BFiveService(store, engine, makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
       const me = await onboard(linesApp, '문서보는수달', 'female');
 
       const recs = await request(linesApp).get('/api/recommendations').set(me.auth).expect(200);
@@ -886,7 +886,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
           return '별일 아닌 얘기가 제일 별일이더라고요.';
         },
       };
-      const oneApp = createApp(new BFiveService(store, engine, makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+      const oneApp = createApp(new BFiveService(store, engine, makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
       const me = await onboard(oneApp, '계월보는수달', 'male');
       const recs = await request(oneApp).get('/api/recommendations').set(me.auth).expect(200);
       expect(recs.body.items.map((r: { profile: { nickname: string } }) => r.profile.nickname)).toContain('홍계월');
@@ -899,7 +899,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
 
     it('문서가 없는 프로필의 답은 줄을 바꿔도 말풍선 하나로 온다', async () => {
       const engine: PersonaEngine = { name: 'lines', reply: async () => '반가워요!\n저는 산책을 좋아해요' };
-      const linesApp = createApp(new BFiveService(store, engine, makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+      const linesApp = createApp(new BFiveService(store, engine, makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
       const me = await onboard(linesApp, '한줄보는수달', 'female');
       const opened = await request(linesApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true }).expect(201);
       const sent = await request(linesApp).post(`/api/rooms/${opened.body.room.id}/messages`).set(me.auth).send({ text: '안녕하세요' }).expect(201);

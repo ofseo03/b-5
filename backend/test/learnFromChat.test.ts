@@ -57,7 +57,7 @@ async function setup(learn: (message: string) => Record<string, unknown> | Error
   const store = await makeStore();
   opened.push(store);
   const writer = new ClaudeCardWriter({ beta: { messages: { create } } } as unknown as Anthropic);
-  const service = new BFiveService(store, new MockPersonaEngine(), writer, { mockReplyDelayMs: 0 });
+  const service = new BFiveService(store, new MockPersonaEngine(), writer, { assignGroup: () => 'A', mockReplyDelayMs: 0 });
   const app = createApp(service, new TokenSigner('t'));
   return { store, service, app, requests };
 }

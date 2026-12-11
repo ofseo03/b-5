@@ -194,7 +194,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   });
 
   it('여성 가입자는 김선달(문장 형식 카드)에게 Yes를 눌러 AI 토키 대화방을 열 수 있다', async () => {
-    const api = new LocalApi({ persona: 0, partner: 0 });
+    const api = new LocalApi({ persona: 0, partner: 0 }, GROUP_A);
     await api.deleteAll();
     await api.signUp('여성수달', '/profiles/F01.webp', '123456', 'female');
     await answerAll(api);
