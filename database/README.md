@@ -77,6 +77,6 @@ erDiagram
 - 방에 속하지 않은 사람은 아무것도 볼 수 없습니다.
 
 ## 시드 데이터
-`seeds/mock_profiles.json`에는 홍길동·김철수·이영희 등 **가상 프로필 30개**만 들어 있습니다 (`is_mock = true`, 카드·한 줄 소개·첫마디 포함). 모든 프로필에 취미에 맞는 사람 캐릭터 사진 경로 `photo`(예: `/profiles/M01.webp`, 파일은 `frontend/public/profiles/`)가 있습니다. 실제 개인정보는 넣지 마세요.
+`seeds/mock_profiles.json`에는 홍길동·김철수·이영희 등 **가상 프로필 31개**만 들어 있습니다 (`is_mock = true`, 카드·한 줄 소개·첫마디 포함). 모든 프로필에 취미에 맞는 사람 캐릭터 사진 경로 `photo`(예: `/profiles/M01.webp`, 파일은 `frontend/public/profiles/`)가 있습니다. 실제 개인정보는 넣지 마세요.
 
 가상 프로필의 원본은 이 파일 하나입니다. `npm run seed`가 DB에 넣고(이미 있으면 내용을 맞춤), 백엔드는 DB에서 읽습니다. DB 없이 띄운 백엔드(메모리 저장소)와 프론트엔드 데모 모드도 이 파일과 같은 내용을 씁니다.

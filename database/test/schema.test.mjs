@@ -105,17 +105,17 @@ describe('스키마 가드레일', () => {
     await expect(insert(0)).rejects.toThrow(/personas_personality_check/);
   });
 
-  it('성별은 male/female만 저장할 수 있고, 가상 프로필은 남녀 15명씩이다', async () => {
+  it('성별은 male/female만 저장할 수 있고, 가상 프로필은 여성 15명, 남성 16명이다', async () => {
     await expect(db.query("INSERT INTO users (nickname, animal, gender) VALUES ('성별오류', 'cat', 'x')")).rejects.toThrow();
     await db.query("INSERT INTO users (nickname, animal, gender) VALUES ('성별수달', 'otter', 'female')");
     const { rows } = await db.query('SELECT gender, count(*)::int AS n FROM users WHERE is_mock GROUP BY gender ORDER BY gender');
-    expect(rows).toEqual([{ gender: 'female', n: 15 }, { gender: 'male', n: 15 }]);
+    expect(rows).toEqual([{ gender: 'female', n: 15 }, { gender: 'male', n: 16 }]);
   });
 
-  it('가상 프로필 30명은 모두 성별에 맞는 서로 다른 사진을 쓴다', async () => {
+  it('가상 프로필 31명은 모두 성별에 맞는 서로 다른 사진을 쓴다', async () => {
     const { rows } = await db.query('SELECT nickname, gender, photo FROM users WHERE is_mock');
-    expect(rows).toHaveLength(30);
-    expect(new Set(rows.map((r) => r.photo)).size).toBe(30);
+    expect(rows).toHaveLength(31);
+    expect(new Set(rows.map((r) => r.photo)).size).toBe(31);
     for (const r of rows) expect(r.photo).toMatch(r.gender === 'male' ? /^\/profiles\/M\d\d\.webp$/ : /^\/profiles\/F\d\d\.webp$/);
     expect(rows.find((r) => r.nickname === '홍길동').photo).toBe('/profiles/M01.webp');
   });
@@ -366,7 +366,7 @@ describe('토키 첫마디', () => {
     const { rows } = await db.query(
       'SELECT count(*)::int AS n FROM personas p JOIN users u ON u.id = p.user_id WHERE u.is_mock AND p.opener IS NOT NULL',
     );
-    expect(rows[0].n).toBe(30);
+    expect(rows[0].n).toBe(31);
   });
 
   it('첫마디는 모의 대화 횟수에 들어가지 않는다', async () => {
