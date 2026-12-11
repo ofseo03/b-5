@@ -6,7 +6,7 @@ import type { MatchMessageCount, StudyGroup, SurveyPhase, SurveyResponse } from 
 /**
  * 저장소 인터페이스.
  * 구현체(MemoryStore, PgStore)는 모두 같은 서비스 규칙을 지킨다:
- * 꼬리 질문 2개, 구체화 대화 5회, 1:1 방, 토키 모의 대화 5회, 같은 방 전환, 공개 규칙(요청받은 뒤부터 상대도 본다).
+ * 꼬리 질문 질문마다 1개, 구체화 대화 5회, 1:1 방, 토키 모의 대화 5회, 같은 방 전환, 공개 규칙(요청받은 뒤부터 상대도 본다).
  */
 /** 온보딩 진행 상태: 지금까지 답변과 섹션별로 채워진 카드 초안 */
 export interface OnboardingDraft {

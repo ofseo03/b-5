@@ -129,8 +129,9 @@ export class MemoryStore implements Store {
   }
 
   async savePersona(userId: string, answers: Answer[], persona: PersonaCard) {
-    const followUps = answers.filter((a) => !QUESTIONS.some((q) => q.id === a.questionId)).length;
-    if (followUps > 2) throw new RuleError('follow_up_limit', 'follow-up questions are limited to 2 per user');
+    // 꼬리 질문은 가입 질문마다 1개 (DB 트리거 enforce_follow_up_limit과 같은 규칙)
+    const parents = answers.filter((a) => !QUESTIONS.some((q) => q.id === a.questionId)).map((a) => a.questionId.replace(/_more$/, ''));
+    if (new Set(parents).size !== parents.length) throw new RuleError('follow_up_limit', 'follow-up questions are limited to 1 per question');
     this.answers.set(userId, answers);
     const prev = this.personas.get(userId);
     this.personas.set(userId, { ...persona, intro: prev?.intro ?? null, opener: prev?.opener ?? null, flagCount: prev?.flagCount ?? 0 });

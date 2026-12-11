@@ -158,14 +158,15 @@ describe('스키마 가드레일', () => {
 });
 
 describe('가입 질문', () => {
-  it('꼬리 질문은 최대 2개', async () => {
+  it('꼬리 질문은 질문마다 1개 (전체 개수는 제한하지 않는다)', async () => {
     const id = await newUser();
     const ins = (q, parent) =>
       db.query('INSERT INTO persona_answers (user_id, question_id, parent_id) VALUES ($1, $2, $3)', [id, q, parent]);
     await ins('weekend', null);
     await ins('weekend_more', 'weekend');
     await ins('ideal_more', 'ideal');
-    await expect(ins('values_more', 'values')).rejects.toThrow(/limited to 2/);
+    await ins('values_more', 'values');
+    await expect(ins('weekend_more2', 'weekend')).rejects.toThrow(/limited to 1 per question/);
   });
 });
 

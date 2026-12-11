@@ -42,7 +42,7 @@ erDiagram
 | 테이블 | 내용 |
 | --- | --- |
 | `users` | 닉네임(2~10자), 성별(`male`/`female`, 추천용 — 마이그레이션 `009`·`010`), 프로필 사진 경로 `photo`(가입할 때 고르는 사람 캐릭터 이미지 `/profiles/M01.webp`~`M30`·`F01`~`F30`, 성별과 같은 쪽만 — 마이그레이션 `015`·`016`), 동물 캐릭터 `animal`(사진이 없는 이전 가입자만, 새 가입자는 NULL — `016`), 가상 프로필 여부. 실명·연락처·위치 컬럼 없음 |
-| `persona_answers` | 반구조화 가입 질문 답변 (선택지 + 자유 서술 200자). 꼬리 질문 최대 2개 |
+| `persona_answers` | 반구조화 가입 질문 답변 (선택지 + 자유 서술 200자). 꼬리 질문은 질문마다 1개 |
 | `personas` | 고정 형식 카드: 성격·말투·취미·가치관·하루. 취미·성격·가치관은 문장 목록(`text[]`), 말투·하루는 문장 하나. 섹션 한도는 글자 수로 세고 서버가 지킨다. DB는 성격이 한 문장 이상인지만 확인한다(마이그레이션 `014`). 상대에게 건넬 첫마디 `opener`(1~80자, 마이그레이션 `011`), 위험·욕설 표현 표시 `flag_count`·`flagged_at`(마이그레이션 `012`) |
 | `persona_refinements` | 카드 완성 뒤의 구체화 대화: 질문·답변(200자) 한 쌍이 1회, 어느 섹션에 덧붙였는지. 마이그레이션 `008` |
 | `swipes` | Yes/No 기록 |
@@ -59,7 +59,7 @@ erDiagram
 
 | 규칙 | 구현 |
 | --- | --- |
-| 꼬리 질문 최대 2개 | `enforce_follow_up_limit` 트리거 |
+| 꼬리 질문은 질문마다 1개 (전체 개수 제한 없음) | `enforce_follow_up_limit` 트리거 |
 | 구체화 대화 최대 5회, 답하지 않은 질문은 하나만 | `persona_refinements` `turn` CHECK(1~5) + `persona_refinements_one_pending` 유니크 인덱스 |
 | 단정적 성향 문구 금지 | `personas_no_assertive_label` CHECK |
 | 토키 모의 대화 최대 5회, initiator만 | `enforce_message_rules` 트리거 + `persona_turns` CHECK |
