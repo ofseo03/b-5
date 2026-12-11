@@ -189,6 +189,7 @@ export class PgStore implements Store {
       intro: r.intro,
       opener: r.opener ?? null,
       flagCount: r.flag_count ?? 0,
+      doc: r.persona_doc ?? null,
     };
   }
 

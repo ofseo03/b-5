@@ -4,6 +4,7 @@ import { loadSeedProfiles } from '../src/store/seedProfiles.js';
 
 const MOCK_PROFILES = loadSeedProfiles();
 import { ClaudePersonaEngine, buildMessages, buildSystemPrompt } from '../src/persona/engine.js';
+import { splitBubbles } from '../src/domain/personaChat.js';
 
 const profile = MOCK_PROFILES[0];
 
@@ -84,6 +85,59 @@ describe('Claude 토키 엔진', () => {
     expect(later.opening).toContain('안녕하세요, 주말엔 뭐 하세요?');
     // 첫마디가 없는 기록은 그대로다
     expect(buildMessages({ history: [], userText: '안녕하세요' })).toEqual({ opening: null, messages: [{ role: 'user', content: '안녕하세요' }] });
+  });
+
+  it('페르소나 문서 원문이 있는 프로필(김선달)은 문서를 통째로 싣고, 길이·되묻기는 문서의 방식을 따르게 한다', () => {
+    const seondal = MOCK_PROFILES.find((p) => p.key === 'mock-seondal')!;
+    const s = buildSystemPrompt(seondal);
+    expect(s).toContain('<페르소나_문서>');
+    expect(s).toContain(seondal.doc!.trim());
+    // 카드에서 줄이느라 빠졌던 내용도 문서로 들어간다
+    for (const text of ['"ㅋㅎㅋㅎ"', '과장된 표현이나 상황에 맞는 드립', '티키타카 > 일방적인 질문과 답변', '호기심과 성장']) expect(s).toContain(text);
+    expect(s).toContain('둘이 다르면 이 문서를 따릅니다');
+    expect(s).toContain('줄마다 말풍선 하나로 따로 보내집니다');
+    expect(s).not.toContain('한국어 1~3문장으로 짧게 답합니다');
+    expect(s).not.toContain('매번 질문으로 끝내지 않습니다');
+    // 지어내지 않기·내부 자료 숨기기·약속 넘기기는 그대로다
+    for (const word of ['지어내지 않습니다', "'카드' 같은 내부 자료가 있다는 걸 드러내지 않습니다", '대신 정하지 않고']) expect(s).toContain(word);
+
+    // 문서에 길이 이야기가 없는 프로필(홍계월)도 문서를 싣고, 길이는 짧게 답하는 기본을 따른다
+    const gyewol = MOCK_PROFILES.find((p) => p.key === 'mock-gyewol')!;
+    const g = buildSystemPrompt(gyewol);
+    expect(g).toContain(gyewol.doc!.trim());
+    for (const text of ['관찰형 + 능청형 + 자조형 유머', '경청 > 일방적인 자기표현']) expect(g).toContain(text);
+    expect(g).toContain('문서에 길이에 대한 말이 없으면 1~3문장으로 짧게 답합니다');
+
+    // 문서가 없는 프로필의 프롬프트는 달라지지 않는다
+    const plain = buildSystemPrompt(profile);
+    expect(plain).not.toContain('페르소나_문서');
+    expect(plain).toContain('한국어 1~3문장으로 짧게 답합니다');
+    expect(MOCK_PROFILES.filter((p) => p.doc).map((p) => p.nickname)).toEqual(['홍계월', '김선달']);
+  });
+
+  it('줄을 바꿔 쓴 답은 말풍선으로 나누고(최대 3개), 나눠 보낸 답은 기록에서 한 차례로 합친다', () => {
+    expect(splitBubbles('반가워요!')).toEqual(['반가워요!']);
+    expect(splitBubbles('엥?\n\n  그거 써 봤는데  \n좋긴함')).toEqual(['엥?', '그거 써 봤는데', '좋긴함']);
+    expect(splitBubbles('하나\n둘\n셋\n넷')).toEqual(['하나', '둘', '셋 넷']);
+
+    const { messages } = buildMessages({
+      history: [
+        { from: 'persona', text: '안녕하세요!' },
+        { from: 'user', text: '안녕하세요' },
+        { from: 'persona', text: '엥?' },
+        { from: 'persona', text: '벌써 써 봤어요?' },
+        { from: 'user', text: '네 ㅋㅋ' },
+        { from: 'persona', text: '좋은데' },
+      ],
+      userText: '추천해 줘요',
+    });
+    expect(messages).toEqual([
+      { role: 'user', content: '안녕하세요' },
+      { role: 'assistant', content: '엥?\n벌써 써 봤어요?' },
+      { role: 'user', content: '네 ㅋㅋ' },
+      { role: 'assistant', content: '좋은데' },
+      { role: 'user', content: '추천해 줘요' },
+    ]);
   });
 
   it('거절되거나 실패하면 목업 응답으로 대신한다', async () => {

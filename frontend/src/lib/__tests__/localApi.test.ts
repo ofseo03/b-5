@@ -193,6 +193,38 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(err.code).toBe('persona_turn_limit');
   });
 
+  it('여성 가입자는 김선달(문장 형식 카드)에게 Yes를 눌러 AI 토키 대화방을 열 수 있다', async () => {
+    const api = new LocalApi({ persona: 0, partner: 0 }, GROUP_A);
+    await api.deleteAll();
+    await api.signUp('여성수달', '/profiles/F01.webp', '123456', 'female');
+    await answerAll(api);
+    await api.setOpener('안녕하세요! 반가워요');
+    // 데모 요청은 목록 맨 뒤 가상 프로필이 보낸다. 김선달은 그 앞에 있어 둘러보기에 남는다
+    expect((await api.listRooms()).map((r) => r.partner.id)).toEqual(['mock-bangja']);
+
+    const seondal = MOCK_PROFILES.find((p) => p.id === 'mock-seondal')!;
+    const room = (await api.swipe('mock-seondal', true))!;
+    expect(room).toMatchObject({ mode: 'persona', role: 'initiator', personaTurns: 0 });
+    expect((await api.getRoom(room.id)).messages.at(-1)).toMatchObject({ sender: 'persona', text: seondal.opener });
+
+    await api.send(room.id, '안녕하세요! 요즘 뭐 하면서 지내요?');
+    const { messages } = await api.getRoom(room.id);
+    expect(messages.at(-1)?.sender).toBe('persona');
+    expect(messages.at(-1)?.text.trim().length).toBeGreaterThan(0);
+  });
+
+  it('남성 가입자는 홍계월(문장 형식 카드)에게 Yes를 눌러 AI 토키 대화방을 열 수 있다', async () => {
+    const api = await ready();
+    await api.setOpener('안녕하세요! 반가워요');
+    // 데모 요청은 목록 맨 뒤 여성 가상 프로필이 보낸다. 홍계월은 그 앞에 있어 둘러보기에 남는다
+    expect((await api.listRooms()).map((r) => r.partner.id)).toEqual(['mock-hyangdan']);
+
+    const gyewol = MOCK_PROFILES.find((p) => p.id === 'mock-gyewol')!;
+    const room = (await api.swipe('mock-gyewol', true))!;
+    expect(room).toMatchObject({ mode: 'persona', role: 'initiator', personaTurns: 0 });
+    expect((await api.getRoom(room.id)).messages.at(-1)).toMatchObject({ sender: 'persona', text: gyewol.opener });
+  });
+
   it('토키 대화에서 배우기: 내가 쓴 메시지의 내 이야기를 카드에 덧붙이고, 화면으로는 내려오지 않는다', async () => {
     const api = await ready();
     const before = cardOf(api);

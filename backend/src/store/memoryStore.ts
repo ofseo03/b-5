@@ -56,7 +56,7 @@ export class MemoryStore implements Store {
   constructor({ profiles = loadSeedProfiles() }: { profiles?: SeedProfile[] } = {}) {
     profiles.forEach((p, i) => {
       this.users.set(p.id, { id: p.id, nickname: p.nickname, animal: p.animal, gender: p.gender, photo: p.photo ?? null, isMock: true, sessionVersion: 0, createdAt: new Date(2026, 0, 1, 0, i) });
-      this.personas.set(p.id, { ...p.persona, intro: p.intro, opener: p.opener, flagCount: 0 });
+      this.personas.set(p.id, { ...p.persona, intro: p.intro, opener: p.opener, flagCount: 0, doc: p.doc ?? null });
     });
   }
 

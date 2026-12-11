@@ -7,7 +7,7 @@ import type { PersonaCard } from '../src/domain/types.js';
 
 const card = (over: Partial<PersonaCard>): PersonaCard => ({ hobbies: [], personality: [], tone: '', values: [], ideal: '', ...over });
 const MOCKS = MOCK_PROFILES.map((p) => p.persona);
-/** 가상 프로필 30명 + 주어진 카드로 IDF를 만들고 점수만 본다 */
+/** 가상 프로필 32명 + 주어진 카드로 IDF를 만들고 점수만 본다 */
 const score = (a: PersonaCard, b: PersonaCard) => keywordMatch(a, b, buildIdf([...MOCKS, a, b])).score;
 
 describe('카드 문장 틀 지우기', () => {

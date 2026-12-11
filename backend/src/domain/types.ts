@@ -80,6 +80,8 @@ export interface MockProfile {
   photo?: string | null;
   intro: string;
   persona: PersonaCard;
+  /** 카드로 줄이기 전의 페르소나 문서 원문 (가상 프로필 일부에만 있다). 있으면 토키 대화 프롬프트에 통째로 싣는다 */
+  doc?: string | null;
 }
 
 export type Sender = 'me' | 'persona' | 'partner' | 'system';

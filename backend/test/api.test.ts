@@ -4,12 +4,12 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { TokenSigner } from '../src/auth.js';
 
-import { MockPersonaEngine } from '../src/persona/engine.js';
+import { MockPersonaEngine, type PersonaEngine, type PersonaReplyInput } from '../src/persona/engine.js';
 import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 import { PgStore } from '../src/store/pgStore.js';
 import type { Store } from '../src/store/store.js';
-import { ANSWERS, CARD, HONG, REFINE_QUESTION, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterAlwaysFollowUp, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
+import { ANSWERS, CARD, GYEWOL, HONG, REFINE_QUESTION, SEONDAL, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterAlwaysFollowUp, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
 
 /** 기존 흐름(토키 먼저) 테스트는 설문 실험 A그룹으로 고정한다. B그룹은 survey.test.ts에서 따로 확인한다 */
 const GROUP_A = { assignGroup: () => 'A' as const };
@@ -836,6 +836,74 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     it('메타 정보에 신고 사유 목록이 있다', async () => {
       const { body } = await request(app).get('/api/meta').expect(200);
       expect(body.reportReasons.map((r: { id: string }) => r.id)).toEqual(['abuse', 'sexual', 'personal_info', 'money', 'fake', 'other']);
+    });
+  });
+
+  describe('페르소나 문서 원문이 있는 가상 프로필 (김선달·홍계월)', () => {
+    it('문서가 엔진까지 전달되고, 줄을 바꿔 쓴 답은 말풍선 여러 개로 온다. 문서는 응답에 담기지 않는다', async () => {
+      const seen: PersonaReplyInput[] = [];
+      const engine: PersonaEngine = {
+        name: 'lines',
+        async reply(input) {
+          seen.push(input);
+          return '엥?\n저도 그거 써 봤는데\n좋긴함 ㅋㅋㅋㅋ';
+        },
+      };
+      const linesApp = createApp(new BFiveService(store, engine, makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+      const me = await onboard(linesApp, '문서보는수달', 'female');
+
+      const recs = await request(linesApp).get('/api/recommendations').set(me.auth).expect(200);
+      expect(recs.body.items.map((r: { profile: { nickname: string } }) => r.profile.nickname)).toContain('김선달');
+
+      const opened = await request(linesApp).post('/api/swipes').set(me.auth).send({ targetId: SEONDAL, liked: true }).expect(201);
+      const roomId = opened.body.room.id as string;
+      const sent = await request(linesApp).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '요즘 새로 나온 앱 써 봤어요' }).expect(201);
+      expect(sent.body.messages.map((m: { sender: string; text: string }) => [m.sender, m.text])).toEqual([
+        ['me', '요즘 새로 나온 앱 써 봤어요'],
+        ['persona', '엥?'],
+        ['persona', '저도 그거 써 봤는데'],
+        ['persona', '좋긴함 ㅋㅋㅋㅋ'],
+      ]);
+      // 말풍선이 여러 개여도 모의 대화 횟수는 내가 보낸 만큼만 센다
+      expect(sent.body.room.personaTurns).toBe(1);
+      expect(seen[0].profile.doc).toContain('자주 사용하는 표현');
+
+      // 다음 차례의 기록에는 나눠 보낸 말풍선이 모두 들어 있다
+      await request(linesApp).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: 'ㅋㅋㅋ 뭐가 좋았어요?' }).expect(201);
+      expect(seen[1].history.filter((t) => t.from === 'persona').map((t) => t.text).slice(-3)).toEqual(['엥?', '저도 그거 써 봤는데', '좋긴함 ㅋㅋㅋㅋ']);
+
+      // 문서 원문은 카드처럼 어떤 응답에도 담기지 않는다
+      const room = await request(linesApp).get(`/api/rooms/${roomId}`).set(me.auth).expect(200);
+      for (const body of [recs.body, opened.body, sent.body, room.body]) expect(JSON.stringify(body)).not.toContain('AI Persona v2.0');
+    });
+
+    it('홍계월: 남성 가입자에게 추천되고, 문서가 엔진까지 전달된다. 한 줄 답은 말풍선 하나로 온다', async () => {
+      const seen: PersonaReplyInput[] = [];
+      const engine: PersonaEngine = {
+        name: 'one-line',
+        async reply(input) {
+          seen.push(input);
+          return '별일 아닌 얘기가 제일 별일이더라고요.';
+        },
+      };
+      const oneApp = createApp(new BFiveService(store, engine, makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+      const me = await onboard(oneApp, '계월보는수달', 'male');
+      const recs = await request(oneApp).get('/api/recommendations').set(me.auth).expect(200);
+      expect(recs.body.items.map((r: { profile: { nickname: string } }) => r.profile.nickname)).toContain('홍계월');
+      const opened = await request(oneApp).post('/api/swipes').set(me.auth).send({ targetId: GYEWOL, liked: true }).expect(201);
+      const sent = await request(oneApp).post(`/api/rooms/${opened.body.room.id}/messages`).set(me.auth).send({ text: '안녕하세요' }).expect(201);
+      expect(sent.body.messages.map((m: { sender: string }) => m.sender)).toEqual(['me', 'persona']);
+      expect(seen[0].profile.doc).toContain('관찰형 + 능청형 + 자조형 유머');
+      expect(JSON.stringify([recs.body, opened.body, sent.body])).not.toContain('AI Persona v1.0');
+    });
+
+    it('문서가 없는 프로필의 답은 줄을 바꿔도 말풍선 하나로 온다', async () => {
+      const engine: PersonaEngine = { name: 'lines', reply: async () => '반가워요!\n저는 산책을 좋아해요' };
+      const linesApp = createApp(new BFiveService(store, engine, makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+      const me = await onboard(linesApp, '한줄보는수달', 'female');
+      const opened = await request(linesApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true }).expect(201);
+      const sent = await request(linesApp).post(`/api/rooms/${opened.body.room.id}/messages`).set(me.auth).send({ text: '안녕하세요' }).expect(201);
+      expect(sent.body.messages.filter((m: { sender: string }) => m.sender === 'persona').map((m: { text: string }) => m.text)).toEqual(['반가워요!\n저는 산책을 좋아해요']);
     });
   });
 

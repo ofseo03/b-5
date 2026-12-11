@@ -25,6 +25,8 @@ export interface Persona extends PersonaCard {
   opener?: string | null;
   /** 위험·욕설 표현으로 플래그된 횟수 (조정 API 판정) */
   flagCount?: number;
+  /** 가상 프로필 전용: 카드로 줄이기 전의 페르소나 문서 원문. 카드처럼 화면·API 응답에 담지 않는다 */
+  doc?: string | null;
 }
 
 export interface Room {
