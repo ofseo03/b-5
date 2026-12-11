@@ -29,7 +29,7 @@ export function MyPage({
   exploreProfile,
   onBack,
   onReset,
-  onRefine,
+  onAdmin,
   onReplayGuide,
   loadBlocks,
   onUnblock,
@@ -50,8 +50,8 @@ export function MyPage({
   /** 아래로 스와이프하면 둘러보기로 돌아간다 */
   onBack: () => void;
   onReset: () => void;
-  /** 토키 구체화 대화 열기 */
-  onRefine: () => void;
+  /** 관리자 모드 열기 (비밀번호를 넣어야 설문 결과가 보인다) */
+  onAdmin: () => void;
   /** 사용법 가이드를 처음부터 다시 본다 (둘러보기로 이동해 연습 카드부터) */
   onReplayGuide: () => void;
 }) {
@@ -269,9 +269,7 @@ export function MyPage({
         </div>
 
         <div className="bottom-actions bottom-actions--stack">
-          <button className="btn btn--primary btn--block" data-tour="me-refine" onClick={onRefine}>
-            토키와 더 이야기하기
-          </button>
+          {/* 내 토키와 대화하는 버튼('토키와 더 이야기하기')은 두지 않는다. 토키는 가입 질문으로만 만든다 */}
           <button className="btn btn--ghost btn--block" data-tour="me-guide" onClick={onReplayGuide}>
             사용법 다시 보기
           </button>
@@ -285,6 +283,10 @@ export function MyPage({
           )}
           <button className="btn btn--danger-ghost btn--block" onClick={() => setConfirm(true)}>
             모든 데이터 지우고 처음부터
+          </button>
+          {/* 관리자 모드: 설문 결과 확인 (비밀번호 필요) */}
+          <button className="link-btn admin-entry" onClick={onAdmin}>
+            관리자 모드
           </button>
           <button
             type="button"

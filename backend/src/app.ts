@@ -1,6 +1,8 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { TokenSigner } from './auth.js';
+import { LoginLimiter } from './loginLimiter.js';
 import { ANIMALS } from './domain/animals.js';
 import { PHOTO_COUNT } from './domain/photos.js';
 import { RuleError, type User } from './domain/model.js';
@@ -9,7 +11,8 @@ import { QUESTIONS } from './domain/questions.js';
 import { REPORT_REASONS } from './domain/report.js';
 import { SAFETY_TIPS } from './domain/safety.js';
 import type { Question } from './domain/types.js';
-import { messageDto, recommendationDto, roomDto, userDto } from './serialize.js';
+import { SCALE_MAX, SCALE_MIN, SURVEY_PHASES, SURVEY_QUESTIONS, SURVEY_RANGES, PHASE_ITEMS, type SurveyRange } from './domain/survey.js';
+import { meDto, messageDto, recommendationDto, roomDto } from './serialize.js';
 import { HttpError, OPENER_MAX, type BFiveService } from './service.js';
 
 type Authed = Request & { user: User };
@@ -27,7 +30,17 @@ const answerSchema = z.object({
 export function createApp(
   service: BFiveService,
   signer: TokenSigner,
-  { corsOrigins = (process.env.CORS_ORIGIN ?? '*').split(',').map((o) => o.trim()) }: { corsOrigins?: string[] } = {},
+  {
+    corsOrigins = (process.env.CORS_ORIGIN ?? '*').split(',').map((o) => o.trim()),
+    adminPassword = null,
+    now,
+  }: {
+    corsOrigins?: string[];
+    /** 관리자 모드 비밀번호. null이면 관리자 API는 404 (서버는 config의 값을 넘긴다) */
+    adminPassword?: string | null;
+    /** 테스트용 시계 (관리자 비밀번호 시도 제한) */
+    now?: () => Date;
+  } = {},
 ) {
   const allowAll = corsOrigins.includes('*');
   const app = express();
@@ -40,7 +53,7 @@ export function createApp(
     if (allowAll) res.setHeader('Access-Control-Allow-Origin', '*');
     else if (origin && corsOrigins.includes(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Admin-Password');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') return void res.sendStatus(204);
     next();
@@ -67,6 +80,44 @@ export function createApp(
       .catch(next);
   };
 
+  /**
+   * 관리자 비밀번호 시도 제한. 비밀번호가 짧아(기본 4자리) 무차별 대입을 막는다.
+   * - 한 사용자: 15분에 5번 틀리면 429
+   * - 서버 전체: 15분에 30번 틀리면 429 (계정을 여러 개 만들어 시도하는 경우)
+   */
+  const adminFailsPerUser = new LoginLimiter(5, 15 * 60 * 1000, now);
+  const adminFailsAll = new LoginLimiter(30, 15 * 60 * 1000, now);
+  const ALL = 'all';
+
+  /**
+   * 관리자 비밀번호 확인 (authed 뒤에 쓴다: 로그인한 사람만 시도할 수 있다).
+   * 비밀번호는 저장하지 않고 요청마다 X-Admin-Password 헤더로 받는다.
+   * 길이와 상관없이 같은 시간에 비교하도록 해시끼리 비교한다.
+   */
+  const adminOnly = (req: Request, _res: Response, next: NextFunction) => {
+    if (!adminPassword) return next(new HttpError(404, 'not_found', '없는 경로예요.'));
+    const key = `user:${(req as Authed).user.id}`;
+    const wait = Math.max(adminFailsPerUser.retryAfterMs(key), adminFailsAll.retryAfterMs(ALL));
+    if (wait > 0) {
+      const minutes = Math.max(1, Math.ceil(wait / 60000));
+      return next(
+        new HttpError(429, 'too_many_attempts', `관리자 비밀번호를 여러 번 틀렸어요. ${minutes}분 뒤에 다시 시도해 주세요.`, {
+          retryAfterSeconds: Math.ceil(wait / 1000),
+        }),
+      );
+    }
+    const given = String(req.headers['x-admin-password'] ?? '');
+    const digest = (v: string) => createHash('sha256').update(v).digest();
+    if (!timingSafeEqual(digest(given), digest(adminPassword))) {
+      adminFailsPerUser.fail(key);
+      adminFailsAll.fail(ALL);
+      // 로그인 토큰 문제(401)와 구분되도록 403으로 돌려준다 (401이면 화면이 로그아웃시킨다)
+      return next(new HttpError(403, 'wrong_admin_password', '관리자 비밀번호가 맞지 않아요.'));
+    }
+    adminFailsPerUser.succeed(key);
+    next();
+  };
+
   // -------------------------------------------------------------- public
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
@@ -81,6 +132,8 @@ export function createApp(
       maxOpenerLength: OPENER_MAX,
       safetyTips: SAFETY_TIPS,
       reportReasons: REPORT_REASONS,
+      // 설문 문항·단계별 문항·척도 (화면은 같은 내용을 frontend/src/lib/survey.ts에 둔다)
+      survey: { questions: SURVEY_QUESTIONS, phaseItems: PHASE_ITEMS, scale: { min: SCALE_MIN, max: SCALE_MAX } },
     });
   });
 
@@ -91,7 +144,8 @@ export function createApp(
         .object({ nickname: z.string(), photo: z.string().optional(), password: z.string(), gender: z.string().optional() })
         .parse(req.body);
       const user = await service.createUser(body.nickname, body.photo ?? '', body.password, body.gender ?? '');
-      res.status(201).json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
+      // 가입 응답에는 설문 실험 그룹도 담는다 (meDto)
+      res.status(201).json({ user: meDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
 
@@ -100,7 +154,7 @@ export function createApp(
     wrap(async (req, res) => {
       const body = z.object({ nickname: z.string(), password: z.string() }).parse(req.body);
       const user = await service.login(body.nickname, body.password);
-      res.json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
+      res.json({ user: meDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
 
@@ -111,7 +165,7 @@ export function createApp(
     wrap(async (req, res) => {
       // 카드 내용은 본인에게 돌려주지 않는다. 만들었는지, 첫마디를 썼는지만 알린다
       const persona = await service.store.getPersona(req.user.id);
-      res.json({ user: userDto(req.user), hasPersona: Boolean(persona), hasOpener: Boolean(persona?.opener) });
+      res.json({ user: meDto(req.user), hasPersona: Boolean(persona), hasOpener: Boolean(persona?.opener) });
     }),
   );
 
@@ -290,7 +344,7 @@ export function createApp(
     '/api/rooms/:id/switch',
     authed,
     wrap(async (req, res) => {
-      // '대화하기': 실제 대화 요청 (가상 프로필은 바로 수락)
+      // '대화하기': 실제 대화 요청. 상대가 수락해야 실제 대화가 시작된다 (가상 프로필도 잠시 뒤 수락)
       const { room, messages } = await service.requestRealChat(req.user, String(req.params.id));
       res.json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
@@ -328,6 +382,51 @@ export function createApp(
     wrap(async (req, res) => {
       await service.leave(req.user, String(req.params.id));
       res.status(204).end();
+    }),
+  );
+
+  // -------------------------------------------------------------- 설문 (불확실성 감소 이론, A/B 실험)
+  // 이 매칭(대화방)에서 지금 띄울 설문 단계
+  app.get(
+    '/api/rooms/:id/survey',
+    authed,
+    wrap(async (req, res) => {
+      res.json(await service.surveyStatus(req.user, String(req.params.id)));
+    }),
+  );
+
+  // 설문 응답 또는 건너뛰기. 그 단계에 없는 문항은 무시하고 null로 저장한다
+  const score = z.number().int().min(SCALE_MIN).max(SCALE_MAX).nullish();
+  app.post(
+    '/api/rooms/:id/survey',
+    authed,
+    wrap(async (req, res) => {
+      const body = z
+        .object({
+          phase: z.enum(SURVEY_PHASES as unknown as [string, ...string[]]),
+          skipped: z.boolean().default(false),
+          q1: score,
+          q2: score,
+          q3: score,
+          q4: score,
+        })
+        .parse(req.body);
+      const status = await service.submitSurvey(req.user, String(req.params.id), {
+        ...body,
+        phase: body.phase as (typeof SURVEY_PHASES)[number],
+      });
+      res.status(201).json(status);
+    }),
+  );
+
+  // 관리자 모드: 설문 결과 집계 (로그인 + 관리자 비밀번호)
+  app.get(
+    '/api/admin/survey/summary',
+    authed,
+    adminOnly,
+    wrap(async (req, res) => {
+      const range = z.enum(SURVEY_RANGES as unknown as [string, ...string[]]).default('all').parse(req.query.range ?? undefined);
+      res.json(await service.surveySummary(range as SurveyRange));
     }),
   );
 

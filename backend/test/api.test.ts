@@ -12,6 +12,9 @@ import { PgStore } from '../src/store/pgStore.js';
 import type { Store } from '../src/store/store.js';
 import { ANSWERS, CARD, HONG, REFINE_QUESTION, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterAlwaysFollowUp, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
 
+/** 기존 흐름(토키 먼저) 테스트는 설문 실험 A그룹으로 고정한다. B그룹은 survey.test.ts에서 따로 확인한다 */
+const GROUP_A = { assignGroup: () => 'A' as const };
+
 /**
  * 같은 API 시나리오를 두 저장소에서 돌린다.
  * PostgreSQL은 TEST_DATABASE_URL이 있을 때만 (database/ 마이그레이션과 시드가 적용된 테스트 DB).
@@ -39,7 +42,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     await reset?.();
     await store?.close();
     store = makeStore();
-    app = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+    app = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
   });
 
   afterAll(async () => {
@@ -49,7 +52,8 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
   describe('익명 온보딩', () => {
     it('닉네임·성별·사람 캐릭터 사진으로 시작한다 (동물 캐릭터는 고르지 않는다)', async () => {
       const { user } = await signUp(app, '사진고른수달', '/profiles/F12.webp');
-      expect(Object.keys(user).sort()).toEqual(['animal', 'gender', 'id', 'nickname', 'photo']);
+      // 본인 응답에는 설문 실험 그룹이 함께 온다 (화면 흐름이 그룹에 따라 달라진다)
+      expect(Object.keys(user).sort()).toEqual(['animal', 'gender', 'group', 'id', 'nickname', 'photo']);
       expect(user).toMatchObject({ photo: '/profiles/F12.webp', animal: null, gender: 'female' });
       // 다시 로그인해도 같은 사진이다
       const me = await login(app, '사진고른수달', '123456').expect(200);
@@ -224,7 +228,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
 
     it('답변이 불명확하면 꼬리 질문이 끼어들고, 답하면 다음 질문으로 진행한다', async () => {
       const followUpApp = createApp(
-        new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriterWithFollowUp()),
+        new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriterWithFollowUp(), GROUP_A),
         new TokenSigner('t'),
       );
       const { auth } = await signUp(followUpApp);
@@ -263,7 +267,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     it('꼬리 질문에 답하면 처음 답변도 함께 카드 작성기에 넘어간다 (처음 답변의 내용이 카드에서 빠지지 않게)', async () => {
       const requests: Array<{ system?: string; messages?: Array<{ content: string }> }> = [];
       const followUpApp = createApp(
-        new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriterWithFollowUp(requests)),
+        new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriterWithFollowUp(requests), GROUP_A),
         new TokenSigner('t'),
       );
       const { auth } = await signUp(followUpApp);
@@ -476,6 +480,14 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     const send = (auth: object, roomId: string, text: string, extra: object = {}) =>
       request(app).post(`/api/rooms/${roomId}/messages`).set(auth).send({ text, ...extra });
 
+    it('상대 AI 토키에게는 한 번에 150자까지 보낼 수 있다 (막힌 메시지는 횟수에 들어가지 않는다)', async () => {
+      const { me, roomId } = await openRoom();
+      const tooLong = await send(me.auth, roomId, '가'.repeat(151)).expect(422);
+      expect(tooLong.body.error.message).toContain('150자');
+      const ok = await send(me.auth, roomId, '가'.repeat(150)).expect(201);
+      expect(ok.body.room.personaTurns).toBe(1);
+    });
+
     it('토키와 최대 5회, 이후에는 막힌다', async () => {
       const { me, roomId } = await openRoom();
       for (let i = 0; i < 5; i++) {
@@ -592,7 +604,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       // 답장을 늦게 주는 엔진: release를 부를 때까지 답하지 않는다
       let release: ((text: string) => void) | undefined;
       const slow = { name: 'slow', reply: () => new Promise<string>((resolve) => (release = resolve)) };
-      const slowApp = createApp(new BFiveService(store, slow, makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+      const slowApp = createApp(new BFiveService(store, slow, makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
       const me = await onboard(slowApp);
       const roomId = (await request(slowApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true })).body.room.id as string;
 
@@ -616,10 +628,15 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
 
     it('가상 프로필의 첫 인사가 나가기 전에 메시지를 보내도 첫 인사는 한 번만 한다', async () => {
-      const delayedApp = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 40 }), new TokenSigner('test-secret'));
+      const delayedApp = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 40, mockAcceptDelayMs: 0 }), new TokenSigner('test-secret'));
       const me = await onboard(delayedApp);
       const roomId = (await request(delayedApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true })).body.room.id as string;
+      // 수락은 바로 하고(mockAcceptDelayMs: 0), 첫 인사만 늦게 오게 한다
       await request(delayedApp).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      // 수락은 타이머로 처리되므로(0ms라도 비동기), 실제 대화로 바뀐 것을 확인한 뒤에 보낸다
+      await vi.waitFor(async () => {
+        expect((await request(delayedApp).get(`/api/rooms/${roomId}`).set(me.auth)).body.room.mode).toBe('real');
+      }, { timeout: 2000, interval: 5 });
       await request(delayedApp).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '반가워요' }).expect(201);
 
       await vi.waitFor(async () => {
@@ -629,6 +646,56 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
         expect(replies[0]).toContain('제 AI 토키랑 나눈 이야기');
         expect(replies[1]).not.toContain('제 AI 토키랑 나눈 이야기');
       }, { timeout: 2000, interval: 30 });
+    });
+
+    it("'대화하기'는 요청만 보내고, 상대(가상 프로필)가 수락한 뒤에야 실제 대화가 시작된다", async () => {
+      const consentApp = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0, mockAcceptDelayMs: 60 }), new TokenSigner('test-secret'));
+      const me = await onboard(consentApp);
+      const roomId = (await request(consentApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true })).body.room.id as string;
+      const sw = (await request(consentApp).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200)).body;
+      // 수락 전: 아직 토키 대화 상태이고, 요청 시각만 남는다
+      expect(sw.room.mode).toBe('persona');
+      expect(sw.room.realRequestedAt).toBeTruthy();
+      expect(sw.messages.some((m: { kind?: string }) => m.kind === 'transition')).toBe(false);
+      // 수락 전에 보낸 말은 실제 상대가 아니라 토키에게 간다
+      const sent = (await request(consentApp).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '아직 수락 전이에요' }).expect(201)).body;
+      expect(JSON.stringify(sent)).toContain('"phase":"persona"');
+      // 수락 후: 같은 방이 실제 대화로 바뀌고 전환 알림이 붙는다
+      await vi.waitFor(async () => {
+        const after = (await request(consentApp).get(`/api/rooms/${roomId}`).set(me.auth)).body;
+        expect(after.room.mode).toBe('real');
+        expect(after.room.id).toBe(roomId);
+        expect(after.messages.some((m: { kind?: string }) => m.kind === 'transition')).toBe(true);
+      }, { timeout: 2000, interval: 30 });
+    });
+
+    it('수락 전에 방을 나가면, 늦게 온 수락이 실제 대화를 시작하지 않는다', async () => {
+      const consentApp = createApp(new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0, mockAcceptDelayMs: 40 }), new TokenSigner('test-secret'));
+      const me = await onboard(consentApp);
+      const roomId = (await request(consentApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true })).body.room.id as string;
+      await request(consentApp).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      await request(consentApp).post(`/api/rooms/${roomId}/leave`).set(me.auth).expect(204);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const room = await store.getRoom(roomId);
+      expect(room?.closedAt).toBeTruthy();
+      expect(room?.mode).toBe('persona');
+    });
+
+    it('상대 AI 토키에게는 한 번에 150자까지, 실제 대화는 300자까지 보낼 수 있다', async () => {
+      const me = await onboard(app);
+      const roomId = (await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true })).body.room.id as string;
+      // 토키 대화: 151자는 막고 150자는 보낸다 (막힌 메시지는 모의 대화 횟수에 들어가지 않는다)
+      const tooLong = await request(app).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '가'.repeat(151) }).expect(422);
+      expect(tooLong.body.error.message).toContain('150자');
+      await request(app).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '가'.repeat(150) }).expect(201);
+      expect((await request(app).get(`/api/rooms/${roomId}`).set(me.auth)).body.room.personaTurns).toBe(1);
+      // 실제 대화로 넘어가면 300자까지
+      await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+      await vi.waitFor(async () => {
+        expect((await request(app).get(`/api/rooms/${roomId}`).set(me.auth)).body.room.mode).toBe('real');
+      }, { timeout: 2000, interval: 30 });
+      await request(app).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '나'.repeat(300) }).expect(201);
+      await request(app).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '나'.repeat(301) }).expect(422);
     });
 
     it('토키를 만들지 않은 계정은 Yes/No를 보낼 수 없다', async () => {
@@ -785,7 +852,7 @@ describe('로그인 시도 제한 (시간)', () => {
   it('15분이 지나면 다시 시도할 수 있다', async () => {
     let now = new Date('2026-12-01T00:00:00Z');
     const app = createApp(
-      new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { now: () => now }),
+      new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { ...GROUP_A, now: () => now }),
       new TokenSigner('t'),
     );
     await signUp(app, '시간수달');
@@ -802,6 +869,7 @@ describe('하루 프로필 제한', () => {
   it('하루 한도만큼만 넘길 수 있고, 다시 보기로는 늘지 않으며, 다음 날(KST) 다시 채워진다', async () => {
     let now = new Date('2026-12-01T14:00:00Z'); // KST 23:00
     const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), {
+      ...GROUP_A,
       mockReplyDelayMs: 0,
       dailySwipeLimit: 3,
       now: () => now,
@@ -832,7 +900,7 @@ describe('하루 프로필 제한', () => {
   });
 
   it('한도가 0이면 제한이 없다 (daily: null)', async () => {
-    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), GROUP_A), new TokenSigner('t'));
     const { auth } = await onboard(app);
     const { body } = await request(app).get('/api/recommendations').set(auth).expect(200);
     expect(body.daily).toBeNull();
@@ -853,7 +921,7 @@ describe('가드레일', () => {
       },
     };
     const llmRequests: unknown[] = [];
-    const service = new BFiveService(store, new MockPersonaEngine(), makeCardWriter(llmRequests), { mockReplyDelayMs: 0, moderator });
+    const service = new BFiveService(store, new MockPersonaEngine(), makeCardWriter(llmRequests), { ...GROUP_A, mockReplyDelayMs: 0, moderator });
     const app = createApp(service, new TokenSigner('t'));
     const me = await onboard(app);
     await request(app).put('/api/me/opener').set(me.auth).send({ text: '나쁜말 첫마디' }).expect(200);
@@ -895,14 +963,14 @@ describe('가드레일', () => {
   });
 
   it('메타 정보에 안전 수칙이 있다', async () => {
-    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), GROUP_A), new TokenSigner('t'));
     const { body } = await request(app).get('/api/meta').expect(200);
     expect(body.safetyTips.length).toBeGreaterThan(3);
     expect(body.roleNotice).toBeUndefined();
   });
 
   it('위치·공유·그룹 관련 경로가 없다', async () => {
-    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter()), new TokenSigner('t'));
+    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), GROUP_A), new TokenSigner('t'));
     const { auth } = await signUp(app);
     for (const path of ['/api/nearby', '/api/location', '/api/share', '/api/rooms/x/invite', '/api/groups']) {
       await request(app).get(path).set(auth).expect(404);
