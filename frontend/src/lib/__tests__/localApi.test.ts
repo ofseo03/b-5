@@ -26,12 +26,15 @@ async function answerAll(api: LocalApi, skip: string[] = []) {
 }
 
 /** 데모 모드가 기기에 저장해 둔 내 카드 (화면으로는 내려오지 않는다) */
+/** 기존 흐름(토키 먼저) 테스트는 설문 실험 A그룹으로 고정한다. B그룹은 survey.test.ts에서 따로 확인한다 */
+const GROUP_A = { assignGroup: () => 'A' as const };
+
 const cardOf = (api: LocalApi) => (api as unknown as { state: AppState }).state.user!.persona;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function ready(delays = { persona: 0, partner: 0 }) {
-  const api = new LocalApi(delays);
+async function ready(delays: { persona: number; partner: number; accept?: number } = { persona: 0, partner: 0 }) {
+  const api = new LocalApi(delays, GROUP_A);
   await api.deleteAll();
   await api.signUp('산책하는 수달', '/profiles/M01.webp', '123456', 'male');
   await answerAll(api);
@@ -39,6 +42,24 @@ async function ready(delays = { persona: 0, partner: 0 }) {
 }
 
 describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
+  it('회원가입 뒤에는 로그아웃하고, 로그인하면 토키 없이(토키 만들기부터) 시작한다', async () => {
+    const api = new LocalApi({ persona: 0, partner: 0 }, GROUP_A);
+    await api.deleteAll();
+    await api.signUp('가입하는 수달', '/profiles/M01.webp', '123456', 'male');
+    api.logout();
+    // 비밀번호가 틀리면 들어갈 수 없다
+    await expect(api.login('가입하는 수달', '000000')).rejects.toMatchObject({ code: 'invalid_credentials' });
+    // 로그아웃한 뒤에도 가입한 계정으로 로그인할 수 있다 (계정은 기기에 저장돼 있다)
+    const again = api;
+    const s = await again.login('가입하는 수달', '123456');
+    expect(s).toMatchObject({ hasPersona: false, hasOpener: false, user: { nickname: '가입하는 수달', photo: '/profiles/M01.webp' } });
+    // 로그인 뒤 가입 질문을 마치면 토키가 생기고, 같은 계정으로 다시 로그인하면 토키가 있다
+    const done = await answerAll(again);
+    expect(done.step).toBe('done');
+    again.logout();
+    expect(await again.login('가입하는 수달', '123456')).toMatchObject({ hasPersona: true });
+  });
+
   it('남성에게는 여성, 여성에게는 남성 가상 프로필만 추천한다', async () => {
     const genderOf = (id: string) => MOCK_PROFILES.find((p) => p.id === id)?.gender;
     const forMale = (await (await ready()).recommendations()).items;
@@ -46,7 +67,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(forMale.map((r) => r.profile.nickname)).toContain('이영희');
     expect(new Set(forMale.map((r) => genderOf(r.profile.id)))).toEqual(new Set(['female']));
 
-    const api = new LocalApi({ persona: 0, partner: 0 });
+    const api = new LocalApi({ persona: 0, partner: 0 }, GROUP_A);
     await api.deleteAll();
     await api.signUp('여성수달', '/profiles/F01.webp', '123456', 'female');
     await answerAll(api);
@@ -56,7 +77,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   });
 
   it('온보딩은 질문 순서대로 하나씩만 받고, 완료 전에는 세션이 저장되지 않는다', async () => {
-    const api = new LocalApi();
+    const api = new LocalApi(undefined, GROUP_A);
     await api.deleteAll();
     await api.signUp('산책하는 수달', '/profiles/F01.webp', '123456', 'female');
     expect(await api.restore()).toBeNull();
@@ -72,7 +93,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
   });
 
   it('온보딩 완료 시 5섹션 토키 카드가 확정된다', async () => {
-    const api = new LocalApi();
+    const api = new LocalApi(undefined, GROUP_A);
     await api.deleteAll();
     await api.signUp('산책하는 수달', '/profiles/F01.webp', '123456', 'female');
     const state = await api.getOnboarding();
@@ -294,8 +315,42 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(messages.filter((m) => m.sender === 'persona')).toHaveLength(3);
   });
 
+  it("'대화하기'는 요청만 보내고, 가상 상대가 수락한 뒤에야 실제 대화가 시작된다", async () => {
+    const api = await ready({ persona: 0, partner: 0, accept: 40 });
+    const room = (await api.swipe('mock-hong', true))!;
+    const sw = await api.switchToReal(room.id);
+    // 수락 전: 토키 대화 상태 그대로, 요청 시각만 남는다
+    expect(sw.room.mode).toBe('persona');
+    expect(sw.room.realRequestedAt).toBeTruthy();
+    expect(sw.messages.some((m) => m.kind === 'transition')).toBe(false);
+    await wait(100);
+    // 수락 후: 같은 방이 실제 대화로 바뀐다
+    const after = await api.getRoom(room.id);
+    expect(after.room).toMatchObject({ id: room.id, mode: 'real' });
+    expect(after.messages.some((m) => m.kind === 'transition')).toBe(true);
+  });
+
+  it('수락 전에 방을 나가면, 늦게 온 수락이 실제 대화를 시작하지 않는다', async () => {
+    const api = await ready({ persona: 0, partner: 0, accept: 40 });
+    const room = (await api.swipe('mock-hong', true))!;
+    await api.switchToReal(room.id);
+    await api.leave(room.id);
+    await wait(100);
+    const rooms = (api as unknown as { state: AppState }).state.rooms;
+    expect(rooms.find((r) => r.id === room.id && r.mode === 'real')).toBeUndefined();
+  });
+
+  it('상대 AI 토키에게는 한 번에 150자까지만 보낼 수 있다 (서버와 같은 규칙)', async () => {
+    const api = await ready();
+    const room = (await api.swipe('mock-hong', true))!;
+    await expect(api.send(room.id, '가'.repeat(151))).rejects.toMatchObject({ code: 'invalid_message' });
+    await expect(api.send(room.id, '가'.repeat(150))).resolves.toBeTruthy();
+    expect((await api.getRoom(room.id)).room.personaTurns).toBe(1);
+  });
+
   it('가상 프로필의 첫 인사가 나가기 전에 메시지를 보내도 첫 인사는 한 번만 한다', async () => {
-    const api = await ready({ persona: 0, partner: 40 });
+    // 수락은 바로(accept: 0), 첫 인사만 40ms 늦게 오게 해서 그 사이에 메시지를 보낸다
+    const api = await ready({ persona: 0, partner: 40, accept: 0 });
     const room = (await api.swipe('mock-hong', true))!;
     await api.switchToReal(room.id);
     await api.send(room.id, '반가워요');

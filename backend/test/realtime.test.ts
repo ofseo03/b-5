@@ -12,6 +12,9 @@ import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 import { makeCardWriter, onboard } from './helpers.js';
 
+/** 기존 흐름(토키 먼저) 테스트는 설문 실험 A그룹으로 고정한다. B그룹은 survey.test.ts에서 따로 확인한다 */
+const GROUP_A = { assignGroup: () => 'A' as const };
+
 let server: Server;
 let rt: ReturnType<typeof attachRealtime>;
 
@@ -37,7 +40,7 @@ const tick = () => new Promise((r) => setTimeout(r, 50));
 describe('실시간 전달 (WebSocket)', () => {
   it('토키 단계 메시지는 요청 전에는 본인에게만, 요청 뒤에는 상대에게도 간다. 실제 대화 메시지는 두 사람 모두에게 간다', async () => {
     const signer = new TokenSigner('test');
-    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 });
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 });
     const app = createApp(service, signer);
     server = createServer(app);
     rt = attachRealtime(server, service, signer);
@@ -80,7 +83,7 @@ describe('실시간 전달 (WebSocket)', () => {
 
   it('방이 닫히면(나가기·차단·거절) 그 방을 볼 수 있던 상대에게 방 알림이 간다', async () => {
     const signer = new TokenSigner('test');
-    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 });
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 });
     const app = createApp(service, signer);
     server = createServer(app);
     rt = attachRealtime(server, service, signer);
@@ -126,7 +129,7 @@ describe('실시간 전달 (WebSocket)', () => {
 
   it('비밀번호를 바꾸면 예전 토큰으로 연결된 기기는 끊긴다', async () => {
     const signer = new TokenSigner('test');
-    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter());
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), GROUP_A);
     const app = createApp(service, signer);
     server = createServer(app);
     rt = attachRealtime(server, service, signer);
@@ -147,7 +150,7 @@ describe('실시간 전달 (WebSocket)', () => {
 
   it('토큰이 없으면 연결을 끊는다', async () => {
     const signer = new TokenSigner('test');
-    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter());
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), GROUP_A);
     server = createServer(createApp(service, signer));
     rt = attachRealtime(server, service, signer);
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));

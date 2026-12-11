@@ -17,6 +17,14 @@ import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { MAX_REFINE_TURNS, type CardSection, type Refinement } from '../domain/refine.js';
 import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
+import {
+  FOLLOWUP_MESSAGE_THRESHOLD,
+  SURVEY_MATCH_LIMIT,
+  type MatchMessageCount,
+  type StudyGroup,
+  type SurveyPhase,
+  type SurveyResponse,
+} from '../domain/survey.js';
 import { canSee } from '../domain/visibility.js';
 import { loadSeedProfiles, type SeedProfile } from './seedProfiles.js';
 import { TRANSITION_TEXT, type OnboardingDraft, type Store } from './store.js';
@@ -40,6 +48,8 @@ export class MemoryStore implements Store {
   /** 위험·욕설 표현 플래그 기록 (테스트에서 확인) */
   readonly moderationFlags: NewModerationFlag[] = [];
   readonly reports: (Omit<NewReport, 'reporterId' | 'targetId'> & { reporterId: string | null; targetId: string | null })[] = [];
+  /** 설문 응답 (DB survey_responses와 같은 모양) */
+  private surveys: SurveyResponse[] = [];
   private seq = 0;
 
   /** 가상 프로필은 database/seeds/mock_profiles.json에서 읽는다 (DB 시드와 같은 내용·같은 id) */
@@ -50,10 +60,10 @@ export class MemoryStore implements Store {
     });
   }
 
-  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender): Promise<User> {
+  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender, group: StudyGroup | null = null): Promise<User> {
     // DB의 users_nickname_unique와 같이 가상 프로필 이름도 겹칠 수 없다
     if ([...this.users.values()].some((u) => u.nickname.trim() === nickname.trim())) throw new RuleError('invalid', 'nickname already taken');
-    const user: User = { id: randomUUID(), nickname, animal: null, gender, photo, isMock: false, sessionVersion: 0, createdAt: new Date() };
+    const user: User = { id: randomUUID(), nickname, animal: null, gender, photo, group, isMock: false, sessionVersion: 0, createdAt: new Date() };
     this.users.set(user.id, user);
     this.passwordHashes.set(user.id, passwordHash);
     return user;
@@ -101,6 +111,8 @@ export class MemoryStore implements Store {
         this.messages.delete(r.id);
       }
     }
+    // 설문 응답도 같이 지운다 (DB의 ON DELETE CASCADE와 같음: 사용자·대화방이 지워지면)
+    this.surveys = this.surveys.filter((r) => r.userId !== id && this.rooms.has(r.matchId));
   }
 
   async getOnboardingDraft(userId: string) {
@@ -353,6 +365,58 @@ export class MemoryStore implements Store {
 
   async addReport(report: NewReport) {
     this.reports.push({ ...report });
+  }
+
+  // ---------------------------------------------------------------- 설문
+  async matchIndex(roomId: string) {
+    const r = this.rooms.get(roomId);
+    if (!r) throw new RuleError('not_member', 'room not found');
+    // 방 id가 무작위라 같은 시각이면 만든 순서(Map 순서)로 정한다
+    const mine = [...this.rooms.values()].filter((o) => o.initiatorId === r.initiatorId);
+    return mine.findIndex((o) => o.id === r.id);
+  }
+
+  async realMessageCount(roomId: string) {
+    return (this.messages.get(roomId) ?? []).filter((m) => m.phase === 'real' && m.senderType === 'user').length;
+  }
+
+  async listSurveyPhases(userId: string, matchId: string): Promise<SurveyPhase[]> {
+    return this.surveys.filter((r) => r.userId === userId && r.matchId === matchId).map((r) => r.phase);
+  }
+
+  async addSurveyResponse(input: Omit<SurveyResponse, 'createdAt'>) {
+    // DB 트리거 enforce_survey_rules와 CHECK 제약과 같은 규칙
+    const r = this.rooms.get(input.matchId);
+    if (!r) throw new RuleError('not_member', 'room not found');
+    if (r.initiatorId !== input.userId) throw new RuleError('invalid', 'survey: only the match initiator answers');
+    const user = this.users.get(input.userId);
+    if (!user?.group || user.group !== input.group) throw new RuleError('invalid', 'survey: user is not in this study group');
+    if (input.phase !== 'post' && input.group !== 'A') throw new RuleError('invalid', 'survey: only group A has pre/follow-up surveys');
+    if ((await this.matchIndex(r.id)) >= SURVEY_MATCH_LIMIT) throw new RuleError('invalid', 'survey: only the first 3 matches are surveyed');
+    if (input.phase === 'pre' && (r.mode !== 'persona' || r.personaTurns > 0)) {
+      throw new RuleError('invalid', 'survey: pre survey must come before the toki chat');
+    }
+    if (input.phase === 'followup' && (r.mode !== 'real' || (await this.realMessageCount(r.id)) < FOLLOWUP_MESSAGE_THRESHOLD)) {
+      throw new RuleError('invalid', 'survey: follow-up needs 10 real messages');
+    }
+    if (this.surveys.some((x) => x.userId === input.userId && x.matchId === input.matchId && x.phase === input.phase)) {
+      throw new RuleError('survey_duplicate', 'survey: this phase is already recorded for the match');
+    }
+    this.surveys.push({ ...input, createdAt: new Date() });
+  }
+
+  async listSurveyResponses(since: Date | null) {
+    return this.surveys.filter((r) => !since || r.createdAt >= since).map((r) => ({ ...r }));
+  }
+
+  async listMatchMessageCounts(since: Date | null): Promise<MatchMessageCount[]> {
+    const out: MatchMessageCount[] = [];
+    for (const r of this.rooms.values()) {
+      const group = this.users.get(r.initiatorId)?.group;
+      if (!group || (since && r.createdAt < since)) continue;
+      out.push({ matchId: r.id, group, realStarted: r.mode === 'real', realMessageCount: await this.realMessageCount(r.id), personaTurns: r.personaTurns, createdAt: r.createdAt });
+    }
+    return out;
   }
 
   async close() {}
