@@ -30,6 +30,20 @@ const TOPIC_TRIGGERS: Record<string, RegExp> = {
   음악: /(음악|노래|플리)/,
 };
 
+/** 토키가 한 번에 나눠 보내는 말풍선 수 한도 */
+export const MAX_REPLY_BUBBLES = 3;
+
+/**
+ * 토키의 답을 줄바꿈 기준으로 말풍선 여러 개로 나눈다 (짧은 말을 여러 번 나눠 보내는 사람을 흉내 낼 때).
+ * 한도를 넘는 줄은 마지막 말풍선에 이어 붙인다. 나눌 게 없으면 원문 그대로 한 개.
+ */
+export function splitBubbles(text: string, max = MAX_REPLY_BUBBLES): string[] {
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+  if (lines.length <= 1) return [text.trim()];
+  if (lines.length <= max) return lines;
+  return [...lines.slice(0, max - 1), lines.slice(max - 1).join(' ')];
+}
+
 export interface PersonaReply {
   text: string;
 }

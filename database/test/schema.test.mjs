@@ -356,6 +356,20 @@ describe('토키 구체화 대화', () => {
   });
 });
 
+describe('페르소나 문서 원문 (가상 프로필)', () => {
+  it('페르소나 문서 원문은 시드에 "doc"이 있는 가상 프로필(김선달)에만 들어 있고, 빈 문자열은 저장할 수 없다', async () => {
+    const { rows } = await db.query(
+      'SELECT u.nickname, p.persona_doc FROM personas p JOIN users u ON u.id = p.user_id WHERE p.persona_doc IS NOT NULL',
+    );
+    expect(rows.map((r) => r.nickname)).toEqual(['김선달']);
+    expect(rows[0].persona_doc).toContain('자주 사용하는 표현');
+    expect(rows[0].persona_doc).toContain('대화의 기본 원칙');
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await expect(db.query("UPDATE personas SET persona_doc = '  ' WHERE user_id = $1", [me])).rejects.toThrow(/check/);
+  });
+});
+
 describe('토키 첫마디', () => {
   it('80자까지 저장하고, 빈 문자열은 저장할 수 없다. 가상 프로필은 모두 첫마디가 있다', async () => {
     const me = await newUser();

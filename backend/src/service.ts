@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { RuleError, type Answer, type Message, type NewModerationFlag, type Room, type User } from './domain/model.js';
-import { MAX_PERSONA_TURNS, simulatePartnerReply } from './domain/personaChat.js';
+import { MAX_PERSONA_TURNS, simulatePartnerReply, splitBubbles } from './domain/personaChat.js';
 import { MAX_FOLLOW_UPS, QUESTIONS } from './domain/questions.js';
 import { introFromCard } from './domain/intro.js';
 import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendToCard, appendWithin, type Refinement } from './domain/refine.js';
@@ -324,7 +324,7 @@ export class BFiveService {
     const persona = await this.store.getPersona(user.id);
     if (!persona) throw new HttpError(409, 'persona_required', '먼저 토키를 만들어 주세요.');
     // 카드만 돌려준다. 한 줄 소개·첫마디·플래그는 카드 작성기(LLM)에 넘기지도, 카드와 함께 다시 저장하지도 않는다
-    const { intro: _intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
+    const { intro: _intro, opener: _opener, flagCount: _flagCount, doc: _doc, ...card } = persona;
     return card;
   }
 
@@ -543,7 +543,10 @@ export class BFiveService {
       this.moderate({ userId: user.id, roomId: room.id, messageId: mine.id, source: 'message' }, body);
 
       const reply = await this.engine.reply({ profile, history, userText: body, turn });
-      created.push(await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: reply }));
+      // 문서 원문이 있는 토키는 그 사람처럼 짧은 말을 여러 번 나눠 보낸다 (줄마다 말풍선 하나)
+      for (const part of profile.doc ? splitBubbles(reply) : [reply]) {
+        created.push(await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: part }));
+      }
 
       if (turn + 1 >= MAX_PERSONA_TURNS) {
         created.push(
@@ -718,10 +721,10 @@ export class BFiveService {
   async profileOf(userId: string): Promise<MockProfile> {
     const [user, persona] = await Promise.all([this.store.getUser(userId), this.store.getPersona(userId)]);
     if (!user || !persona) throw new HttpError(404, 'not_found', '상대 프로필을 찾을 수 없어요.');
-    // 첫마디·플래그는 카드가 아니다 (프로필에 싣지 않는다)
-    const { intro, opener: _opener, flagCount: _flagCount, ...card } = persona;
+    // 첫마디·플래그는 카드가 아니다 (프로필에 싣지 않는다). 문서 원문은 카드와 따로 넘긴다
+    const { intro, opener: _opener, flagCount: _flagCount, doc, ...card } = persona;
     // 가입한 사람은 소개를 적지 않으므로 카드의 취미로 한 줄 소개를 만든다
-    return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, photo: user.photo ?? null, intro: intro || introFromCard(card), persona: card };
+    return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, photo: user.photo ?? null, intro: intro || introFromCard(card), persona: card, doc: doc ?? null };
   }
 
   async publicProfile(userId: string) {

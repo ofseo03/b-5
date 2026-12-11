@@ -27,12 +27,12 @@ async function seedMockProfiles(client) {
         [p.id, p.nickname, p.animal, p.gender, p.photo ?? null],
       );
       await client.query(
-        `INSERT INTO personas (user_id, personality, tone, hobbies, "values", ideal, intro, opener)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO personas (user_id, personality, tone, hobbies, "values", ideal, intro, opener, persona_doc)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (user_id) DO UPDATE SET personality = EXCLUDED.personality, tone = EXCLUDED.tone,
            hobbies = EXCLUDED.hobbies, "values" = EXCLUDED."values", ideal = EXCLUDED.ideal,
-           intro = EXCLUDED.intro, opener = EXCLUDED.opener, updated_at = now()`,
-        [p.id, p.persona.personality, p.persona.tone, p.persona.hobbies, p.persona.values, p.persona.ideal, p.intro, p.opener],
+           intro = EXCLUDED.intro, opener = EXCLUDED.opener, persona_doc = EXCLUDED.persona_doc, updated_at = now()`,
+        [p.id, p.persona.personality, p.persona.tone, p.persona.hobbies, p.persona.values, p.persona.ideal, p.intro, p.opener, p.doc ?? null],
       );
     }
     await client.query('COMMIT');

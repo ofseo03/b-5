@@ -20,6 +20,8 @@ export interface SeedProfile {
   /** 토키가 상대에게 건넬 첫마디 */
   opener: string;
   persona: PersonaCard;
+  /** 카드로 줄이기 전의 페르소나 문서 원문 (일부 프로필에만 있다) */
+  doc?: string | null;
 }
 
 const SEED_FILE = fileURLToPath(new URL('../../../database/seeds/mock_profiles.json', import.meta.url));
