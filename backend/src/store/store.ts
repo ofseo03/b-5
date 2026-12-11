@@ -1,11 +1,12 @@
 import type { Answer, Message, NewMessage, NewModerationFlag, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
 import type { CardAdditions, CardSection, Refinement } from '../domain/refine.js';
 import type { Gender, PersonaCard } from '../domain/types.js';
+import type { MatchMessageCount, StudyGroup, SurveyPhase, SurveyResponse } from '../domain/survey.js';
 
 /**
  * 저장소 인터페이스.
  * 구현체(MemoryStore, PgStore)는 모두 같은 서비스 규칙을 지킨다:
- * 꼬리 질문 2개, 구체화 대화 5회, 1:1 방, 토키 모의 대화 5회, 같은 방 전환, 공개 규칙(요청받은 뒤부터 상대도 본다).
+ * 꼬리 질문 질문마다 1개, 구체화 대화 5회, 1:1 방, 토키 모의 대화 5회, 같은 방 전환, 공개 규칙(요청받은 뒤부터 상대도 본다).
  */
 /** 온보딩 진행 상태: 지금까지 답변과 섹션별로 채워진 카드 초안 */
 export interface OnboardingDraft {
@@ -20,9 +21,9 @@ export interface OnboardingDraft {
 }
 
 export interface Store {
-  /** 비밀번호 해시를 받아 사용자를 만든다. 닉네임은 고유해야 한다 */
+  /** 비밀번호 해시를 받아 사용자를 만든다. 닉네임은 고유해야 한다. group은 설문 실험 그룹 (없으면 실험 제외) */
   /** 새 가입자: 사람 캐릭터 사진을 고르고 동물 캐릭터는 비워 둔다 */
-  createUser(nickname: string, photo: string, passwordHash: string, gender: Gender): Promise<User>;
+  createUser(nickname: string, photo: string, passwordHash: string, gender: Gender, group?: StudyGroup | null): Promise<User>;
   /** 닉네임(ID)으로 자격 증명 조회. 없으면 null */
   getUserByNickname(nickname: string): Promise<{ user: User; passwordHash: string } | null>;
   getUser(id: string): Promise<User | null>;
@@ -95,6 +96,23 @@ export interface Store {
   addModerationFlag(flag: NewModerationFlag): Promise<void>;
   /** 신고 기록. 계정을 지워도 남는다 */
   addReport(report: NewReport): Promise<void>;
+
+  // ---------------------------------------------------------------- 설문 (불확실성 감소 이론, A/B 실험)
+  /** 이 매칭(대화방)이 initiator가 연 몇 번째 매칭인지 (0부터, 닫힌 방도 센다) */
+  matchIndex(roomId: string): Promise<number>;
+  /** 실제 대화에서 두 사람이 주고받은 메시지 수 (시스템 안내 제외) */
+  realMessageCount(roomId: string): Promise<number>;
+  /** 이 사람이 이 매칭에서 이미 저장한(답했거나 건너뛴) 단계 */
+  listSurveyPhases(userId: string, matchId: string): Promise<SurveyPhase[]>;
+  /**
+   * 설문 응답 저장. 단계당 한 번만 (이미 있으면 survey_duplicate).
+   * DB 트리거와 같은 규칙: initiator만, 처음 3번의 매칭만, 사전은 토키 대화 전, 후속은 실제 메시지 10개 이상.
+   */
+  addSurveyResponse(response: Omit<SurveyResponse, 'createdAt'>): Promise<void>;
+  /** 관리자 통계: since 이후 응답 (null이면 전체) */
+  listSurveyResponses(since: Date | null): Promise<SurveyResponse[]>;
+  /** 관리자 통계: since 이후 만들어진 매칭의 실제 대화 메시지 수 (실험 그룹이 있는 사람이 연 매칭만) */
+  listMatchMessageCounts(since: Date | null): Promise<MatchMessageCount[]>;
 
   close(): Promise<void>;
 }

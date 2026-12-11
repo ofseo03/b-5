@@ -8,9 +8,17 @@ import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 import { makeCardWriter } from './helpers.js';
 
+/** 기존 흐름(토키 먼저) 테스트는 설문 실험 A그룹으로 고정한다. B그룹은 survey.test.ts에서 따로 확인한다 */
+const GROUP_A = { assignGroup: () => 'A' as const };
+
 describe('서버 설정', () => {
   it('기본값: CORS 모두 허용, 하루 10명', () => {
-    expect(loadConfig({})).toEqual({ port: 8787, corsOrigins: ['*'], dailySwipeLimit: 10, mockReplyDelayMs: 1200 });
+    expect(loadConfig({})).toEqual({ port: 8787, corsOrigins: ['*'], dailySwipeLimit: 10, mockReplyDelayMs: 1200, adminPassword: null });
+  });
+
+  it('관리자 비밀번호: ADMIN_PASSWORD에서만 읽고, 없거나 4자보다 짧으면 null (관리자 모드 닫힘)', () => {
+    expect(loadConfig({ ADMIN_PASSWORD: ' 4321 ' }).adminPassword).toBe('4321');
+    expect(loadConfig({ ADMIN_PASSWORD: '12' }).adminPassword).toBeNull();
   });
 
   it('숫자가 아닌 값이 들어오면 기본값을 쓴다 (추천이 빈 목록이 되지 않게)', () => {
@@ -25,7 +33,7 @@ describe('서버 설정', () => {
 });
 
 describe('CORS', () => {
-  const service = () => new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter());
+  const service = () => new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), GROUP_A);
 
   it('허용한 주소에만 그 주소를 돌려준다', async () => {
     const app = createApp(service(), new TokenSigner('t'), { corsOrigins: ['https://a.example'] });

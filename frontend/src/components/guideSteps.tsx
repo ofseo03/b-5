@@ -43,7 +43,7 @@ export const EXPLORE_STEPS: TourStep[] = [
   {
     id: 'me',
     title: '위로 밀면 내 카드',
-    body: <p>화면 테마, 토키와 더 이야기하기, 사용법 다시 보기가 있어요. 내 카드에서 아래로 밀면 돌아와요.</p>,
+    body: <p>화면 테마, 사용법 다시 보기가 있어요. 내 카드에서 아래로 밀면 돌아와요.</p>,
     practice: 'up',
   },
   {
@@ -135,7 +135,8 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
     title: '대화하기',
     body: (
       <p>
-        마음이 맞으면 눌러서 실제 대화를 요청해요. 상대가 수락하면 <b>이 채팅방</b>에서 실제 상대와 대화가 이어져요.
+        마음이 맞으면 눌러서 실제 대화를 요청해요. 상대가 지금까지의 대화를 읽어 보고 <b>수락해야만</b> 실제 대화로
+        넘어가요. 수락하면 <b>이 채팅방</b>에서 실제 상대와 대화가 이어지고, 그전까지는 AI 토키와 계속 이야기할 수 있어요.
       </p>
     ),
     target: 'chat-talk',
@@ -249,13 +250,6 @@ export const CHAT_REAL_STEPS: TourStep[] = [
 
 /** 내 카드(마이) */
 export const ME_STEPS: TourStep[] = [
-  {
-    id: 'refine',
-    title: '토키와 더 이야기하기',
-    body: <p>질문에 더 답할수록 내 AI 토키가 나다워져요. 최대 5번까지 이야기할 수 있어요.</p>,
-    target: 'me-refine',
-    optional: true,
-  },
   {
     id: 'theme',
     title: '화면 테마',
