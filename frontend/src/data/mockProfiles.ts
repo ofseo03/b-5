@@ -61,6 +61,20 @@ const GYEWOL_CARD: PersonaCard = {
   ideal: '서로 이야기를 편하게 나누면서 별것 아닌 일에도 같이 웃는 하루',
 };
 
+/** 남성 가상 프로필이 모두 쓰는 김선달의 한 줄 소개·첫마디·카드 (이름·사진만 사람마다 다르다) */
+const SEONDAL = {
+  intro: '새로운 서비스나 아이디어를 찾아보고 직접 써 보는 걸 좋아해요.',
+  opener: '안녕하세요! 요즘 새로 써 본 것 중에 괜찮았던 앱이나 서비스 있어요? ㅋㅋ',
+  persona: SEONDAL_CARD,
+};
+
+/** 여성 가상 프로필이 모두 쓰는 홍계월의 한 줄 소개·첫마디·카드 (이름·사진만 사람마다 다르다) */
+const GYEWOL = {
+  intro: '사람들 이야기를 듣다가 그 안에서 재미있는 포인트를 찾아내는 걸 좋아해요.',
+  opener: '안녕하세요. 오늘 있었던 일 중에 제일 별일 아니었던 게 뭐예요? 그런 얘기가 은근 재밌더라고요.',
+  persona: GYEWOL_CARD,
+};
+
 /**
  * 테스트용 가상 프로필.
  * 실제 인물·개인정보가 아닌 "홍길동" 류의 가짜 데이터만 사용한다.
@@ -72,9 +86,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     photo: '/profiles/M01.webp',
-    intro: '주말엔 산책하고 전시 보는 걸 좋아해요.',
-    opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-chulsoo',
@@ -82,9 +94,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     photo: '/profiles/M02.webp',
-    intro: '요리하고 영화 보는 조용한 주말이 좋아요.',
-    opener: '반가워요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-younghee',
@@ -92,9 +102,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'rabbit',
     photo: '/profiles/F01.webp',
-    intro: '카페 탐방이랑 책 읽는 게 취미예요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-chunhyang',
@@ -102,9 +110,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     photo: '/profiles/F02.webp',
-    intro: '음악 듣고 여행 계획 세우는 걸 좋아해요.',
-    opener: '안녕하세요! 요즘 자주 듣는 노래 있어요? 🎧',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-mongryong',
@@ -112,9 +118,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'dog',
     photo: '/profiles/M09.webp',
-    intro: '게임도 운동도 좋아하는 활동파예요.',
-    opener: '반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-simcheong',
@@ -122,9 +126,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'penguin',
     photo: '/profiles/F07.webp',
-    intro: '베이킹하고 전시 보러 다니는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-gildong2',
@@ -132,9 +134,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'otter',
     photo: '/profiles/M04.webp',
-    intro: '물가 산책, 사진, 여행을 좋아하는 편이에요.',
-    opener: '안녕하세요! 가장 기억에 남는 여행지가 어디예요? ✈️',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-dooly',
@@ -142,9 +142,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     photo: '/profiles/F24.webp',
-    intro: '게임이랑 음악, 맛있는 거 만들기를 좋아해요.',
-    opener: '반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-heungbu',
@@ -152,9 +150,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'dog',
     photo: '/profiles/M18.webp',
-    intro: '텃밭 가꾸고 이웃이랑 밥 나눠 먹는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-kongjwi',
@@ -162,9 +158,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'rabbit',
     photo: '/profiles/F28.webp',
-    intro: '꽃 보러 다니고 일기 쓰는 걸 좋아해요.',
-    opener: '안녕하세요! 최근에 재밌게 읽은 책 있어요? 📚',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-gyeonu',
@@ -172,9 +166,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     photo: '/profiles/M16.webp',
-    intro: '꾸준히 운동하고 별 보러 다니는 걸 좋아해요.',
-    opener: '반가워요! 산책하기 좋은 코스 알고 있어요? 🌿',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-jiknyeo',
@@ -182,9 +174,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     photo: '/profiles/F17.webp',
-    intro: '뜨개질이랑 전시 보기를 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-woochi',
@@ -192,9 +182,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     photo: '/profiles/M24.webp',
-    intro: '마술 공연 보고 새로운 게임 해 보는 걸 좋아해요.',
-    opener: '안녕하세요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-janghwa',
@@ -202,9 +190,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'penguin',
     photo: '/profiles/F19.webp',
-    intro: '조용히 영화 보고 산책하는 게 좋아요.',
-    opener: '반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-hongryeon',
@@ -212,9 +198,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     photo: '/profiles/F13.webp',
-    intro: '베이킹하고 사진 찍는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-bari',
@@ -222,9 +206,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'otter',
     photo: '/profiles/F26.webp',
-    intro: '먼 곳으로 여행 가는 걸 좋아해요.',
-    opener: '안녕하세요! 가장 기억에 남는 여행지가 어디예요? ✈️',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-heosaeng',
@@ -232,9 +214,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     photo: '/profiles/M13.webp',
-    intro: '책 읽고 보드게임 하는 걸 좋아해요.',
-    opener: '반가워요! 최근에 재밌게 읽은 책 있어요? 📚',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-byeoljubu',
@@ -242,9 +222,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'penguin',
     photo: '/profiles/M28.webp',
-    intro: '바다 보러 가고 수영하는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 가장 기억에 남는 여행지가 어디예요? ✈️',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-tosaengwon',
@@ -252,9 +230,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'rabbit',
     photo: '/profiles/M14.webp',
-    intro: '달리기랑 수다 떨기를 좋아해요.',
-    opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-okdanchun',
@@ -262,9 +238,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     photo: '/profiles/F25.webp',
-    intro: '노래 부르고 공연 보는 걸 좋아해요.',
-    opener: '반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-sukyoung',
@@ -272,9 +246,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'dog',
     photo: '/profiles/F05.webp',
-    intro: '꽃꽂이하고 차 마시는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-seongun',
@@ -282,9 +254,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     photo: '/profiles/M12.webp',
-    intro: '공부하다 쉬는 시간에 산책하는 걸 좋아해요.',
-    opener: '안녕하세요! 최근에 재밌게 읽은 책 있어요? 📚',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-chaebong',
@@ -292,9 +262,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     photo: '/profiles/F14.webp',
-    intro: '그림 그리고 전시 보러 다니는 걸 좋아해요.',
-    opener: '반가워요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-unyeong',
@@ -302,9 +270,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'otter',
     photo: '/profiles/F09.webp',
-    intro: '시 쓰고 음악 듣는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-yangsoyu',
@@ -312,9 +278,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'dog',
     photo: '/profiles/M07.webp',
-    intro: '여행 다니고 맛집 찾는 걸 좋아해요.',
-    opener: '안녕하세요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-gyeongpae',
@@ -322,9 +286,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     photo: '/profiles/F15.webp',
-    intro: '악기 연주하고 공연 보는 걸 좋아해요.',
-    opener: '반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-chunpung',
@@ -332,9 +294,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     photo: '/profiles/M30.webp',
-    intro: '게임하고 노래방 가는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-baebijang',
@@ -342,9 +302,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     photo: '/profiles/M19.webp',
-    intro: '등산하고 요리하는 걸 좋아해요.',
-    opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-gyewol',
@@ -352,10 +310,8 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     photo: '/profiles/F30.webp',
-    intro: '사람들 이야기를 듣다가 그 안에서 재미있는 포인트를 찾아내는 걸 좋아해요.',
-    opener: '안녕하세요. 오늘 있었던 일 중에 제일 별일 아니었던 게 뭐예요? 그런 얘기가 은근 재밌더라고요.',
     // 문장 형식 카드
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-hyangdan',
@@ -363,9 +319,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     photo: '/profiles/F20.webp',
-    intro: '커피 내리고 베이킹하는 걸 좋아해요.',
-    opener: '반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
-    persona: GYEWOL_CARD,
+    ...GYEWOL,
   },
   {
     id: 'mock-seondal',
@@ -373,10 +327,8 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'otter',
     photo: '/profiles/M25.webp',
-    intro: '새로운 서비스나 아이디어를 찾아보고 직접 써 보는 걸 좋아해요.',
-    opener: '안녕하세요! 요즘 새로 써 본 것 중에 괜찮았던 앱이나 서비스 있어요? ㅋㅋ',
     // 문장 형식 카드 (다른 가상 프로필은 아직 예전 라벨 형식)
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
   {
     id: 'mock-bangja',
@@ -384,9 +336,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'penguin',
     photo: '/profiles/M23.webp',
-    intro: '농구하고 영화 보는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
-    persona: SEONDAL_CARD,
+    ...SEONDAL,
   },
 ];
 

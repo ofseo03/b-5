@@ -394,7 +394,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
         return room.body.messages.find((m: { sender: string }) => m.sender === 'persona').text as string;
       };
       expect(await first(owner.user.id)).toBe('안녕하세요! 만나서 반가워요 🙂');
-      expect(await first(YOUNGHEE)).toMatch('카페');
+      expect(await first(YOUNGHEE)).toMatch('오늘 있었던 일'); // 여성 가상 프로필은 모두 홍계월의 첫마디
     });
   });
 
@@ -897,11 +897,13 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(JSON.stringify([recs.body, opened.body, sent.body])).not.toContain('AI Persona v1.0');
     });
 
-    it('문서가 없는 프로필의 답은 줄을 바꿔도 말풍선 하나로 온다', async () => {
+    it('문서가 없는 프로필(가입자의 토키)의 답은 줄을 바꿔도 말풍선 하나로 온다', async () => {
       const engine: PersonaEngine = { name: 'lines', reply: async () => '반가워요!\n저는 산책을 좋아해요' };
       const linesApp = createApp(new BFiveService(store, engine, makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+      // 가상 프로필은 모두 문서가 있으므로, 문서가 없는 가입자를 상대로 연다
+      const owner = await onboard(linesApp, '문서없는곰', 'male');
       const me = await onboard(linesApp, '한줄보는수달', 'female');
-      const opened = await request(linesApp).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true }).expect(201);
+      const opened = await request(linesApp).post('/api/swipes').set(me.auth).send({ targetId: owner.user.id, liked: true }).expect(201);
       const sent = await request(linesApp).post(`/api/rooms/${opened.body.room.id}/messages`).set(me.auth).send({ text: '안녕하세요' }).expect(201);
       expect(sent.body.messages.filter((m: { sender: string }) => m.sender === 'persona').map((m: { text: string }) => m.text)).toEqual(['반가워요!\n저는 산책을 좋아해요']);
     });
