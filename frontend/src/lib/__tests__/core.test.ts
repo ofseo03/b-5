@@ -69,7 +69,9 @@ describe('카드 일치도 (글자 n-gram TF-IDF)', () => {
   const me = buildPersona(sampleAnswers);
 
   it('0~100 범위의 점수만 돌려준다 (카드 문장을 꺼내 보여 주지 않는다)', () => {
-    const m = keywordMatch(me, MOCK_PROFILES[2].persona); // 이영희: 카페·독서·전시
+    // 이영희(여성 가상 프로필은 모두 홍계월 카드를 쓴다)와 이상형 문장이 겹치는 카드
+    const other = MOCK_PROFILES[2].persona;
+    const m = keywordMatch({ ...me, ideal: other.ideal }, other);
     expect(m.score).toBeGreaterThan(0);
     expect(m.score).toBeLessThanOrEqual(100);
     expect(Object.keys(m)).toEqual(['score']);

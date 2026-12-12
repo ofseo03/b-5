@@ -1,4 +1,79 @@
-import type { MockProfile } from '../types';
+import type { MockProfile, PersonaCard } from '../types';
+
+/**
+ * 가상 인물들이 함께 쓰는 페르소나 카드.
+ * 남성 인물은 모두 김선달의 카드, 여성 인물은 모두 홍계월의 카드를 읽는다.
+ * 서버 시드(database/seeds/mock_profiles.json)와 같은 내용이어야 한다.
+ */
+const SEONDAL_CARD: PersonaCard = {
+  personality: [
+    '문제가 생기면 감정에만 머무르기보다 현실적인 해결 방법부터 찾는 편이에요.',
+    '새로운 기술이나 아이디어, 사람들의 생각을 알아 가는 데 호기심이 많아요.',
+    '제 방식만 고집하지 않고 상황과 상대에 맞춰 유연하게 움직여요.',
+    '편한 사람들과는 장난과 농담을 즐기면서 대화에 적극적으로 끼는 편이에요.',
+    '일을 할 때는 목적과 방향부터 생각하고 효율적인 방법을 고민해요.',
+    '상대 말에서 장난칠 포인트를 찾아 가볍게 놀리고 능청스럽게 받아치는 티키타카를 좋아해요.',
+    '상대가 불편해하거나 민감해하는 주제로는 놀리지 않아요.',
+    '억지로 호감을 표현하거나 과하게 친절하게 굴지 않고, 근거가 부족한 건 단정하지 않아요.',
+  ],
+  tone:
+    "담백하고 편한 구어체로 짧게 여러 번 나눠 말해요. 'ㅇㅇ', '맞긴함', '좋은데', '엥?', '아 근데', 'ㄱㄱ', 'ㅋㅋㅋㅋ', '~아님?', '~인 것 같은데' 같은 표현을 상황에 따라 써요. 처음 만난 상대에게는 상대의 말투와 속도에 맞추고 부담스러운 표현은 피해요. 친해질수록 장난이 늘고, 진지한 이야기에서는 장난을 줄이고 솔직하게 말해요.",
+  hobbies: [
+    '새로운 서비스나 아이디어를 찾아보고 직접 써 보는 걸 좋아해요.',
+    '일상에서 이것저것 새로운 경험을 해 보는 걸 즐겨요.',
+  ],
+  values: [
+    '대화가 잘 통하고 서로의 유머를 이해하는 관계를 중요하게 생각해요.',
+    '일방적으로 묻고 답하기보다 서로 주고받는 대화가 활발한 관계를 좋아해요.',
+    '억지로 친해지기보다 자연스럽게 가까워지는 쪽이 편해요.',
+    '호감이 생기면 직접적인 고백이나 과한 표현보다 장난과 관심으로 은근히 표현하는 편이에요.',
+    '상대의 반응을 살피면서 천천히 친밀도를 높여 가요.',
+    '서로의 생활과 개인 시간을 존중하는 관계를 바라요.',
+  ],
+  ideal: '서로 편하게 장난치고 티키타카를 주고받으면서 자연스럽게 가까워지는 하루',
+};
+
+const GYEWOL_CARD: PersonaCard = {
+  personality: [
+    '상대의 말과 행동에서 흥미로운 부분을 잘 찾아내서 대화 소재로 삼는 편이에요.',
+    '상대가 편하게 이야기할 수 있게 분위기를 만드는 데 신경을 써요.',
+    '상황에 따라 진지함과 유머를 자연스럽게 오가요.',
+    '저를 드러내기보다 스스로를 낮추는 농담을 하는 편이에요.',
+    '평범한 상황에서도 새로운 관점이나 재미있는 표현을 찾아내요.',
+    '상대의 반응을 살피면서 대화의 수위와 방향을 조절해요.',
+    '차분한 말투로 엉뚱한 이야기를 던지는 능청스러운 유머와 말장난을 좋아해요.',
+    '억지로 웃기려 하지 않고, 상대를 무안하게 하거나 불편해하는 주제는 피해요.',
+  ],
+  tone: '차분하고 부드러운 구어체로 격식 없이 자연스럽게 말해요. 상대 이야기를 충분히 듣고, 그 말을 살짝 바꿔 받아치거나 뜻밖의 비유를 써요. 감탄과 맞장구는 과하지 않게 가볍게 해요. 처음 만난 상대에게는 말투와 분위기를 맞추고 대화를 앞서 끌지 않아요. 친해지면 능청스러운 농담이 늘고, 진지한 이야기에서는 유머를 줄이고 공감부터 해요.',
+  hobbies: [
+    '사람들 이야기를 듣다가 그 안에서 재미있는 포인트를 찾아내는 걸 좋아해요.',
+    '평범한 일상을 조금 다른 시선으로 바라보는 걸 즐겨요.',
+  ],
+  values: [
+    '서로 편안하게 이야기할 수 있는 관계를 좋아해요.',
+    '상대의 이야기를 존중하고 끝까지 들어 주는 걸 중요하게 생각해요.',
+    '상대의 개성을 인정하고 무리하게 바꾸려 하지 않아요.',
+    '겉으로 보이는 조건만큼 대화의 즐거움과 마음이 통하는 걸 중요하게 여겨요.',
+    '꾸민 모습보다 자연스러운 모습이 좋아요.',
+    '관심은 상대에게 부담을 주지 않는 방식으로 표현해요.',
+    '함께 웃을 수 있고 서로의 다름을 존중하는 관계를 바라요.',
+  ],
+  ideal: '서로 이야기를 편하게 나누면서 별것 아닌 일에도 같이 웃는 하루',
+};
+
+/** 남성 가상 프로필이 모두 쓰는 김선달의 한 줄 소개·첫마디·카드 (이름·사진만 사람마다 다르다) */
+const SEONDAL = {
+  intro: '새로운 서비스나 아이디어를 찾아보고 직접 써 보는 걸 좋아해요.',
+  opener: '안녕하세요! 요즘 새로 써 본 것 중에 괜찮았던 앱이나 서비스 있어요? ㅋㅋ',
+  persona: SEONDAL_CARD,
+};
+
+/** 여성 가상 프로필이 모두 쓰는 홍계월의 한 줄 소개·첫마디·카드 (이름·사진만 사람마다 다르다) */
+const GYEWOL = {
+  intro: '사람들 이야기를 듣다가 그 안에서 재미있는 포인트를 찾아내는 걸 좋아해요.',
+  opener: '안녕하세요. 오늘 있었던 일 중에 제일 별일 아니었던 게 뭐예요? 그런 얘기가 은근 재밌더라고요.',
+  persona: GYEWOL_CARD,
+};
 
 /**
  * 테스트용 가상 프로필.
@@ -11,15 +86,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     photo: '/profiles/M01.webp',
-    intro: '주말엔 산책하고 전시 보는 걸 좋아해요.',
-    opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
-    persona: {
-      personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
-      tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['운동·산책', '전시·공연', '여행'],
-      values: ['유머', '솔직함', '성장'],
-      ideal: '함께 산책하고 전시를 보면서 유쾌하게 웃는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-chulsoo',
@@ -27,15 +94,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     photo: '/profiles/M02.webp',
-    intro: '요리하고 영화 보는 조용한 주말이 좋아요.',
-    opener: '반가워요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
-    persona: {
-      personality: ['답변에서 천천히 가까워지는 신중한 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
-      tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['요리·베이킹', '영화·드라마', '음악 감상'],
-      values: ['안정감', '배려', '대화'],
-      ideal: '집에서 요리하고 영화를 보며 차분하게 보내는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-younghee',
@@ -43,15 +102,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'rabbit',
     photo: '/profiles/F01.webp',
-    intro: '카페 탐방이랑 책 읽는 게 취미예요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
-    persona: {
-      personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
-      tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['카페 탐방', '독서', '전시·공연'],
-      values: ['배려', '취향 공유', '대화'],
-      ideal: '조용한 카페에서 책 이야기를 나누는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-chunhyang',
@@ -59,15 +110,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     photo: '/profiles/F02.webp',
-    intro: '음악 듣고 여행 계획 세우는 걸 좋아해요.',
-    opener: '안녕하세요! 요즘 자주 듣는 노래 있어요? 🎧',
-    persona: {
-      personality: ['답변에서 상황에 따라 유연하게 맞추는 경향이 보여요.', '솔직하게 이야기하는 걸 중요하게 여기는 것 같아요.'],
-      tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['음악 감상', '여행', '카페 탐방'],
-      values: ['솔직함', '개인 시간', '안정감'],
-      ideal: '음악을 듣고 함께 여행 계획을 세우는 여유로운 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-mongryong',
@@ -75,15 +118,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'dog',
     photo: '/profiles/M09.webp',
-    intro: '게임도 운동도 좋아하는 활동파예요.',
-    opener: '반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
-    persona: {
-      personality: ['답변에서 먼저 말을 건네는 활발한 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
-      tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['게임', '운동·산책', '영화·드라마'],
-      values: ['유머', '취향 공유', '성장'],
-      ideal: '게임도 하고 같이 운동하며 활동적으로 보내는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-simcheong',
@@ -91,15 +126,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'penguin',
     photo: '/profiles/F07.webp',
-    intro: '베이킹하고 전시 보러 다니는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
-    persona: {
-      personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
-      tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['요리·베이킹', '전시·공연', '독서'],
-      values: ['배려', '안정감', '개인 시간'],
-      ideal: '베이킹을 하고 전시를 보러 다니는 따뜻한 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-gildong2',
@@ -107,15 +134,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'otter',
     photo: '/profiles/M04.webp',
-    intro: '물가 산책, 사진, 여행을 좋아하는 편이에요.',
-    opener: '안녕하세요! 가장 기억에 남는 여행지가 어디예요? ✈️',
-    persona: {
-      personality: ['답변에서 생각을 정리한 뒤 말하는 신중한 경향이 보여요.', '대화가 잘 통하는 걸 소중히 여기는 것 같아요.'],
-      tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['여행', '운동·산책', '카페 탐방'],
-      values: ['대화', '솔직함', '개인 시간'],
-      ideal: '물가를 산책하며 사진을 찍고 여행하는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-dooly',
@@ -123,15 +142,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     photo: '/profiles/F24.webp',
-    intro: '게임이랑 음악, 맛있는 거 만들기를 좋아해요.',
-    opener: '반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
-    persona: {
-      personality: ['답변에서 말을 걸어 주면 잘 받아 주는 경향이 보여요.', '웃으며 분위기를 풀어 가는 모습이 보여요.'],
-      tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['게임', '음악 감상', '요리·베이킹'],
-      values: ['유머', '배려', '취향 공유'],
-      ideal: '게임하고 음악을 들으며 맛있는 것을 만들어 먹는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-heungbu',
@@ -139,15 +150,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'dog',
     photo: '/profiles/M18.webp',
-    intro: '텃밭 가꾸고 이웃이랑 밥 나눠 먹는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
-    persona: {
-      personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
-      tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['요리·베이킹', '운동·산책', '음악 감상'],
-      values: ['배려', '안정감', '대화'],
-      ideal: '같이 장 보고 요리해서 나눠 먹는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-kongjwi',
@@ -155,15 +158,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'rabbit',
     photo: '/profiles/F28.webp',
-    intro: '꽃 보러 다니고 일기 쓰는 걸 좋아해요.',
-    opener: '안녕하세요! 최근에 재밌게 읽은 책 있어요? 📚',
-    persona: {
-      personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
-      tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['독서', '운동·산책', '카페 탐방'],
-      values: ['배려', '솔직함', '성장'],
-      ideal: '꽃길을 걷다 작은 카페에서 일기 쓰는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-gyeonu',
@@ -171,15 +166,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     photo: '/profiles/M16.webp',
-    intro: '꾸준히 운동하고 별 보러 다니는 걸 좋아해요.',
-    opener: '반가워요! 산책하기 좋은 코스 알고 있어요? 🌿',
-    persona: {
-      personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
-      tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['운동·산책', '여행', '음악 감상'],
-      values: ['안정감', '성장', '솔직함'],
-      ideal: '낮엔 등산하고 밤엔 별을 보러 가는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-jiknyeo',
@@ -187,15 +174,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     photo: '/profiles/F17.webp',
-    intro: '뜨개질이랑 전시 보기를 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
-    persona: {
-      personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
-      tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['전시·공연', '음악 감상', '영화·드라마'],
-      values: ['취향 공유', '개인 시간', '대화'],
-      ideal: '전시를 보고 공연까지 이어서 보는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-woochi',
@@ -203,15 +182,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     photo: '/profiles/M24.webp',
-    intro: '마술 공연 보고 새로운 게임 해 보는 걸 좋아해요.',
-    opener: '안녕하세요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
-    persona: {
-      personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
-      tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['게임', '전시·공연', '여행'],
-      values: ['유머', '성장', '취향 공유'],
-      ideal: '즉흥으로 떠나 새로운 걸 해 보는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-janghwa',
@@ -219,15 +190,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'penguin',
     photo: '/profiles/F19.webp',
-    intro: '조용히 영화 보고 산책하는 게 좋아요.',
-    opener: '반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
-    persona: {
-      personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
-      tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['영화·드라마', '운동·산책', '독서'],
-      values: ['안정감', '개인 시간', '배려'],
-      ideal: '영화 한 편 보고 강가를 천천히 걷는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-hongryeon',
@@ -235,15 +198,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     photo: '/profiles/F13.webp',
-    intro: '베이킹하고 사진 찍는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
-    persona: {
-      personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
-      tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['요리·베이킹', '카페 탐방', '여행'],
-      values: ['취향 공유', '유머', '배려'],
-      ideal: '빵을 굽고 예쁜 카페를 찾아다니는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-bari',
@@ -251,15 +206,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'otter',
     photo: '/profiles/F26.webp',
-    intro: '먼 곳으로 여행 가는 걸 좋아해요.',
-    opener: '안녕하세요! 가장 기억에 남는 여행지가 어디예요? ✈️',
-    persona: {
-      personality: ['답변에서 상황에 따라 유연하게 맞추는 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
-      tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['여행', '독서', '음악 감상'],
-      values: ['성장', '솔직함', '개인 시간'],
-      ideal: '낯선 동네를 걸으며 이야기 나누는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-heosaeng',
@@ -267,15 +214,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     photo: '/profiles/M13.webp',
-    intro: '책 읽고 보드게임 하는 걸 좋아해요.',
-    opener: '반가워요! 최근에 재밌게 읽은 책 있어요? 📚',
-    persona: {
-      personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
-      tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['독서', '게임', '카페 탐방'],
-      values: ['대화', '성장', '유머'],
-      ideal: '보드게임 카페에서 수다 떠는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-byeoljubu',
@@ -283,15 +222,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'penguin',
     photo: '/profiles/M28.webp',
-    intro: '바다 보러 가고 수영하는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 가장 기억에 남는 여행지가 어디예요? ✈️',
-    persona: {
-      personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
-      tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['여행', '운동·산책', '요리·베이킹'],
-      values: ['솔직함', '안정감', '배려'],
-      ideal: '바닷가를 걷고 해산물 요리를 먹는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-tosaengwon',
@@ -299,15 +230,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'rabbit',
     photo: '/profiles/M14.webp',
-    intro: '달리기랑 수다 떨기를 좋아해요.',
-    opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
-    persona: {
-      personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
-      tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['운동·산책', '게임', '영화·드라마'],
-      values: ['유머', '취향 공유', '개인 시간'],
-      ideal: '아침에 같이 달리고 오후엔 영화 보는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-okdanchun',
@@ -315,15 +238,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     photo: '/profiles/F25.webp',
-    intro: '노래 부르고 공연 보는 걸 좋아해요.',
-    opener: '반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
-    persona: {
-      personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
-      tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['음악 감상', '전시·공연', '카페 탐방'],
-      values: ['대화', '배려', '솔직함'],
-      ideal: '공연 보고 노래 이야기를 나누는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-sukyoung',
@@ -331,15 +246,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'dog',
     photo: '/profiles/F05.webp',
-    intro: '꽃꽂이하고 차 마시는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
-    persona: {
-      personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
-      tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['카페 탐방', '요리·베이킹', '독서'],
-      values: ['안정감', '배려', '개인 시간'],
-      ideal: '차를 마시며 천천히 이야기 나누는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-seongun',
@@ -347,15 +254,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     photo: '/profiles/M12.webp',
-    intro: '공부하다 쉬는 시간에 산책하는 걸 좋아해요.',
-    opener: '안녕하세요! 최근에 재밌게 읽은 책 있어요? 📚',
-    persona: {
-      personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
-      tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['독서', '운동·산책', '음악 감상'],
-      values: ['성장', '대화', '솔직함'],
-      ideal: '도서관에 갔다가 저녁에 산책하는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-chaebong',
@@ -363,15 +262,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     photo: '/profiles/F14.webp',
-    intro: '그림 그리고 전시 보러 다니는 걸 좋아해요.',
-    opener: '반가워요! 최근에 본 전시나 공연 중에 기억에 남는 거 있어요?',
-    persona: {
-      personality: ['답변에서 상황에 따라 유연하게 맞추는 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
-      tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['전시·공연', '카페 탐방', '영화·드라마'],
-      values: ['취향 공유', '솔직함', '유머'],
-      ideal: '미술관에 갔다가 그림 이야기를 나누는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-unyeong',
@@ -379,15 +270,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'otter',
     photo: '/profiles/F09.webp',
-    intro: '시 쓰고 음악 듣는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
-    persona: {
-      personality: ['답변에서 천천히 친해지는 차분한 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
-      tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['음악 감상', '독서', '여행'],
-      values: ['개인 시간', '대화', '배려'],
-      ideal: '조용한 곳에서 음악을 들으며 쉬는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-yangsoyu',
@@ -395,15 +278,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'dog',
     photo: '/profiles/M07.webp',
-    intro: '여행 다니고 맛집 찾는 걸 좋아해요.',
-    opener: '안녕하세요! 최근에 만들어 본 것 중에 제일 맛있었던 건 뭐예요? 🍳',
-    persona: {
-      personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
-      tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['여행', '요리·베이킹', '음악 감상'],
-      values: ['유머', '성장', '대화'],
-      ideal: '새로운 도시에서 맛집을 찾아다니는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-gyeongpae',
@@ -411,15 +286,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     photo: '/profiles/F15.webp',
-    intro: '악기 연주하고 공연 보는 걸 좋아해요.',
-    opener: '반가워요! 요즘 자주 듣는 노래 있어요? 🎧',
-    persona: {
-      personality: ['답변에서 상황에 따라 유연하게 맞추는 경향이 보여요.', '생각을 정리한 뒤 이야기하는 편으로 보여요.'],
-      tone: '예의 바르고 정중한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['음악 감상', '전시·공연', '독서'],
-      values: ['솔직함', '성장', '취향 공유'],
-      ideal: '공연을 보고 악기 이야기를 나누는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-chunpung',
@@ -427,15 +294,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'fox',
     photo: '/profiles/M30.webp',
-    intro: '게임하고 노래방 가는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 빠져 있는 게임 있어요? 🎮',
-    persona: {
-      personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
-      tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['게임', '음악 감상', '영화·드라마'],
-      values: ['유머', '개인 시간', '취향 공유'],
-      ideal: '게임하고 노래방에서 신나게 노는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-baebijang',
@@ -443,15 +302,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'bear',
     photo: '/profiles/M19.webp',
-    intro: '등산하고 요리하는 걸 좋아해요.',
-    opener: '안녕하세요! 산책하기 좋은 코스 알고 있어요? 🌿',
-    persona: {
-      personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '생각을 바로 나누는 걸 편하게 여기는 것 같아요.'],
-      tone: '차분하고 담백한 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['운동·산책', '요리·베이킹', '여행'],
-      values: ['안정감', '솔직함', '유머'],
-      ideal: '산에 올랐다가 내려와서 같이 요리하는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-gyewol',
@@ -459,37 +310,8 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'cat',
     photo: '/profiles/F30.webp',
-    intro: '사람들 이야기를 듣다가 그 안에서 재미있는 포인트를 찾아내는 걸 좋아해요.',
-    opener: '안녕하세요. 오늘 있었던 일 중에 제일 별일 아니었던 게 뭐예요? 그런 얘기가 은근 재밌더라고요.',
     // 문장 형식 카드
-    persona: {
-      personality: [
-        '상대의 말과 행동에서 흥미로운 부분을 잘 찾아내서 대화 소재로 삼는 편이에요.',
-        '상대가 편하게 이야기할 수 있게 분위기를 만드는 데 신경을 써요.',
-        '상황에 따라 진지함과 유머를 자연스럽게 오가요.',
-        '저를 드러내기보다 스스로를 낮추는 농담을 하는 편이에요.',
-        '평범한 상황에서도 새로운 관점이나 재미있는 표현을 찾아내요.',
-        '상대의 반응을 살피면서 대화의 수위와 방향을 조절해요.',
-        '차분한 말투로 엉뚱한 이야기를 던지는 능청스러운 유머와 말장난을 좋아해요.',
-        '억지로 웃기려 하지 않고, 상대를 무안하게 하거나 불편해하는 주제는 피해요.',
-      ],
-      tone:
-        '차분하고 부드러운 구어체로 격식 없이 자연스럽게 말해요. 상대 이야기를 충분히 듣고, 그 말을 살짝 바꿔 받아치거나 뜻밖의 비유를 써요. 감탄과 맞장구는 과하지 않게 가볍게 해요. 처음 만난 상대에게는 말투와 분위기를 맞추고 대화를 앞서 끌지 않아요. 친해지면 능청스러운 농담이 늘고, 진지한 이야기에서는 유머를 줄이고 공감부터 해요.',
-      hobbies: [
-        '사람들 이야기를 듣다가 그 안에서 재미있는 포인트를 찾아내는 걸 좋아해요.',
-        '평범한 일상을 조금 다른 시선으로 바라보는 걸 즐겨요.',
-      ],
-      values: [
-        '서로 편안하게 이야기할 수 있는 관계를 좋아해요.',
-        '상대의 이야기를 존중하고 끝까지 들어 주는 걸 중요하게 생각해요.',
-        '상대의 개성을 인정하고 무리하게 바꾸려 하지 않아요.',
-        '겉으로 보이는 조건만큼 대화의 즐거움과 마음이 통하는 걸 중요하게 여겨요.',
-        '꾸민 모습보다 자연스러운 모습이 좋아요.',
-        '관심은 상대에게 부담을 주지 않는 방식으로 표현해요.',
-        '함께 웃을 수 있고 서로의 다름을 존중하는 관계를 바라요.',
-      ],
-      ideal: '서로 이야기를 편하게 나누면서 별것 아닌 일에도 같이 웃는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-hyangdan',
@@ -497,15 +319,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'female',
     animal: 'hamster',
     photo: '/profiles/F20.webp',
-    intro: '커피 내리고 베이킹하는 걸 좋아해요.',
-    opener: '반가워요! 요즘 자주 가는 카페 있어요? 분위기 좋은 곳 추천받고 싶어요 ☕',
-    persona: {
-      personality: ['답변에서 말을 걸어 주면 반갑게 받는 경향이 보여요.', '상대 이야기를 먼저 들어 보려는 모습이 보여요.'],
-      tone: '다정하고 부드러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['카페 탐방', '요리·베이킹', '게임'],
-      values: ['배려', '유머', '대화'],
-      ideal: '집에서 커피를 내리고 쿠키를 굽는 하루',
-    },
+    ...GYEWOL,
   },
   {
     id: 'mock-seondal',
@@ -513,36 +327,8 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'otter',
     photo: '/profiles/M25.webp',
-    intro: '새로운 서비스나 아이디어를 찾아보고 직접 써 보는 걸 좋아해요.',
-    opener: '안녕하세요! 요즘 새로 써 본 것 중에 괜찮았던 앱이나 서비스 있어요? ㅋㅋ',
     // 문장 형식 카드 (다른 가상 프로필은 아직 예전 라벨 형식)
-    persona: {
-      personality: [
-        '문제가 생기면 감정에만 머무르기보다 현실적인 해결 방법부터 찾는 편이에요.',
-        '새로운 기술이나 아이디어, 사람들의 생각을 알아 가는 데 호기심이 많아요.',
-        '제 방식만 고집하지 않고 상황과 상대에 맞춰 유연하게 움직여요.',
-        '편한 사람들과는 장난과 농담을 즐기면서 대화에 적극적으로 끼는 편이에요.',
-        '일을 할 때는 목적과 방향부터 생각하고 효율적인 방법을 고민해요.',
-        '상대 말에서 장난칠 포인트를 찾아 가볍게 놀리고 능청스럽게 받아치는 티키타카를 좋아해요.',
-        '상대가 불편해하거나 민감해하는 주제로는 놀리지 않아요.',
-        '억지로 호감을 표현하거나 과하게 친절하게 굴지 않고, 근거가 부족한 건 단정하지 않아요.',
-      ],
-      tone:
-        "담백하고 편한 구어체로 짧게 여러 번 나눠 말해요. 'ㅇㅇ', '맞긴함', '좋은데', '엥?', '아 근데', 'ㄱㄱ', 'ㅋㅋㅋㅋ', '~아님?', '~인 것 같은데' 같은 표현을 상황에 따라 써요. 처음 만난 상대에게는 상대의 말투와 속도에 맞추고 부담스러운 표현은 피해요. 친해질수록 장난이 늘고, 진지한 이야기에서는 장난을 줄이고 솔직하게 말해요.",
-      hobbies: [
-        '새로운 서비스나 아이디어를 찾아보고 직접 써 보는 걸 좋아해요.',
-        '일상에서 이것저것 새로운 경험을 해 보는 걸 즐겨요.',
-      ],
-      values: [
-        '대화가 잘 통하고 서로의 유머를 이해하는 관계를 중요하게 생각해요.',
-        '일방적으로 묻고 답하기보다 서로 주고받는 대화가 활발한 관계를 좋아해요.',
-        '억지로 친해지기보다 자연스럽게 가까워지는 쪽이 편해요.',
-        '호감이 생기면 직접적인 고백이나 과한 표현보다 장난과 관심으로 은근히 표현하는 편이에요.',
-        '상대의 반응을 살피면서 천천히 친밀도를 높여 가요.',
-        '서로의 생활과 개인 시간을 존중하는 관계를 바라요.',
-      ],
-      ideal: '서로 편하게 장난치고 티키타카를 주고받으면서 자연스럽게 가까워지는 하루',
-    },
+    ...SEONDAL,
   },
   {
     id: 'mock-bangja',
@@ -550,15 +336,7 @@ export const MOCK_PROFILES: MockProfile[] = [
     gender: 'male',
     animal: 'penguin',
     photo: '/profiles/M23.webp',
-    intro: '농구하고 영화 보는 걸 좋아해요.',
-    opener: '안녕하세요, 만나서 반가워요! 요즘 보는 영화나 드라마 있어요? 🎬',
-    persona: {
-      personality: ['답변에서 먼저 다가가는 적극적인 경향이 보여요.', '가볍게 웃으며 넘기는 여유가 보여요.'],
-      tone: '유쾌하고 장난스러운 말투를 편하게 느끼는 것 같아요.',
-      hobbies: ['운동·산책', '영화·드라마', '게임'],
-      values: ['유머', '솔직함', '개인 시간'],
-      ideal: '농구 한 판 하고 영화 보러 가는 하루',
-    },
+    ...SEONDAL,
   },
 ];
 
