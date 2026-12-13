@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { CARD_SECTIONS, type CardAdditions, type CardSection, type Refinement } from '../domain/refine.js';
+import { ASSERTIVE_LABEL, INTRO_MAX, INTRO_SUGGESTION_COUNT, normalizeIntro } from '../domain/intro.js';
 import type { Answer, Question } from '../domain/types.js';
 
 /** 꼬리 질문: 불명확한 답변에 대해 사용자에게 다시 던질 질문 */
@@ -39,6 +40,16 @@ export interface CardWriter {
    * 기존 카드 내용은 다시 쓰지 않는다 (덧붙일 것만 돌려준다). 새로 드러난 내용이 없으면 빈 객체.
    */
   learnFromChat(input: ChatLearnInput): Promise<CardAdditions>;
+  /**
+   * 상태 메시지 추천: 카드를 보고 다른 사람에게 보일 짧은 상태 메시지 후보를 만든다.
+   * INTRO_MAX자 이내 문장을 최대 INTRO_SUGGESTION_COUNT개 돌려준다 (하나도 못 만들면 오류).
+   */
+  suggestIntros(input: IntroSuggestInput): Promise<string[]>;
+}
+
+export interface IntroSuggestInput {
+  /** 지금 카드 */
+  card: CardDraft;
 }
 
 export interface ChatLearnInput {
@@ -297,6 +308,50 @@ export function buildChatLearnPrompt(input: ChatLearnInput): string {
   ].join('\n');
 }
 
+/** 상태 메시지 추천의 시스템 프롬프트 */
+export function introSystemPrompt(): string {
+  return [
+    '당신은 소개팅 앱의 상태 메시지 추천 에이전트다.',
+    '사용자의 토키 카드(성격·말투·취미·가치관·좋아하는 데이트)를 읽고, 프로필 사진 아래에 한 줄로 보일 상태 메시지 후보를 만든다.',
+    '',
+    '## 규칙',
+    `- 후보는 ${INTRO_SUGGESTION_COUNT}개, 각각 공백 포함 ${INTRO_MAX}자 이내의 한 문장으로 쓴다.`,
+    '- 사용자가 자기 프로필에 직접 쓰는 말이다. 1인칭 느낌의 밝고 가벼운 "~해요"체로 쓰고, 카드의 말투가 반말이면 반말로 쓴다.',
+    '- 후보마다 다른 소재(취미, 성격, 좋아하는 데이트 등)를 쓴다.',
+    '- 카드에 있는 내용만 쓴다. 카드에 없는 사실을 지어내지 않는다.',
+    '- "당신은 ○○형입니다", "저는 ○○형이에요"처럼 사람을 유형으로 단정하는 표현은 쓰지 않는다.',
+    '- 실명, 연락처, SNS 아이디, 직장·학교 이름, 사는 동네, 자주 가는 가게·장소 이름처럼 사람을 특정할 수 있는 정보는 쓰지 않는다.',
+    '- 이모지와 해시태그는 쓰지 않는다.',
+    '',
+    '다음 JSON 형식으로만 답한다 (다른 텍스트 없이):',
+    '{"suggestions": ["...", "...", "..."]}',
+  ].join('\n');
+}
+
+/** 상태 메시지 추천의 유저 프롬프트 */
+export function buildIntroPrompt(input: IntroSuggestInput): string {
+  return [
+    '## 토키 카드',
+    ...Object.entries(input.card).map(([section, content]) => `- ${section}: ${Array.isArray(content) ? content.join(' / ') : content}`),
+  ].join('\n');
+}
+
+/**
+ * 상태 메시지 후보를 정리한다: 한 줄로 만들고, 비었거나 너무 길거나 겹치는 후보는 뺀다.
+ * Claude 응답과 테스트가 같은 규칙을 쓰도록 따로 둔다.
+ */
+export function cleanIntroSuggestions(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : [];
+  const out: string[] = [];
+  for (const item of list) {
+    const text = normalizeIntro(String(item ?? ''));
+    if (!text || text.length > INTRO_MAX || ASSERTIVE_LABEL.test(text) || out.includes(text)) continue;
+    out.push(text);
+    if (out.length === INTRO_SUGGESTION_COUNT) break;
+  }
+  return out;
+}
+
 /** Claude 카드 작성 에이전트. 키가 없거나 호출이 실패하면 그 시점에 오류를 뱉는다 (폴백 없음) */
 export class ClaudeCardWriter implements CardWriter {
   readonly name = 'claude';
@@ -356,6 +411,13 @@ export class ClaudeCardWriter implements CardWriter {
       }
     }
     return additions;
+  }
+
+  async suggestIntros(input: IntroSuggestInput): Promise<string[]> {
+    const parsed = await this.completeJson(introSystemPrompt(), buildIntroPrompt(input));
+    const suggestions = cleanIntroSuggestions(parsed.suggestions);
+    if (!suggestions.length) throw new Error('상태 메시지를 추천하지 못했어요.');
+    return suggestions;
   }
 
   async writeSection(input: SectionInput): Promise<SectionResult> {

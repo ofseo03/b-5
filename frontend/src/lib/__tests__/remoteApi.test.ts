@@ -45,6 +45,23 @@ describe('RemoteApi — 백엔드 API 모양', () => {
     ]);
   });
 
+  it('상태 메시지 경로: 읽기·AI 추천·저장', async () => {
+    const calls = fakeServer({
+      'GET /api/me/intro': () => ({ intro: '카페를 좋아해요.', saved: true }),
+      'POST /api/me/intro/suggestions': () => ({ suggestions: ['하나', '둘'] }),
+      'PUT /api/me/intro': () => ({ intro: '직접 쓴 글' }),
+    });
+    const api = new RemoteApi('http://api.test');
+    expect(await api.getIntro()).toEqual({ intro: '카페를 좋아해요.', saved: true });
+    expect(await api.suggestIntros()).toEqual(['하나', '둘']);
+    expect(await api.setIntro('직접 쓴 글')).toBe('직접 쓴 글');
+    expect(calls).toEqual([
+      { method: 'GET', path: '/api/me/intro', body: undefined },
+      { method: 'POST', path: '/api/me/intro/suggestions', body: undefined },
+      { method: 'PUT', path: '/api/me/intro', body: { text: '직접 쓴 글' } },
+    ]);
+  });
+
   it('구체화 대화 경로: 상태·다음 질문·답변', async () => {
     const calls = fakeServer({
       'GET /api/me/refine': () => ({ turns: 0, maxTurns: 5, question: null }),

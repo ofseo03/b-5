@@ -71,6 +71,8 @@ export interface UserProfile {
   persona: PersonaCard;
   /** 내 토키가 상대에게 건넬 첫마디 (직접 쓴다) */
   opener?: string | null;
+  /** 상태 메시지(한 줄 소개). 토키를 만들 때 추천 문장이 기본값으로 들어가고, 마이 화면에서 고친다 */
+  intro?: string | null;
   /** 설문 실험 그룹 (가입할 때 50:50 무작위). 이전 데모 데이터는 없음 → 실험 제외, 기존 흐름 */
   group?: 'A' | 'B' | null;
   createdAt: number;

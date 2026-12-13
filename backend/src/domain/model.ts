@@ -83,7 +83,8 @@ export interface NewModerationFlag {
   userId: string;
   roomId?: string | null;
   messageId?: string | null;
-  source: 'message' | 'opener';
+  /** 무엇을 검사했는지: 대화 메시지 / 토키 첫마디 / 상태 메시지 */
+  source: 'message' | 'opener' | 'intro';
   categories: string[];
 }
 

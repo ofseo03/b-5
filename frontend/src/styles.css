@@ -3553,3 +3553,47 @@ html[data-appearance='light'] {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- 상태 메시지 (마이 화면: 다른 사람에게 보이는 프로필 사진 아래 한 줄) ---------- */
+.status-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.status-msg__text {
+  /* 둘러보기 카드의 소개(.swipe-card__intro)와 같은 모양으로 보여 준다 */
+  color: var(--muted);
+  font-size: 15px;
+  max-width: 26ch;
+  line-height: 1.6;
+  word-break: keep-all; /* 한국어도 낱말 단위로 줄을 바꾼다 ("좋아해 / 요." 처럼 끊기지 않게) */
+  overflow-wrap: anywhere;
+}
+.status-msg__edit {
+  font-size: 13px;
+}
+.status-msg__input {
+  padding-bottom: 26px; /* 글자 수 표시 자리 */
+}
+.status-msg__count {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.status-msg__suggest {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+}
+.status-msg__choices {
+  flex-direction: column;
+}
+.status-msg__choice {
+  text-align: left;
+  line-height: 1.5;
+}
