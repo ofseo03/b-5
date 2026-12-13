@@ -157,10 +157,12 @@ export class LocalApi implements Api {
     // 백엔드와 같은 규칙: 고른 성별의 사람 캐릭터 사진만
     if (!photosFor(gender).some((p) => p.path === photo)) throw new ApiError(422, 'invalid_photo', '프로필 사진을 골라 주세요.');
     // 설문 실험: 새로 가입하면 A(토키 먼저)·B(바로 실제 대화)로 50:50 무작위 배정한다 (서버는 백엔드가 정한다)
-    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal: null, photo, gender, group: (this.options.assignGroup ?? assignStudyGroup)() };
+    const group = (this.options.assignGroup ?? assignStudyGroup)();
+    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal: null, photo, gender, group };
     this.draftPassword = password;
-    // 가입한 계정을 기기에 남겨 둔다: 가입 뒤 로그인 화면에서 이 닉네임·비밀번호로 들어와 토키를 만든다
-    this.commit({ ...this.state, pendingAccount: { id: this.draft.id, nickname, photo, gender, password } });
+    // 가입한 계정을 기기에 남겨 둔다: 가입 뒤 로그인 화면에서 이 닉네임·비밀번호로 들어와 토키를 만든다.
+    // 실험 그룹도 같이 남겨야 가입 → 로그아웃 → 로그인 뒤에도 그룹이 유지된다 (서버는 users.group에 저장)
+    this.commit({ ...this.state, pendingAccount: { id: this.draft.id, nickname, photo, gender, password, group } });
     return this.draft;
   }
 
@@ -179,7 +181,10 @@ export class LocalApi implements Api {
     // 가입만 하고 토키를 아직 만들지 않은 계정: 로그인하면 '토키 만들기'부터 시작한다
     if (pending && pending.nickname === nickname && pending.password === password && !(u && u.nickname === nickname && this.state.password === password)) {
       this.logout();
-      this.draft = { id: pending.id, nickname: pending.nickname, animal: null, photo: pending.photo, gender: pending.gender };
+      // 그룹이 없는 예전 저장 계정은 지금 한 번 배정하고 저장해 둔다 (다시 로그인해도 바뀌지 않게)
+      const group = pending.group ?? (this.options.assignGroup ?? assignStudyGroup)();
+      if (!pending.group) this.commit({ ...this.state, pendingAccount: { ...pending, group } });
+      this.draft = { id: pending.id, nickname: pending.nickname, animal: null, photo: pending.photo, gender: pending.gender, group };
       this.draftPassword = pending.password;
       return { user: { ...this.draft, photo: pending.photo, gender: pending.gender }, hasPersona: false, hasOpener: false };
     }
