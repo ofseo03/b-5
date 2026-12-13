@@ -26,7 +26,7 @@ export interface TourStep {
   practice?: SwipeDir;
   /** 손가락 애니메이션으로 밀 방향을 보여 준다 (비춘 요소 위, 없으면 화면 가운데) */
   gesture?: SwipeDir;
-  /** '다음' 버튼 문구를 바꾼다 (예: 첫 단계 '시작하기') */
+  /** 마지막 단계의 마침 버튼 문구 (예: '둘러보기 시작'). 마지막이 아닌 단계에서는 쓰지 않는다 */
   nextLabel?: string;
 }
 
@@ -71,7 +71,9 @@ function sameRect(a: Rect | null, b: Rect | null): boolean {
 /**
  * 단계별 사용법 가이드.
  * - 비출 요소 주변만 밝게 두고 나머지는 어둡게 덮는다 (가이드 중에는 뒤 화면이 눌리지 않는다)
- * - 스와이프 단계는 연습 카드를 직접 밀어 봐야 넘어간다 ('다음'으로 건너뛸 수도 있다)
+ * - '다음'·'이전' 버튼은 없다. 설명은 화면을 왼쪽으로 밀면 다음, 오른쪽으로 밀면 이전 단계로 넘어간다
+ *   (키보드: → 다음, ← 이전). 마지막 단계에만 마침 버튼을 둔다
+ * - 스와이프 단계는 연습 카드를 직접 밀어 봐야 넘어간다 (화면을 왼쪽으로 밀어 건너뛸 수 없다)
  */
 export function GuideTour({
   open,
@@ -96,6 +98,10 @@ export function GuideTour({
     h: typeof window === 'undefined' ? 844 : window.innerHeight,
   }));
   const bubbleRef = useRef<HTMLDivElement | null>(null);
+  /** 설명 넘기기 스와이프 (연습 카드·버튼 밖에서 시작한 것만) */
+  const swipeRef = useRef<GestureTrack | null>(null);
+  /** 미는 동안 말풍선이 손가락을 조금 따라온다 (px) */
+  const [dragX, setDragX] = useState(0);
   const stepsRef = useRef(steps);
   stepsRef.current = steps;
 
@@ -176,7 +182,10 @@ export function GuideTour({
   }, [active, index, finish]);
 
   const prev = () => {
-    if (index > 0) setIndex(index - 1);
+    if (index > 0) {
+      haptic(6);
+      setIndex(index - 1);
+    }
   };
 
   if (!active || !step || typeof document === 'undefined') return null;
@@ -224,6 +233,37 @@ export function GuideTour({
       aria-label={label}
       onKeyDown={(e) => {
         if (e.key === 'Escape') finish(false);
+        // 버튼 대신 키보드로도 넘긴다 (연습 단계는 카드를 밀어야 넘어간다)
+        else if (e.key === 'ArrowRight' && !step.practice) next();
+        else if (e.key === 'ArrowLeft') prev();
+      }}
+      onPointerDown={(e) => {
+        // 연습 카드와 버튼(건너뛰기·마침)에서 시작한 터치는 각자 처리한다
+        if (!e.isPrimary || (e.target as HTMLElement).closest('.tour-practice__card, button')) return;
+        swipeRef.current = beginGesture(e);
+      }}
+      onPointerMove={(e) => {
+        const g = swipeRef.current;
+        if (!g || g.id !== e.pointerId) return;
+        const { dx, dy } = updateGestureVelocity(g, e.clientX, e.clientY);
+        if (Math.abs(dx) > Math.abs(dy)) setDragX(dx * 0.35);
+      }}
+      onPointerUp={(e) => {
+        const g = swipeRef.current;
+        if (!g || g.id !== e.pointerId) return;
+        swipeRef.current = null;
+        setDragX(0);
+        const dx = e.clientX - g.startX;
+        const dy = e.clientY - g.startY;
+        const { vx } = freshVelocity(g);
+        if (Math.abs(dx) <= Math.abs(dy) || !isSwipeTriggered(dx, vx)) return;
+        // 왼쪽으로 밀면 다음 (마지막 단계에서는 마친다), 오른쪽으로 밀면 이전
+        if (dx < 0 && !step.practice) next();
+        else if (dx > 0) prev();
+      }}
+      onPointerCancel={() => {
+        swipeRef.current = null;
+        setDragX(0);
       }}
     >
       {/* 어두운 막: 비출 요소가 있으면 그 자리만 뚫어 둔다 */}
@@ -245,7 +285,7 @@ export function GuideTour({
       <div
         ref={bubbleRef}
         className={`tour__bubble tour__bubble--${placement}`}
-        style={bubblePos}
+        style={dragX ? { ...bubblePos, transform: `translateX(${dragX}px)` } : bubblePos}
         tabIndex={-1}
         aria-labelledby={titleId}
         aria-live="polite"
@@ -268,20 +308,18 @@ export function GuideTour({
               건너뛰기
             </button>
           )}
-          <div className="tour__nav">
-            {index > 0 && (
-              <button type="button" className="btn btn--ghost tour__btn" onClick={prev}>
-                이전
-              </button>
-            )}
-            <button
-              type="button"
-              className={`btn ${step.practice ? 'btn--ghost' : 'btn--primary'} tour__btn`}
-              onClick={next}
-            >
-              {step.nextLabel ?? (isLast ? '알겠어요' : '다음')}
+          {isLast ? (
+            // 마지막 단계만 마침 버튼을 둔다 (화면을 왼쪽으로 밀어도 마친다)
+            <button type="button" className="btn btn--primary tour__btn" onClick={next}>
+              {step.nextLabel ?? '알겠어요'}
             </button>
-          </div>
+          ) : (
+            // '다음'·'이전' 버튼 대신 밀어서 넘기는 방법을 알려 준다
+            // 연습 단계는 카드 아래에 밀 방향이 따로 나오므로 비워 둔다 (같은 안내를 두 번 띄우지 않게)
+            <span className="tour__swipe-hint">
+              {step.practice ? '' : index > 0 ? '왼쪽으로 밀면 다음 · 오른쪽은 이전' : '왼쪽으로 밀면 다음'}
+            </span>
+          )}
         </div>
       </div>
     </div>,

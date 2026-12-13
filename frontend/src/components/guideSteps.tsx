@@ -12,10 +12,9 @@ export const EXPLORE_STEPS: TourStep[] = [
     title: '똑똑 사용법을 알려 드릴게요',
     body: (
       <>
-        <p>똑똑은 버튼 대신 카드를 <b>밀어서</b> 움직여요.</p>
+        <p>똑똑은 버튼 대신 카드를 <b>밀어서</b> 움직여요. 이 설명도 화면을 <b>왼쪽으로 밀면</b> 다음으로 넘어가요.</p>
       </>
     ),
-    nextLabel: '시작하기',
   },
   {
     id: 'yes',
