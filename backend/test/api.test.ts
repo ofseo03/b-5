@@ -290,6 +290,17 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     const refine = (auth: Record<string, string>) => request(app).get('/api/me/refine').set(auth);
     const ask = (auth: Record<string, string>) => request(app).post('/api/me/refine/question').set(auth);
     const reply = (auth: Record<string, string>, text: string) => request(app).post('/api/me/refine/answer').set(auth).send({ text });
+    /**
+     * 토키를 만든 뒤, 백그라운드로 저장되는 상태 메시지 기본값(AI 추천)까지 들어갈 때까지 기다린다.
+     * 카드 전체를 전후로 비교하는 테스트가 그사이 바뀐 intro 때문에 가끔 깨지지 않게 한다.
+     */
+    const onboardSettled = async () => {
+      const me = await onboard(app);
+      await vi.waitFor(async () => {
+        expect((await request(app).get('/api/me/intro').set(me.auth).expect(200)).body.saved).toBe(true);
+      }, { timeout: 2000, interval: 10 });
+      return me;
+    };
 
     it('카드를 만든 뒤에만 할 수 있다', async () => {
       const { auth } = await signUp(app);
@@ -298,7 +309,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
 
     it('질문을 받고 답하면 새 내용이 카드에 덧붙고, 응답에는 카드가 없다', async () => {
-      const { auth, user } = await onboard(app);
+      const { auth, user } = await onboardSettled();
       const before = (await store.getPersona(user.id))!;
       expect((await refine(auth).expect(200)).body).toEqual({ turns: 0, maxTurns: 5, question: null });
 
@@ -331,7 +342,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
 
     it('질문 없이 답하거나 빈 답변은 거절하고 카드도 그대로다', async () => {
-      const { auth, user } = await onboard(app);
+      const { auth, user } = await onboardSettled();
       expect((await reply(auth, '등산 좋아해요').expect(409)).body.error.code).toBe('refine_no_question');
       await ask(auth).expect(200);
       const before = await store.getPersona(user.id);
