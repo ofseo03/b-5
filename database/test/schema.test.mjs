@@ -367,13 +367,17 @@ describe('토키 구체화 대화', () => {
 });
 
 describe('페르소나 문서 원문 (가상 프로필)', () => {
-  it('페르소나 문서 원문은 시드에 "doc"이 있는 가상 프로필(김선달·홍계월)에만 들어 있고, 빈 문자열은 저장할 수 없다', async () => {
+  it('가상 프로필은 모두 페르소나 문서 원문이 있고 (남성은 김선달, 여성은 홍계월 것), 빈 문자열은 저장할 수 없다', async () => {
     const { rows } = await db.query(
-      'SELECT u.nickname, p.persona_doc FROM personas p JOIN users u ON u.id = p.user_id WHERE p.persona_doc IS NOT NULL ORDER BY u.nickname',
+      'SELECT u.nickname, u.gender, p.persona_doc FROM personas p JOIN users u ON u.id = p.user_id WHERE p.persona_doc IS NOT NULL ORDER BY u.nickname',
     );
-    expect(rows.map((r) => r.nickname)).toEqual(['김선달', '홍계월']);
-    expect(rows[0].persona_doc).toContain('자주 사용하는 표현');
-    expect(rows[1].persona_doc).toContain('관찰형 + 능청형 + 자조형 유머');
+    expect(rows.map((r) => r.nickname)).toEqual(SEEDS.map((p) => p.nickname).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    const docOf = (gender) => [...new Set(rows.filter((r) => r.gender === gender).map((r) => r.persona_doc))];
+    // 같은 성별끼리는 문서가 하나로 같다
+    expect(docOf('male')).toHaveLength(1);
+    expect(docOf('female')).toHaveLength(1);
+    expect(docOf('male')[0]).toContain('자주 사용하는 표현');
+    expect(docOf('female')[0]).toContain('관찰형 + 능청형 + 자조형 유머');
     for (const r of rows) expect(r.persona_doc).toContain('대화의 기본 원칙');
     const me = await newUser();
     await newPersona(me, ['카페 탐방'], ['배려']);
