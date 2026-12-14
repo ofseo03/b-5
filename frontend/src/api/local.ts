@@ -66,6 +66,11 @@ function realMessageCount(room: ChatRoom): number {
   return room.messages.filter((m) => m.phase === 'real' && (m.sender === 'me' || m.sender === 'partner')).length;
 }
 
+/** 실제 대화에서 내가 보낸 메시지 수 — 사후 설문 기준 (상대 메시지는 세지 않는다) */
+function myRealMessageCount(room: ChatRoom): number {
+  return room.messages.filter((m) => m.phase === 'real' && m.sender === 'me').length;
+}
+
 /**
  * 브라우저 안에서만 동작하는 데모용 데이터 계층.
  * 백엔드와 같은 규칙·오류 코드를 쓰며, 상대는 모두 가상 프로필이다.
@@ -660,14 +665,16 @@ export class LocalApi implements Api {
     const matchIndex = room.matchIndex ?? Number.POSITIVE_INFINITY;
     const recorded = this.state.surveys.filter((r) => r.matchId === room.id).map((r) => r.phase);
     const count = realMessageCount(room);
+    const mine = myRealMessageCount(room);
     const group = groupOf(room);
     // 데모의 상대는 모두 가상 프로필이고 나는 실제 사용자이므로 isMock은 false
     const eligible = isSurveyEligible({ isMock: false, isInitiator, matchIndex });
     return {
       group,
       eligible,
-      due: dueSurveyPhases({ eligible, recorded, room: { mode: room.mode, studyGroup: group, requested: !!room.realRequestedAt }, realMessageCount: count }),
+      due: dueSurveyPhases({ eligible, recorded, room: { mode: room.mode, studyGroup: group, requested: !!room.realRequestedAt }, realMessageCount: count, myRealMessageCount: mine }),
       realMessageCount: count,
+      myRealMessageCount: mine,
     };
   }
 

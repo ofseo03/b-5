@@ -12,8 +12,8 @@
  *
  * 설문 단계 (모두 같은 위치에서)
  * - 사전(pre): '대화하기'로 실제 대화를 요청할 때 (토키 대화를 했든 안 했든, 요청 직전)
- * - 사후(post): 실제 대화에서 메시지가 3개 이상 오간 뒤 (2~3번 주고받은 뒤)
- * - 후속(followup): B 매칭만, 실제 대화 메시지 10개 이상
+ * - 사후(post): 실제 대화에서 내가 메시지를 3개 이상 보낸 뒤 (상대 메시지는 세지 않는다)
+ * - 후속(followup): B 매칭만, 실제 대화 메시지 10개 이상 (두 사람 합)
  */
 import { MAX_PERSONA_TURNS } from './personaChat';
 
@@ -25,7 +25,7 @@ export type SurveyItem = 'q1' | 'q2' | 'q3' | 'q4';
 
 /** 사용자당 설문을 띄우는 매칭 수 (처음 3번) */
 export const SURVEY_MATCH_LIMIT = 3;
-/** 사후 설문을 띄우는 실제 대화 메시지 수 (두 사람 합, 2~3번 주고받은 뒤) */
+/** 사후 설문을 띄우는, 내가 실제 대화에서 보낸 메시지 수 (상대 메시지는 세지 않는다) */
 export const POST_MESSAGE_THRESHOLD = 3;
 /** 후속 설문을 띄우는 실제 대화 메시지 수 (두 사람 합) */
 export const FOLLOWUP_MESSAGE_THRESHOLD = 10;
@@ -91,6 +91,8 @@ export interface SurveyStatus {
   eligible: boolean;
   due: SurveyPhase[];
   realMessageCount: number;
+  /** 실제 대화에서 내가 보낸 메시지 수 (사후 설문 기준: 3개) */
+  myRealMessageCount: number;
 }
 
 /** 설문 제출: 답했으면 그 단계 문항 점수, 건너뛰면 skipped만 */
@@ -111,7 +113,10 @@ export function dueSurveyPhases(s: {
   recorded: readonly SurveyPhase[];
   /** requested: 실제 대화를 이미 요청했는지 (realRequestedAt) */
   room: { mode: 'persona' | 'real'; studyGroup: StudyGroup | null; requested: boolean };
+  /** 실제 대화에서 두 사람이 주고받은 메시지 수 (후속 설문 기준) */
   realMessageCount: number;
+  /** 실제 대화에서 설문 대상자(initiator)가 직접 보낸 메시지 수 (사후 설문 기준) */
+  myRealMessageCount: number;
 }): SurveyPhase[] {
   if (!s.eligible) return [];
   return SURVEY_PHASES.filter((phase) => {
@@ -119,8 +124,8 @@ export function dueSurveyPhases(s: {
     // 사전 설문은 '대화하기'로 실제 대화를 요청하기 직전 (토키 단계이고 아직 요청 전)
     if (phase === 'pre') return s.room.mode === 'persona' && !s.room.requested;
     if (s.room.mode !== 'real') return false;
-    // 사후 설문은 실제 대화에서 메시지가 3개 이상 오간 뒤
-    if (phase === 'post') return s.realMessageCount >= POST_MESSAGE_THRESHOLD;
+    // 사후 설문은 실제 대화에서 내가 메시지를 3개 이상 보낸 뒤 (상대 메시지는 세지 않는다)
+    if (phase === 'post') return s.myRealMessageCount >= POST_MESSAGE_THRESHOLD;
     // 후속 설문은 토키와 대화한 B 매칭에서, 실제 대화 메시지가 10개 이상 오간 뒤
     return s.room.studyGroup === 'B' && s.realMessageCount >= FOLLOWUP_MESSAGE_THRESHOLD;
   });
@@ -352,8 +357,8 @@ export function sampleSurveyData(now = Date.now()): { rows: SurveyResponse[]; ma
     const realStarted = rand() < 0.85;
     const realMessageCount = realStarted ? Math.round((group === 'B' ? 16 : 10) + (rand() - 0.5) * 14) : 0;
     matches.push({ matchId, group, realStarted, realMessageCount, personaTurns, createdAt });
-    // 사후 설문은 실제 대화 메시지가 3개 이상 오간 뒤
-    if (realMessageCount >= POST_MESSAGE_THRESHOLD) {
+    // 사후 설문은 내가 실제 메시지를 3개 보낸 뒤 (예시에서는 주고받은 메시지의 절반을 내 메시지로 본다)
+    if (Math.floor(realMessageCount / 2) >= POST_MESSAGE_THRESHOLD) {
       row('post', { q1: score(3.3 - personaTurns * 0.35), q2: score(2.7 + personaTurns * 0.35), q3: score(3 + personaTurns * 0.35) });
     }
     if (group === 'B' && realMessageCount >= FOLLOWUP_MESSAGE_THRESHOLD) row('followup', { q4: score(3.8) });

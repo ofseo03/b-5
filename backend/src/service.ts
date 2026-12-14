@@ -132,8 +132,10 @@ export interface SurveyStatus {
   eligible: boolean;
   /** 아직 저장하지 않았고 지금 띄울 수 있는 단계 */
   due: SurveyPhase[];
-  /** 실제 대화에서 오간 메시지 수 (후속 설문 기준: 10개) */
+  /** 실제 대화에서 오간 메시지 수 (두 사람 합, 후속 설문 기준: 10개) */
   realMessageCount: number;
+  /** 실제 대화에서 내가 보낸 메시지 수 (사후 설문 기준: 3개) */
+  myRealMessageCount: number;
 }
 
 export interface DailyQuota {
@@ -845,10 +847,11 @@ export class BFiveService {
   async surveyStatus(user: User, roomId: string): Promise<SurveyStatus> {
     const room = await this.requireRoom(user, roomId);
     const isInitiator = room.initiatorId === user.id;
-    const [matchIndex, recorded, realMessageCount] = await Promise.all([
+    const [matchIndex, recorded, realMessageCount, myRealMessageCount] = await Promise.all([
       this.store.matchIndex(room.id),
       this.store.listSurveyPhases(user.id, room.id),
       this.store.realMessageCount(room.id),
+      this.store.realMessageCount(room.id, user.id),
     ]);
     const eligible = isSurveyEligible({ isMock: user.isMock, isInitiator, matchIndex });
     return {
@@ -859,8 +862,10 @@ export class BFiveService {
         recorded,
         room: { mode: room.mode, studyGroup: room.studyGroup, requested: room.realRequestedAt !== null },
         realMessageCount,
+        myRealMessageCount,
       }),
       realMessageCount,
+      myRealMessageCount,
     };
   }
 

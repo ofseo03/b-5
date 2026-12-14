@@ -75,7 +75,7 @@ erDiagram
 | 차단하면 열린 방이 닫힌다 | `blocks_close_rooms` 트리거 |
 | 차단한 사이에는 새 방을 열 수 없고, 서로 추천에 나오지 않는다 | `chat_rooms_forbid_when_blocked` 트리거, `is_blocked()`, `recommend_profiles()` |
 | 설문 그룹은 매칭에서 한 행동으로 (대화 없이 요청 → A, 토키 대화 → B), 한 번 정해지면 그대로 | `set_study_group` 트리거 (`chat_rooms.study_group`). 마이그레이션 `019` |
-| 설문: initiator만(가상 프로필 제외), 첫 3번의 매치만, pre는 실제 대화 요청 전, post는 실제 대화 메시지 3개 이상, followup은 B 매치에서 10개 이상 | `enforce_survey_rules` 트리거, `survey_match_index()` |
+| 설문: initiator만(가상 프로필 제외), 첫 3번의 매치만, pre는 실제 대화 요청 전, post는 응답자가 실제 대화에서 직접 보낸 메시지 3개 이상(상대 메시지 제외), followup은 B 매치에서 실제 대화 메시지(두 사람 합) 10개 이상 | `enforce_survey_rules` 트리거, `survey_match_index()` |
 | 설문: 매치·단계마다 한 번, 단계별 문항만 채움, 건너뛰면 점수 없음 | `UNIQUE(user_id, match_id, phase)` + CHECK |
 | 매치별 그룹·실제 대화 메시지 수·토키 대화 횟수 조회 | `match_message_counts` 뷰 (`group` = `study_group`, `initiator_is_mock`, `real_message_count`, `persona_turns`) |
 

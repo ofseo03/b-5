@@ -408,7 +408,15 @@ export class PgStore implements Store {
     return rows[0]?.i ?? 0;
   }
 
-  async realMessageCount(roomId: string) {
+  async realMessageCount(roomId: string, senderId?: string) {
+    if (senderId !== undefined) {
+      // 그 사람이 실제 대화에서 보낸 메시지만 (사후 설문 기준, DB 트리거와 같은 셈)
+      const { rows } = await this.q<{ n: number }>(
+        `SELECT count(*)::int AS n FROM messages WHERE room_id = $1 AND phase = 'real' AND sender_type = 'user' AND sender_user_id = $2`,
+        [roomId, senderId],
+      );
+      return rows[0]?.n ?? 0;
+    }
     const { rows } = await this.q<{ n: string }>('SELECT real_message_count AS n FROM match_message_counts WHERE match_id = $1', [roomId]);
     return Number(rows[0]?.n ?? 0);
   }

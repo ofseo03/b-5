@@ -37,7 +37,7 @@ async function member() {
 const FEMALES = MOCK_PROFILES.filter((p) => p.gender === 'female').map((p) => p.id);
 const MALES = MOCK_PROFILES.filter((p) => p.gender === 'male').map((p) => p.id);
 
-/** 실제 대화 메시지가 n개 이상이 될 때까지 보낸다 (가상 상대는 지연 0으로 바로 답한다) */
+/** 실제 대화 메시지(두 사람 합)가 n개 이상이 될 때까지 보낸다 (가상 상대는 지연 0으로 바로 답한다) */
 async function chatUntil(api: LocalApi, roomId: string, n: number) {
   for (let i = 1; (await api.getSurvey(roomId)).realMessageCount < n; i++) await api.send(roomId, `실제 메시지 ${i}`);
 }
@@ -64,15 +64,16 @@ describe('설문 규칙 (백엔드와 같다)', () => {
     expect([1, 2, 3, 4, 5].map(reverseScore)).toEqual([5, 4, 3, 2, 1]);
   });
 
-  it('띄울 단계: 사전은 대화하기 직전, 사후는 실제 대화 3개부터, 후속은 B 매칭 10개부터 (백엔드 dueSurveyPhases와 같다)', () => {
+  it('띄울 단계: 사전은 대화하기 직전, 사후는 내가 보낸 실제 메시지 3개부터, 후속은 B 매칭 두 사람 합 10개부터 (백엔드 dueSurveyPhases와 같다)', () => {
     const persona = { mode: 'persona' as const, studyGroup: null, requested: false };
-    const base = { eligible: true, recorded: [], room: persona, realMessageCount: 0 };
+    const base = { eligible: true, recorded: [], room: persona, realMessageCount: 0, myRealMessageCount: 0 };
     expect(dueSurveyPhases(base)).toEqual(['pre']);
     expect(dueSurveyPhases({ ...base, room: { ...persona, studyGroup: 'B' } })).toEqual(['pre']);
     expect(dueSurveyPhases({ ...base, room: { ...persona, studyGroup: 'A', requested: true } })).toEqual([]);
     const real = (studyGroup: 'A' | 'B') => ({ mode: 'real' as const, studyGroup, requested: true });
-    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 2 })).toEqual([]);
-    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 3 })).toEqual(['post']);
+    // 사후 설문은 내가 보낸 메시지만 센다 (상대 메시지는 세지 않는다)
+    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 8, myRealMessageCount: 2 })).toEqual([]);
+    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 3, myRealMessageCount: 3 })).toEqual(['post']);
     expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('B'), realMessageCount: 10 })).toEqual(['followup']);
     expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('A'), realMessageCount: 30 })).toEqual([]);
   });
@@ -89,7 +90,7 @@ describe('설문 흐름 (데모 모드)', () => {
     expect(await api.getSurvey(room.id)).toMatchObject({ group: null, eligible: true, due: ['pre'] });
   });
 
-  it('B: 토키와 대화 → 대화하기에서 사전 → 실제 대화 3개 뒤 사후 → 10개 뒤 후속 (한 번만)', async () => {
+  it('B: 토키와 대화 → 대화하기에서 사전 → 내 실제 메시지 3개 뒤 사후 → 두 사람 합 10개 뒤 후속 (한 번만)', async () => {
     const api = await member();
     const room = (await api.swipe(FEMALES[0], true))!;
     await api.send(room.id, '주말에 뭐 하세요?');
@@ -98,8 +99,17 @@ describe('설문 흐름 (데모 모드)', () => {
     await api.submitSurvey(room.id, { phase: 'pre', skipped: false, q1: 4, q2: 2, q3: 5 });
     await expect(api.submitSurvey(room.id, { phase: 'post', skipped: false, q1: 2, q2: 4, q3: 5 })).rejects.toMatchObject({ code: 'survey_not_due' });
     await api.switchToReal(room.id);
-    await chatUntil(api, room.id, POST_MESSAGE_THRESHOLD);
-    expect((await api.getSurvey(room.id)).due).toEqual(['post']);
+    // 내가 2개 보냈을 때는 상대 답장이 있어도 아직 사후 설문이 없다
+    await api.send(room.id, '실제 메시지 1');
+    await api.send(room.id, '실제 메시지 2');
+    let st = await api.getSurvey(room.id);
+    expect(st.myRealMessageCount).toBe(2);
+    expect(st.realMessageCount).toBeGreaterThanOrEqual(POST_MESSAGE_THRESHOLD);
+    expect(st.due).toEqual([]);
+    await api.send(room.id, '실제 메시지 3');
+    st = await api.getSurvey(room.id);
+    expect(st.myRealMessageCount).toBe(POST_MESSAGE_THRESHOLD);
+    expect(st.due).toEqual(['post']);
     await api.submitSurvey(room.id, { phase: 'post', skipped: false, q1: 2, q2: 4, q3: 5 });
     expect((await api.getSurvey(room.id)).due).toEqual([]);
     await chatUntil(api, room.id, FOLLOWUP_MESSAGE_THRESHOLD);
@@ -233,8 +243,8 @@ describe('관리자 집계', () => {
       // 후속 설문은 B 매칭만, 그룹이 미정인 매칭(아직 대화하기 전)은 설문이 없다
       if (r.group === 'A') expect(r.phase).not.toBe('followup');
       expect(r.group).not.toBeNull();
-      // 사후 설문은 실제 대화 메시지 3개 이상, 후속은 10개 이상
-      if (r.phase === 'post') expect(countOf.get(r.matchId)).toBeGreaterThanOrEqual(POST_MESSAGE_THRESHOLD);
+      // 사후 설문은 내 메시지 3개 이상(주고받은 6개 이상), 후속은 두 사람 합 10개 이상
+      if (r.phase === 'post') expect(countOf.get(r.matchId)).toBeGreaterThanOrEqual(POST_MESSAGE_THRESHOLD * 2);
       if (r.phase === 'followup') expect(countOf.get(r.matchId)).toBeGreaterThanOrEqual(FOLLOWUP_MESSAGE_THRESHOLD);
     }
     // A 매칭은 토키와 대화하지 않았다 (0회), B 매칭은 1회 이상

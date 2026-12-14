@@ -647,14 +647,19 @@ describe('불확실성 감소 설문 (A/B 실험)', () => {
     await expect(answer(me, direct.id, 'pre', { q1: 2, q2: 4 })).rejects.toThrow(/before the real chat request/);
   });
 
-  it('사후 설문은 실제 대화 메시지가 3개 이상 오간 뒤에만', async () => {
+  it('사후 설문은 응답자가 실제 대화에서 직접 메시지를 3개 보낸 뒤에만 (상대 메시지는 세지 않는다)', async () => {
     const me = await newUser('설문수달');
     const partner = await newUser('설문곰');
     const room = await newRoom(me, partner);
-    await expect(answer(me, room.id, 'post', { q1: 3, q2: 3, q3: 3 })).rejects.toThrow(/3 real messages/);
-    await realChat(room, me, partner, 2);
-    await expect(answer(me, room.id, 'post', { q1: 3, q2: 3, q3: 3 })).rejects.toThrow(/3 real messages/);
-    await say(room.id, me, '실제 메시지 3', 'real');
+    await expect(answer(me, room.id, 'post', { q1: 3, q2: 3, q3: 3 })).rejects.toThrow(/3 real messages from the respondent/);
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await db.query('SELECT start_real_chat($1, $2)', [room.id, partner]);
+    // 상대가 아무리 많이 보내도 내 메시지가 아니면 세지 않는다
+    for (let i = 0; i < 5; i++) await say(room.id, partner, `상대 메시지 ${i + 1}`, 'real');
+    await say(room.id, me, '내 메시지 1', 'real');
+    await say(room.id, me, '내 메시지 2', 'real');
+    await expect(answer(me, room.id, 'post', { q1: 3, q2: 3, q3: 3 })).rejects.toThrow(/3 real messages from the respondent/);
+    await say(room.id, me, '내 메시지 3', 'real');
     await answer(me, room.id, 'post', { q1: 3, q2: 3, q3: 3 });
   });
 

@@ -40,9 +40,9 @@ describe('설문 도메인 규칙', () => {
     expect(isSurveyEligible({ isMock: true, isInitiator: true, matchIndex: 0 })).toBe(false);
   });
 
-  it('띄울 단계: 사전은 대화하기를 누를 때(요청 전), 사후는 실제 대화 3개부터, 후속은 B 매칭에서 10개부터', () => {
+  it('띄울 단계: 사전은 대화하기를 누를 때(요청 전), 사후는 내가 보낸 실제 메시지 3개부터, 후속은 B 매칭에서 두 사람 합 10개부터', () => {
     const persona = { mode: 'persona' as const, studyGroup: null, requested: false };
-    const base = { eligible: true, recorded: [], room: persona, realMessageCount: 0 };
+    const base = { eligible: true, recorded: [], room: persona, realMessageCount: 0, myRealMessageCount: 0 };
     expect(POST_MESSAGE_THRESHOLD).toBe(3);
     // 토키와 대화했든 안 했든, 요청 전에는 사전 설문만 띄운다
     expect(dueSurveyPhases(base)).toEqual(['pre']);
@@ -50,15 +50,15 @@ describe('설문 도메인 규칙', () => {
     // 요청한 뒤에는 사전 설문을 받지 않는다 (상대가 수락하기 전이라도)
     expect(dueSurveyPhases({ ...base, room: { ...persona, studyGroup: 'A', requested: true } })).toEqual([]);
     const real = (studyGroup: StudyGroup) => ({ mode: 'real' as const, studyGroup, requested: true });
-    // 사후 설문: 실제 대화 메시지 3개부터
-    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 2 })).toEqual([]);
-    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 3 })).toEqual(['post']);
-    // 후속 설문: B 매칭에서만, 실제 대화 메시지 10개부터
-    expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('B'), realMessageCount: 9 })).toEqual([]);
-    expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('B'), realMessageCount: 10 })).toEqual(['followup']);
-    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('B'), realMessageCount: 10 })).toEqual(['post', 'followup']);
+    // 사후 설문: 내가 보낸 메시지만 센다 (상대 메시지가 많아도 내 메시지가 2개면 아직)
+    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 8, myRealMessageCount: 2 })).toEqual([]);
+    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 3, myRealMessageCount: 3 })).toEqual(['post']);
+    // 후속 설문: B 매칭에서만, 두 사람 합 10개부터
+    expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('B'), realMessageCount: 9, myRealMessageCount: 5 })).toEqual([]);
+    expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('B'), realMessageCount: 10, myRealMessageCount: 5 })).toEqual(['followup']);
+    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('B'), realMessageCount: 10, myRealMessageCount: 5 })).toEqual(['post', 'followup']);
     // A 매칭은 토키 소재를 묻는 후속 설문이 없다
-    expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('A'), realMessageCount: 30 })).toEqual([]);
+    expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('A'), realMessageCount: 30, myRealMessageCount: 15 })).toEqual([]);
     expect(dueSurveyPhases({ ...base, eligible: false })).toEqual([]);
   });
 
@@ -210,7 +210,7 @@ describe.each(stores)('설문 API (%s store)', (_name, makeStore, reset) => {
     expect((await status(m.auth, body.room.id)).body).toMatchObject({ group: null, eligible: true, due: ['pre'] });
   });
 
-  it('B: 토키와 대화 → 대화하기에서 사전 설문 → 실제 대화 3개 뒤 사후 설문 → 10개 뒤 후속 설문 (한 번만)', async () => {
+  it('B: 토키와 대화 → 대화하기에서 사전 설문 → 내 실제 메시지 3개 뒤 사후 설문 → 두 사람 합 10개 뒤 후속 설문 (한 번만)', async () => {
     const b = await member('실험 수달');
     const roomId = (await yes(b.auth, FEMALE_MOCKS[0])).body.room.id as string;
     await send(b.auth, roomId, '주말에 뭐 하세요?');
@@ -226,21 +226,24 @@ describe.each(stores)('설문 API (%s store)', (_name, makeStore, reset) => {
     await answer(b.auth, roomId, { phase: 'post', q1: 2, q2: 4, q3: 5 }).expect(409);
     await switchToReal(b.auth, roomId);
 
-    // 실제 대화가 막 시작됐을 때는 아직 사후 설문을 띄우지 않는다
-    let s = (await status(b.auth, roomId)).body;
-    expect(s.realMessageCount).toBeLessThan(POST_MESSAGE_THRESHOLD);
-    expect(s.due).toEqual([]);
+    // 사후 설문은 내가 실제 메시지를 3개 보내야 (가상 상대의 인사·답장은 세지 않는다)
+    for (let i = 1; i <= 2; i++) {
+      await send(b.auth, roomId, `실제 메시지 ${i}`);
+      const s = (await status(b.auth, roomId)).body;
+      expect(s.myRealMessageCount).toBe(i);
+      expect(s.realMessageCount).toBeGreaterThan(i); // 상대 답장도 있지만 사후 설문 기준에는 들어가지 않는다
+      expect(s.due).toEqual([]);
+    }
     await answer(b.auth, roomId, { phase: 'post', q1: 2, q2: 4, q3: 5 }).expect(409);
-    // 가상 프로필은 바로 답장한다 (토키와 대화한 방은 먼저 인사도 건넨다)
-    await send(b.auth, roomId, '실제 메시지 1');
-    s = (await status(b.auth, roomId)).body;
-    expect(s.realMessageCount).toBeGreaterThanOrEqual(POST_MESSAGE_THRESHOLD);
+    await send(b.auth, roomId, '실제 메시지 3');
+    let s = (await status(b.auth, roomId)).body;
+    expect(s.myRealMessageCount).toBe(POST_MESSAGE_THRESHOLD);
     expect(s.due).toEqual(['post']);
     await answer(b.auth, roomId, { phase: 'post', q1: 2, q2: 4, q3: 5 }).expect(201);
 
     // 후속 설문은 실제 대화 메시지가 10개 이상 오가야
     await answer(b.auth, roomId, { phase: 'followup', q4: 4 }).expect(409);
-    for (let i = 2; ; i++) {
+    for (let i = 4; ; i++) {
       s = (await status(b.auth, roomId)).body;
       if (s.realMessageCount >= 10) break;
       expect(s.due).toEqual([]);
@@ -337,18 +340,18 @@ describe.each(stores)('설문 API (%s store)', (_name, makeStore, reset) => {
   it('관리자 집계: 로그인 + 비밀번호가 맞을 때만, 기간 필터와 매칭 그룹·단계별 결과', async () => {
     const a = await member('집계 수달');
     const b = await member('집계 토끼');
-    // B 매칭: 토키와 대화 → 대화하기에서 사전 → 실제 대화 4개 → 사후
+    // B 매칭: 토키와 대화 → 대화하기에서 사전 → 내 실제 메시지 3개 → 사후
     const rb = (await yes(a.auth, FEMALE_MOCKS[0])).body.room.id;
     await send(a.auth, rb, '취미가 뭐예요?');
     await answer(a.auth, rb, { phase: 'pre', q1: 5, q2: 1 }).expect(201);
     await switchToReal(a.auth, rb);
-    for (let i = 0; i < 2; i++) await send(a.auth, rb, `실제 메시지 ${i + 1}`);
+    for (let i = 0; i < 3; i++) await send(a.auth, rb, `실제 메시지 ${i + 1}`);
     await answer(a.auth, rb, { phase: 'post', q1: 1, q2: 5, q3: 4 }).expect(201);
-    // A 매칭: 토키 없이 대화하기에서 사전 → 실제 대화 4개 → 사후 건너뜀
+    // A 매칭: 토키 없이 대화하기에서 사전 → 내 실제 메시지 3개 → 사후 건너뜀
     const ra = (await yes(b.auth, FEMALE_MOCKS[1])).body.room.id;
     await answer(b.auth, ra, { phase: 'pre', q1: 4, q2: 2 }).expect(201);
     await switchToReal(b.auth, ra);
-    for (let i = 0; i < 2; i++) await send(b.auth, ra, `실제 메시지 ${i + 1}`);
+    for (let i = 0; i < 3; i++) await send(b.auth, ra, `실제 메시지 ${i + 1}`);
     await answer(b.auth, ra, { phase: 'post', skipped: true }).expect(201);
     // 사전 설문 창을 닫고 아직 아무것도 하지 않은 매칭 (미정)
     const ru = (await yes(b.auth, FEMALE_MOCKS[2])).body.room.id;

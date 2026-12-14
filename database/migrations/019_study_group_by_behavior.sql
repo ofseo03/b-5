@@ -12,7 +12,7 @@
 --  * 그룹은 사용자가 아니라 매칭(chat_rooms.study_group)에 붙는다: 같은 사람도 매칭마다 A일 수도 B일 수도 있다.
 --  * 설문 위치 (모두에게 같다)
 --    - 사전(pre)     : '대화하기'로 실제 대화를 요청하기 직전 (토키 대화를 했든 안 했든)
---    - 사후(post)    : 실제 대화에서 메시지가 3개 이상 오간 뒤 (2~3번 주고받은 뒤)
+--    - 사후(post)    : 실제 대화에서 응답자가 메시지를 3개 이상 보낸 뒤 (상대 메시지는 세지 않는다)
 --    - 후속(followup): B 매칭(토키와 대화)에서 실제 대화 메시지 10개 이상 (Q4가 토키 대화 소재 활용을 묻는다)
 --  * 설문 응답의 그룹은 따로 저장하지 않고 매칭의 study_group을 조인해서 본다
 --    (토키와 대화하지 않은 사람은 사전 설문에 답한 뒤 요청할 때 그룹이 정해지므로).
@@ -86,13 +86,14 @@ GROUP BY r.id, u.is_mock;
 --  * 응답자는 그 매칭을 연 사람(initiator)이고, 가상 프로필이 아니어야 한다.
 --  * 처음 3번의 매칭에서만 받는다.
 --  * 사전 설문은 실제 대화를 요청하기 전에만 (토키 단계이고 real_requested_at이 없을 때).
---  * 사후 설문은 실제 대화에서 메시지가 3개 이상 오간 뒤에만.
+--  * 사후 설문은 실제 대화에서 응답자가 직접 메시지를 3개 이상 보낸 뒤에만.
 --  * 후속 설문은 B 매칭(토키와 대화)에서, 실제 대화 메시지가 10개 이상 오간 뒤에만.
 CREATE OR REPLACE FUNCTION enforce_survey_rules() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   r chat_rooms%ROWTYPE;
   mock boolean;
   real_count integer;
+  my_count integer;
 BEGIN
   SELECT * INTO r FROM chat_rooms WHERE id = NEW.match_id;
   IF NEW.user_id <> r.initiator_id THEN
@@ -108,11 +109,16 @@ BEGIN
   IF NEW.phase = 'pre' AND (r.mode <> 'persona' OR r.real_requested_at IS NOT NULL) THEN
     RAISE EXCEPTION 'survey: pre survey must come before the real chat request' USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.phase IN ('post', 'followup') THEN
+  IF NEW.phase = 'followup' THEN
     SELECT real_message_count INTO real_count FROM match_message_counts WHERE match_id = NEW.match_id;
   END IF;
-  IF NEW.phase = 'post' AND (r.mode <> 'real' OR real_count < 3) THEN
-    RAISE EXCEPTION 'survey: post survey needs 3 real messages' USING ERRCODE = 'check_violation';
+  -- 사후 설문은 응답자가 실제 대화에서 직접 보낸 메시지만 센다 (상대 메시지는 세지 않는다)
+  IF NEW.phase = 'post' THEN
+    SELECT count(*) INTO my_count FROM messages
+    WHERE room_id = NEW.match_id AND phase = 'real' AND sender_type = 'user' AND sender_user_id = NEW.user_id;
+    IF r.mode <> 'real' OR my_count < 3 THEN
+      RAISE EXCEPTION 'survey: post survey needs 3 real messages from the respondent' USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   IF NEW.phase = 'followup' THEN
     IF r.study_group IS DISTINCT FROM 'B' THEN

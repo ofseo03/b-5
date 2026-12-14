@@ -21,7 +21,7 @@ import {
  * 집계만 보여 주고 개별 응답이나 사용자 정보는 보이지 않는다.
  */
 
-const PHASE_LABEL: Record<SurveyPhase, string> = { pre: '대화 신청 전 (pre)', post: '실제 대화 3개 후 (post)', followup: '후속 (followup)' };
+const PHASE_LABEL: Record<SurveyPhase, string> = { pre: '대화 신청 전 (pre)', post: '내 메시지 3개 후 (post)', followup: '후속 (followup)' };
 /** 막대 길이의 기준: 0 ~ 5점 (막대는 항상 0에서 시작한다) */
 const AXIS_MAX = 5;
 
@@ -213,7 +213,7 @@ function SummaryView({ s }: { s: SurveySummary }) {
           그룹별 · 사전(pre)과 사후(post)
         </h2>
         <p className="admin-card__sub">
-          사전 설문은 '대화하기'를 누를 때, 사후 설문은 실제 대화 메시지가 3개 이상 오간 뒤에 받아요. 높을수록 상대를 더 잘 안다고 느낌.
+          사전 설문은 '대화하기'를 누를 때, 사후 설문은 실제 대화에서 내가 메시지를 3개 보낸 뒤에 받아요. 높을수록 상대를 더 잘 안다고 느낌.
         </p>
         <Legend items={[{ key: 'pre', label: '사전 (pre)' }, { key: 'a', label: 'A 사후' }, { key: 'b', label: 'B 사후' }]} />
         <BarGroup label="Q1 (역코딩) 상대가 어떤 사람인지 안다" bars={prePostBars('q1r')} />
@@ -222,7 +222,7 @@ function SummaryView({ s }: { s: SurveySummary }) {
 
       <section className="admin-card" aria-labelledby="chart-ab">
         <h2 className="admin-card__title" id="chart-ab">
-          A와 B · 실제 대화 3개 후 (post)
+          A와 B · 내 메시지 3개 후 (post)
         </h2>
         <p className="admin-card__sub">토키 대화 없이 바로 요청한 A와 토키와 대화한 B의 post 평균 비교.</p>
         <Legend items={[{ key: 'a', label: 'A (바로 대화하기)' }, { key: 'b', label: 'B (토키와 대화)' }]} />
@@ -357,7 +357,7 @@ function TurnsEffectCard({ effect }: { effect: SurveySummary['turnsEffect'] }) {
         토키 대화 횟수별 점수
       </h2>
       <p className="admin-card__sub">
-        실제 대화 3개 후(post) 세 문항 평균. 0회는 A, 1~5회는 B. 토키와 많이 대화할수록 상대를 더 잘 안다고 느끼는지 봐요.
+        내 메시지 3개 후(post) 세 문항 평균. 0회는 A, 1~5회는 B. 토키와 많이 대화할수록 상대를 더 잘 안다고 느끼는지 봐요.
       </p>
       <div className="admin-turns" role="img" aria-label={`토키 대화 횟수별 세 문항 평균. ${trendText(effect.trend.r, effect.trend.n)}`}>
         {effect.buckets.map((b) => {

@@ -61,7 +61,7 @@ export function ChatRoomScreen({
   const timers = useRef<number[]>([]);
   const isNearBottomRef = useRef(true);
   const forceScrollRef = useRef(true);
-  /** 설문: 사전 설문('대화하기' 직전), 사후 설문(실제 메시지 3개 이후), 후속 설문(실제 메시지 10개 이후) */
+  /** 설문: 사전 설문('대화하기' 직전), 사후 설문(내가 보낸 실제 메시지 3개 이후), 후속 설문(실제 메시지 10개 이후) */
   const survey = useSurvey(api);
   /** 사후·후속 설문을 이 화면에서 이미 물어봤는지 (서버도 매칭당 한 번만 받는다) */
   const askedRef = useRef<Set<SurveyPhase>>(new Set());
@@ -147,23 +147,24 @@ export function ChatRoomScreen({
     }
   }, [all.length, pending, awaiting, room?.mode, room?.role]);
 
-  // 사후 설문: 실제 대화에서 메시지가 3개 이상 오가면(2~3번 주고받으면) 한 번 띄운다 (A·B 모두).
-  // 후속 설문: 메시지가 10개 이상 오가면 한 번 띄운다.
+  // 사후 설문: 실제 대화에서 내가 메시지를 3개 이상 보내면 한 번 띄운다 (A·B 모두, 상대 메시지는 세지 않는다).
+  // 후속 설문: 두 사람이 주고받은 메시지가 10개 이상이면 한 번 띄운다.
   // 띄울지 여부(처음 3번의 매칭인지, 이미 답했는지, 후속은 토키와 대화한 B 매칭인지)는 서버가 정한다
   const realCount = all.filter((m) => m.phase === 'real' && (m.sender === 'me' || m.sender === 'partner')).length;
+  const myRealCount = all.filter((m) => m.phase === 'real' && m.sender === 'me').length;
   useEffect(() => {
     if (room?.mode !== 'real' || room.role !== 'initiator') return;
     const roomId = room.id;
-    const thresholds: [SurveyPhase, number][] = [
-      ['post', POST_MESSAGE_THRESHOLD],
-      ['followup', FOLLOWUP_MESSAGE_THRESHOLD],
+    const reached: [SurveyPhase, boolean][] = [
+      ['post', myRealCount >= POST_MESSAGE_THRESHOLD],
+      ['followup', realCount >= FOLLOWUP_MESSAGE_THRESHOLD],
     ];
-    for (const [phase, threshold] of thresholds) {
-      if (askedRef.current.has(phase) || realCount < threshold) continue;
+    for (const [phase, ok] of reached) {
+      if (askedRef.current.has(phase) || !ok) continue;
       askedRef.current.add(phase);
       surveyQueueRef.current = surveyQueueRef.current.then(() => survey.ask(roomId, phase));
     }
-  }, [room?.id, room?.mode, room?.role, realCount, survey]);
+  }, [room?.id, room?.mode, room?.role, realCount, myRealCount, survey]);
 
   if (loadError) {
     return (

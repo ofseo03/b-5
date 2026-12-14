@@ -397,8 +397,10 @@ export class MemoryStore implements Store {
     return mine.findIndex((o) => o.id === r.id);
   }
 
-  async realMessageCount(roomId: string) {
-    return (this.messages.get(roomId) ?? []).filter((m) => m.phase === 'real' && m.senderType === 'user').length;
+  async realMessageCount(roomId: string, senderId?: string) {
+    return (this.messages.get(roomId) ?? []).filter(
+      (m) => m.phase === 'real' && m.senderType === 'user' && (senderId === undefined || m.senderUserId === senderId),
+    ).length;
   }
 
   async listSurveyPhases(userId: string, matchId: string): Promise<SurveyPhase[]> {
@@ -415,8 +417,8 @@ export class MemoryStore implements Store {
     if (input.phase === 'pre' && (r.mode !== 'persona' || r.realRequestedAt !== null)) {
       throw new RuleError('invalid', 'survey: pre survey must come before the real chat request');
     }
-    if (input.phase === 'post' && (r.mode !== 'real' || (await this.realMessageCount(r.id)) < POST_MESSAGE_THRESHOLD)) {
-      throw new RuleError('invalid', 'survey: post survey needs 3 real messages');
+    if (input.phase === 'post' && (r.mode !== 'real' || (await this.realMessageCount(r.id, input.userId)) < POST_MESSAGE_THRESHOLD)) {
+      throw new RuleError('invalid', 'survey: post survey needs 3 real messages from the respondent');
     }
     if (input.phase === 'followup' && r.studyGroup !== 'B') {
       throw new RuleError('invalid', 'survey: follow-up is only for matches that talked with the toki');
