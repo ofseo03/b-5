@@ -52,8 +52,9 @@ erDiagram
 | `onboarding_drafts` | 가입 질문 진행 상태(JSON). 카드가 완성되면 지운다. 마이그레이션 `003` |
 | `daily_swipes` | 하루에 넘긴 프로필 수 (사용자·날짜별). 마이그레이션 `006` |
 | `moderation_flags` | 위험·욕설 표현으로 걸린 기록: 누가, 어느 방·메시지에서, 어디서(`message`/`opener`/`intro`), 어떤 분류로. 서버가 OpenAI Moderation API 결과를 넣는다. 마이그레이션 `012` |
-| `survey_responses` | 불확실성 감소 설문 응답: `user_id`, `match_id`(= 채팅방), `phase`(pre/post/followup), `q1`~`q4`(1~5, 단계에 없는 문항은 null, Q1은 원점수), `skipped`, `created_at`. 그룹은 저장하지 않고 매칭의 `chat_rooms.study_group`을 조인해서 본다. 마이그레이션 `017_uncertainty_survey`, `020` |
-| `chat_rooms.study_group` | 설문 실험 그룹: 그 매칭에서 한 행동으로 정해진다. `A` = 토키와 대화 없이 `request_real_chat()`(AI 대화 없음), `B` = 토키에게 먼저 말을 걺(`persona_turns` 0 → 1, AI 대화 있음), NULL = 아직 미정. 성별과 무관. `set_study_group` 트리거가 정하고 한 번 정해지면 바꿀 수 없다. 가입할 때 무작위로 정하던 `users."group"`과 응답에 복사하던 `survey_responses."group"`은 지웠다 (기존 방은 행동으로 채움). 마이그레이션 `020` |
+| `survey_responses` | 불확실성 감소 설문 응답: `user_id`, `match_id`(= 채팅방), `phase`(pre/post/followup), `q1`~`q4`(1~5, 단계에 없는 문항은 null, Q1은 원점수), `skipped`, `created_at`. 그룹은 저장하지 않고 매칭에서 응답자 역할의 그룹을 조인해서 본다 (연 사람이면 `chat_rooms.study_group`, 요청을 받은 사람이면 `partner_study_group`). 마이그레이션 `017_uncertainty_survey`, `020`, `023` |
+| `chat_rooms.partner_study_group` | 요청을 받은 사람(partner)의 설문 실험 그룹: 본인의 행동으로, `study_group`과 따로 정해진다. `A` = initiator의 토키와 대화하지 않고 `start_real_chat()`(수락), `B` = 수락 전에 그 토키에게 말을 걺(`partner_persona_turns` 0 → 1), NULL = 아직 미정. `set_partner_study_group` 트리거가 정하고 한 번 정해지면 바꿀 수 없다. A는 수락하는 순간에만 정하므로 이전에 이미 수락된 방은 NULL로 남는다 (받은 사람의 설문·통계에서 뺀다). 마이그레이션 `023` |
+| `chat_rooms.study_group` | 설문 실험 그룹(매칭을 연 initiator의 그룹): 그 매칭에서 한 행동으로 정해진다. `A` = 토키와 대화 없이 `request_real_chat()`(AI 대화 없음), `B` = 토키에게 먼저 말을 걺(`persona_turns` 0 → 1, AI 대화 있음), NULL = 아직 미정. 성별과 무관. `set_study_group` 트리거가 정하고 한 번 정해지면 바꿀 수 없다. 가입할 때 무작위로 정하던 `users."group"`과 응답에 복사하던 `survey_responses."group"`은 지웠다 (기존 방은 행동으로 채움). 마이그레이션 `020` |
 | `reports` | 신고 사유(정해진 6가지)·내용(300자)·처리 상태. 탈퇴해도 기록과 대상이 남는다. 마이그레이션 `004` |
 
 ## DB에서 강제하는 규칙
@@ -75,10 +76,10 @@ erDiagram
 | 탈퇴는 '삭제됨' 표시만: 본인 것(카드·답변·스와이프·내가 한 차단)만 지우고 열린 방을 닫는다. 상대와 나눈 대화방·메시지·설문 응답·신고·조정 플래그는 남는다 | `delete_account(user)` 함수 (닫은 방들을 돌려줌), `users.deleted_at`. 마이그레이션 `021` |
 | 차단하면 열린 방이 닫힌다 | `blocks_close_rooms` 트리거 |
 | 차단한 사이에는 새 방을 열 수 없고, 서로 추천에 나오지 않는다 | `chat_rooms_forbid_when_blocked` 트리거, `is_blocked()`, `recommend_profiles()` |
-| 설문 그룹은 매칭에서 한 행동으로 (대화 없이 요청 → A, 토키 대화 → B), 한 번 정해지면 그대로 | `set_study_group` 트리거 (`chat_rooms.study_group`). 마이그레이션 `020` |
-| 설문: initiator만(가상 프로필 제외), 첫 3번의 매치만, pre는 실제 대화 요청 전, post는 응답자가 실제 대화에서 직접 보낸 메시지 3개 이상(상대 메시지 제외), followup은 B 매치에서 실제 대화 메시지(두 사람 합) 10개 이상 | `enforce_survey_rules` 트리거, `survey_match_index()` |
+| 설문 그룹은 매칭에서 각자 한 행동으로, 한 번 정해지면 그대로. 연 사람: 대화 없이 요청 → A, 토키 대화 → B. 받은 사람: 대화 없이 수락 → A, 요청한 사람의 토키와 대화 → B | `set_study_group` 트리거 (`chat_rooms.study_group`, 마이그레이션 `020`), `set_partner_study_group` 트리거 (`chat_rooms.partner_study_group`, 마이그레이션 `023`) |
+| 설문: 매칭의 두 사람만(가상 프로필·가상 프로필이 연 매칭 제외). 연 사람은 첫 3번의 매치, 받은 사람은 첫 3번의 받은 요청만 (따로 센다). pre는 연 사람이면 실제 대화 요청 전, 받은 사람이면 요청을 받은 뒤 수락 전. post는 응답자가 실제 대화에서 직접 보낸 메시지 3개 이상(상대 메시지 제외), followup은 응답자의 그룹이 B인 매치에서 실제 대화 메시지(두 사람 합) 10개 이상. 응답자의 그룹이 없는 실제 대화(이전에 수락된 방의 받은 사람)는 post·followup을 받지 않는다 | `enforce_survey_rules` 트리거, `survey_match_index()`, `survey_request_index()` (받은 요청 순번, 요청 전이면 NULL). 마이그레이션 `023` |
 | 설문: 매치·단계마다 한 번, 단계별 문항만 채움, 건너뛰면 점수 없음 | `UNIQUE(user_id, match_id, phase)` + CHECK |
-| 매치별 그룹·실제 대화 메시지 수·토키 대화 횟수 조회 | `match_message_counts` 뷰 (`group` = `study_group`, `initiator_is_mock`, `real_message_count`, `persona_turns`, `partner_persona_turns`. `persona_message_count`는 initiator가 토키에게 보낸 메시지만 센다) |
+| 매치별 그룹·실제 대화 메시지 수·토키 대화 횟수 조회 | `match_message_counts` 뷰 (`group` = `study_group`, `initiator_is_mock`, `real_message_count`, `persona_turns`, `partner_persona_turns`. `persona_message_count`는 initiator가 토키에게 보낸 메시지만 센다. 받은 사람 쪽 통계용으로 `partner_group` = `partner_study_group`, `partner_is_mock`, `real_requested_at`) |
 
 ### 대화 공개 규칙 (`visible_messages`)
 - initiator(상대 토키와 대화한 사람): 자기 토키 대화는 처음부터 봅니다.

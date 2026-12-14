@@ -11,7 +11,7 @@ import { QUESTIONS } from './domain/questions.js';
 import { REPORT_REASONS } from './domain/report.js';
 import { SAFETY_TIPS } from './domain/safety.js';
 import type { Question } from './domain/types.js';
-import { SCALE_MAX, SCALE_MIN, SURVEY_PHASES, SURVEY_QUESTIONS, SURVEY_RANGES, PHASE_ITEMS, type SurveyRange } from './domain/survey.js';
+import { SCALE_MAX, SCALE_MIN, SURVEY_PHASES, SURVEY_QUESTIONS, SURVEY_RANGES, SURVEY_ROLES, PHASE_ITEMS, type SurveyRange, type SurveyRole } from './domain/survey.js';
 import { messageDto, recommendationDto, roomDto, userDto } from './serialize.js';
 import { HttpError, OPENER_MAX, type BFiveService } from './service.js';
 
@@ -472,14 +472,15 @@ export function createApp(
     }),
   );
 
-  // 관리자 모드: 설문 결과 집계 (로그인 + 관리자 비밀번호)
+  // 관리자 모드: 설문 결과 집계 (로그인 + 관리자 비밀번호). role: 요청한 사람(initiator, 기본) / 요청을 받은 사람(partner)
   app.get(
     '/api/admin/survey/summary',
     authed,
     adminOnly,
     wrap(async (req, res) => {
       const range = z.enum(SURVEY_RANGES as unknown as [string, ...string[]]).default('all').parse(req.query.range ?? undefined);
-      res.json(await service.surveySummary(range as SurveyRange));
+      const role = z.enum(SURVEY_ROLES as unknown as [string, ...string[]]).default('initiator').parse(req.query.role ?? undefined);
+      res.json(await service.surveySummary(range as SurveyRange, role as SurveyRole));
     }),
   );
 

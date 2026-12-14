@@ -5,7 +5,7 @@ import { QUESTIONS } from '../domain/questions.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
 import { appendAllToCard, type CardAdditions, type CardSection, type Refinement } from '../domain/refine.js';
 import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
-import type { MatchMessageCount, SurveyPhase, SurveyResponse } from '../domain/survey.js';
+import type { MatchMessageCount, SurveyPhase, SurveyResponse, SurveyRole } from '../domain/survey.js';
 import type { OnboardingDraft, Store } from './store.js';
 
 /**
@@ -419,7 +419,12 @@ export class PgStore implements Store {
   }
 
   // ---------------------------------------------------------------- 설문 (규칙은 DB 트리거 enforce_survey_rules)
-  async matchIndex(roomId: string) {
+  async matchIndex(roomId: string, role: SurveyRole) {
+    if (role === 'partner') {
+      // 아직 요청을 받지 않은 방은 순번이 없다 (NULL)
+      const { rows } = await this.q<{ i: number | null }>('SELECT survey_request_index($1) AS i', [roomId]);
+      return rows[0]?.i ?? null;
+    }
     const { rows } = await this.q<{ i: number | null }>('SELECT survey_match_index($1) AS i', [roomId]);
     return rows[0]?.i ?? 0;
   }
@@ -446,7 +451,8 @@ export class PgStore implements Store {
   }
 
   async addSurveyResponse(r: Omit<SurveyResponse, 'createdAt' | 'group'>) {
-    // 그룹은 저장하지 않는다: 사전 설문은 그룹이 정해지기 전에 받을 수 있으므로 매칭(chat_rooms.study_group)에서 가져온다
+    // 그룹은 저장하지 않는다: 사전 설문은 그룹이 정해지기 전에 받을 수 있으므로 매칭에서 가져온다
+    // (응답자가 연 사람이면 chat_rooms.study_group, 받은 사람이면 partner_study_group)
     await this.q(
       `INSERT INTO survey_responses (user_id, match_id, phase, q1, q2, q3, q4, skipped)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -454,10 +460,12 @@ export class PgStore implements Store {
     );
   }
 
-  async listSurveyResponses(since: Date | null) {
+  async listSurveyResponses(since: Date | null, role: SurveyRole) {
+    // 열 이름은 role 값(둘 중 하나)으로만 고른다
+    const [who, group] = role === 'initiator' ? ['initiator_id', 'study_group'] : ['partner_id', 'partner_study_group'];
     const { rows } = await this.q(
-      `SELECT s.*, c.study_group AS "group" FROM survey_responses s JOIN chat_rooms c ON c.id = s.match_id
-       WHERE $1::timestamptz IS NULL OR s.created_at >= $1 ORDER BY s.id`,
+      `SELECT s.*, c.${group} AS "group" FROM survey_responses s JOIN chat_rooms c ON c.id = s.match_id
+       WHERE s.user_id = c.${who} AND ($1::timestamptz IS NULL OR s.created_at >= $1) ORDER BY s.id`,
       [since],
     );
     return rows.map(
@@ -476,10 +484,18 @@ export class PgStore implements Store {
     );
   }
 
-  async listMatchMessageCounts(since: Date | null) {
+  async listMatchMessageCounts(since: Date | null, role: SurveyRole) {
     const { rows } = await this.q(
-      `SELECT match_id, "group", mode, real_message_count, persona_turns, created_at FROM match_message_counts
-       WHERE NOT initiator_is_mock AND ($1::timestamptz IS NULL OR created_at >= $1)`,
+      role === 'initiator'
+        ? `SELECT match_id, "group", mode, real_message_count, persona_turns, created_at FROM match_message_counts
+           WHERE NOT initiator_is_mock AND ($1::timestamptz IS NULL OR created_at >= $1)`
+        : // 받은 사람: 요청을 받은 매칭만. 가상 프로필이 받은 요청과, 그룹 없이 이미 실제 대화 중인 이전 방은 뺀다
+          `SELECT match_id, partner_group AS "group", mode, real_message_count, partner_persona_turns AS persona_turns,
+                  real_requested_at AS created_at
+           FROM match_message_counts
+           WHERE NOT initiator_is_mock AND NOT partner_is_mock AND real_requested_at IS NOT NULL
+             AND (partner_group IS NOT NULL OR mode = 'persona')
+             AND ($1::timestamptz IS NULL OR real_requested_at >= $1)`,
       [since],
     );
     return rows.map(
@@ -524,6 +540,8 @@ function toRoom(r: any): Room {
     realRequestedAt: r.real_requested_at ?? null,
     // 매칭에서 한 행동으로 DB 트리거(set_study_group)가 정한다
     studyGroup: r.study_group ?? null,
+    // 받은 사람의 그룹은 DB 트리거(set_partner_study_group)가 정한다
+    partnerStudyGroup: r.partner_study_group ?? null,
     realStartedAt: r.real_started_at,
     closedAt: r.closed_at,
     createdAt: r.created_at,

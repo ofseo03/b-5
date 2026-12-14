@@ -23,6 +23,7 @@ import {
   type SurveyAnswerInput,
   type SurveyPhase,
   type SurveyRange,
+  type SurveyRole,
   type SurveySummary,
 } from './domain/survey.js';
 import type { OnboardingDraft, Store } from './store/store.js';
@@ -135,9 +136,11 @@ export interface ServiceOptions {
 
 /** 설문 상태: 이 매칭에서 지금 띄울 단계 */
 export interface SurveyStatus {
-  /** 이 매칭에서 한 행동으로 정해진 그룹 (A = 대화 없이 바로 요청, B = 토키와 대화, null = 아직 미정) */
+  /** 이 매칭에서 내 역할: 요청한 사람(initiator) / 요청을 받은 사람(partner). 화면이 사전 설문 머리말을 고를 때 쓴다 */
+  role: SurveyRole;
+  /** 이 매칭에서 내가 한 행동으로 정해진 그룹 (A = 토키 대화 없이 바로 요청·수락, B = 토키와 대화, null = 아직 미정) */
   group: StudyGroup | null;
-  /** 이 매칭이 설문 대상인지 (가상 프로필이 아니고, 내가 연 처음 3번의 매칭) */
+  /** 이 매칭이 설문 대상인지 (가상 프로필이 아니고, 내가 연 처음 3번의 매칭이거나 내가 받은 처음 3번의 요청) */
   eligible: boolean;
   /** 아직 저장하지 않았고 지금 띄울 수 있는 단계 */
   due: SurveyPhase[];
@@ -1008,21 +1011,27 @@ export class BFiveService {
   /** 이 매칭에서 지금 띄울 설문 단계 */
   async surveyStatus(user: User, roomId: string): Promise<SurveyStatus> {
     const room = await this.requireRoom(user, roomId);
-    const isInitiator = room.initiatorId === user.id;
-    const [matchIndex, recorded, realMessageCount, myRealMessageCount] = await Promise.all([
-      this.store.matchIndex(room.id),
+    // 두 사람 모두 답한다: 연 사람은 내가 연 처음 3번의 매칭, 받은 사람은 내가 받은 처음 3번의 요청에서
+    const role: SurveyRole = room.initiatorId === user.id ? 'initiator' : 'partner';
+    const group = role === 'initiator' ? room.studyGroup : room.partnerStudyGroup;
+    const [initiator, matchIndex, recorded, realMessageCount, myRealMessageCount] = await Promise.all([
+      role === 'initiator' ? user : this.store.getUser(room.initiatorId),
+      this.store.matchIndex(room.id, role),
       this.store.listSurveyPhases(user.id, room.id),
       this.store.realMessageCount(room.id),
       this.store.realMessageCount(room.id, user.id),
     ]);
-    const eligible = isSurveyEligible({ isMock: user.isMock, isInitiator, matchIndex });
+    // 가상 프로필이 연 매칭은 실험에서 뺀다 (연 사람을 찾을 수 없어도 대상이 아니다)
+    const eligible = isSurveyEligible({ isMock: user.isMock, initiatorIsMock: initiator?.isMock !== false, matchIndex });
     return {
-      group: room.studyGroup,
+      role,
+      group,
       eligible,
       due: dueSurveyPhases({
         eligible,
         recorded,
-        room: { mode: room.mode, studyGroup: room.studyGroup, requested: room.realRequestedAt !== null },
+        role,
+        room: { mode: room.mode, group, requested: room.realRequestedAt !== null },
         realMessageCount,
         myRealMessageCount,
       }),
@@ -1055,10 +1064,10 @@ export class BFiveService {
     return this.surveyStatus(user, roomId);
   }
 
-  /** 관리자 화면용 설문 집계 (기간: 최근 7일 / 30일 / 전체) */
-  async surveySummary(range: SurveyRange): Promise<SurveySummary> {
+  /** 관리자 화면용 설문 집계 (기간: 최근 7일 / 30일 / 전체). 요청한 사람과 요청을 받은 사람의 응답을 따로 집계한다 */
+  async surveySummary(range: SurveyRange, role: SurveyRole = 'initiator'): Promise<SurveySummary> {
     const since = rangeStart(range, this.options.now?.() ?? new Date());
-    const [rows, matches] = await Promise.all([this.store.listSurveyResponses(since), this.store.listMatchMessageCounts(since)]);
+    const [rows, matches] = await Promise.all([this.store.listSurveyResponses(since, role), this.store.listMatchMessageCounts(since, role)]);
     return summarizeSurvey(range, since, rows, matches);
   }
 

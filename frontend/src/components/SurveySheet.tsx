@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Api } from '../api';
-import { PHASE_COPY, PHASE_ITEMS, SCALE, SCALE_LABELS, SURVEY_QUESTIONS, type SurveyAnswer, type SurveyItem, type SurveyPhase } from '../lib/survey';
+import { PHASE_ITEMS, SCALE, SCALE_LABELS, SURVEY_QUESTIONS, phaseCopy, type SurveyAnswer, type SurveyItem, type SurveyPhase, type SurveyRole } from '../lib/survey';
 import { saveSurvey } from '../lib/surveySave';
 
 /**
@@ -12,10 +12,13 @@ import { saveSurvey } from '../lib/surveySave';
  */
 export function SurveySheet({
   phase,
+  role = 'initiator',
   onDone,
 }: {
   /** 띄울 단계. null이면 닫힌다 */
   phase: SurveyPhase | null;
+  /** 응답자의 역할: 요청을 받은 사람의 사전 설문은 머리말이 '수락 전'이다 (문항은 같다) */
+  role?: SurveyRole;
   /** 완료(점수). 저장은 부모가 하고, 실패해도 다음 화면으로 간다 */
   onDone: (answer: SurveyAnswer) => void;
 }) {
@@ -28,7 +31,7 @@ export function SurveySheet({
 
   if (!phase) return null;
   const items = PHASE_ITEMS[phase];
-  const copy = PHASE_COPY[phase];
+  const copy = phaseCopy(phase, role);
   const complete = items.every((item) => scores[item] !== undefined);
   const titleId = `survey-title-${phase}`;
 
@@ -99,7 +102,7 @@ export function SurveySheet({
  * 설문은 한 번에 하나만 띄운다: ask()가 겹치면 앞의 설문이 끝난 뒤에 다음 것을 확인한다.
  */
 export function useSurvey(api: Api): { ask: (roomId: string, phase: SurveyPhase) => Promise<void>; sheet: ReactNode } {
-  const [open, setOpen] = useState<{ roomId: string; phase: SurveyPhase } | null>(null);
+  const [open, setOpen] = useState<{ roomId: string; phase: SurveyPhase; role: SurveyRole } | null>(null);
   const resolveRef = useRef<(() => void) | null>(null);
   /** 앞서 부른 ask()들. 겹쳐 띄우면 먼저 띄운 설문의 Promise가 끝나지 않으므로 차례로 처리한다 */
   const chainRef = useRef<Promise<void>>(Promise.resolve());
@@ -107,15 +110,17 @@ export function useSurvey(api: Api): { ask: (roomId: string, phase: SurveyPhase)
   const ask = useCallback(
     (roomId: string, phase: SurveyPhase) => {
       const run = chainRef.current.then(async () => {
+        let role: SurveyRole;
         try {
           const status = await api.getSurvey(roomId);
           if (!status.due.includes(phase)) return;
+          role = status.role ?? 'initiator';
         } catch {
           return;
         }
         await new Promise<void>((resolve) => {
           resolveRef.current = resolve;
-          setOpen({ roomId, phase });
+          setOpen({ roomId, phase, role });
         });
       });
       chainRef.current = run;
@@ -136,5 +141,5 @@ export function useSurvey(api: Api): { ask: (roomId: string, phase: SurveyPhase)
     [api, open],
   );
 
-  return { ask, sheet: <SurveySheet phase={open?.phase ?? null} onDone={onDone} /> };
+  return { ask, sheet: <SurveySheet phase={open?.phase ?? null} role={open?.role} onDone={onDone} /> };
 }

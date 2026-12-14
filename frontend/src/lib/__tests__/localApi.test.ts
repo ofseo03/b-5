@@ -318,8 +318,8 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     const accepted = await api.acceptReal(request.id);
     expect(accepted.room).toMatchObject({ mode: 'real', partnerPersonaTurns: 8 });
     expect(accepted.messages.filter((m) => m.sender === 'me' && m.phase === 'persona')).toHaveLength(8);
-    // 받은 요청의 토키 대화는 설문 실험 그룹·대상과 상관없다 (설문은 말을 건 사람만)
-    expect(await api.getSurvey(request.id)).toMatchObject({ eligible: false, due: [] });
+    // 받은 사람의 설문 그룹은 본인 행동으로: 요청한 사람의 토키와 대화했으니 B (설문 흐름은 survey.test.ts)
+    expect(await api.getSurvey(request.id)).toMatchObject({ role: 'partner', group: 'B', eligible: true });
   });
 
   it('데모: 토키의 답을 기다리는 중에 수락해도 그 답이 전환 알림 앞에 온다', async () => {

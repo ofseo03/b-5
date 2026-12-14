@@ -3,11 +3,13 @@ import { ApiError, type Api } from '../api';
 import { ADMIN_PASSWORD_MIN, verifyDemoPassword } from '../lib/adminPassword';
 import {
   SURVEY_RANGES,
+  SURVEY_ROLES,
   sampleSurveyData,
   summarizeSurvey,
   type Mean,
   type SurveyPhase,
   type SurveyRange,
+  type SurveyRole,
   type SurveySummary,
   type TurnsBucket,
 } from '../lib/survey';
@@ -19,9 +21,40 @@ import {
  * - 서버 모드: 비밀번호를 서버가 확인한다 (로그인 + X-Admin-Password, 틀린 횟수 제한).
  * - 데모 모드: 비밀번호 해시와 비교한 뒤 이 기기에 저장된 설문 기록을 집계한다. '예시 데이터'는 가짜이며 그렇게 표시한다 (데모 모드에만 있다).
  * 집계만 보여 주고 개별 응답이나 사용자 정보는 보이지 않는다.
+ * 요청한 사람과 요청을 받은 사람의 응답은 섞지 않고 역할을 골라 따로 본다 (그룹도 역할마다 본인 행동으로 정해진다).
  */
 
-const PHASE_LABEL: Record<SurveyPhase, string> = { pre: '대화 신청 전 (pre)', post: '내 메시지 3개 후 (post)', followup: '후속 (followup)' };
+/**
+ * 역할마다 달라지는 문구. 두 역할 모두 A = 토키 대화 없음, B = 토키와 대화이고, 사전 설문의 위치만 다르다
+ * (요청한 사람은 '대화하기'를 누를 때, 받은 사람은 '수락'을 누를 때)
+ */
+const ROLE_COPY: Record<
+  SurveyRole,
+  { pre: string; a: string; aNote: string; bNote: string; undecidedNote: string; preWhen: string; abSub: string; toki: string }
+> = {
+  initiator: {
+    pre: '대화 신청 전 (pre)',
+    a: '바로 대화하기',
+    aNote: '토키 대화 없이 요청한 매칭',
+    bNote: '토키에게 먼저 말을 건 매칭',
+    undecidedNote: '사전 설문 뒤 아직 고르지 않음',
+    preWhen: "'대화하기'를 누를 때",
+    abSub: '토키 대화 없이 바로 요청한 A와 토키와 대화한 B의 post 평균 비교.',
+    toki: '토키 대화 없이 바로 요청',
+  },
+  partner: {
+    pre: '대화 수락 전 (pre)',
+    a: '바로 수락하기',
+    aNote: '토키 대화 없이 수락한 요청',
+    bNote: '요청한 사람의 토키에게 말을 건 요청',
+    undecidedNote: '요청을 받고 아직 정하지 않음',
+    preWhen: "'수락'을 누를 때",
+    abSub: '토키 대화 없이 바로 수락한 A와 요청한 사람의 토키와 대화한 B의 post 평균 비교.',
+    toki: '토키 대화 없이 바로 수락',
+  },
+};
+const phaseLabel = (phase: SurveyPhase, role: SurveyRole) =>
+  phase === 'pre' ? ROLE_COPY[role].pre : phase === 'post' ? '내 메시지 3개 후 (post)' : '후속 (followup)';
 /** 막대 길이의 기준: 0 ~ 5점 (막대는 항상 0에서 시작한다) */
 const AXIS_MAX = 5;
 
@@ -39,33 +72,37 @@ function messageOf(err: unknown): string {
 export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
   const remote = api.mode === 'remote';
   const [range, setRange] = useState<SurveyRange>('30d');
+  /** 누구의 응답을 볼지: 요청한 사람 / 요청을 받은 사람 (섞어서 보여 주지 않는다) */
+  const [role, setRole] = useState<SurveyRole>('initiator');
   /** 예시 데이터(가짜) 사용 여부. 기본은 꺼짐이고, 화면을 열 때마다 꺼진 상태로 시작한다 */
   const [useSample, setUseSample] = useState(false);
   /** 확인된 비밀번호. null이면 잠김 (이 화면을 닫으면 사라진다) */
   const [password, setPassword] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [checking, setChecking] = useState(false);
-  const [summary, setSummary] = useState<SurveySummary | null>(null);
+  /** 집계와 그 집계의 역할 (역할을 바꾼 직후 이전 역할의 숫자에 새 역할의 문구가 붙지 않게 함께 둔다) */
+  const [summary, setSummary] = useState<{ role: SurveyRole; data: SurveySummary } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   /** 집계 불러오기: 예시 데이터를 켜면 화면에서 바로 만든 가짜 집계, 끄면 실제 기록 (서버 모드는 비밀번호를 함께 보낸다) */
-  const load = (pw: string, r: SurveyRange, sample: boolean): Promise<SurveySummary> => {
+  const load = (pw: string, r: SurveyRange, sample: boolean, who: SurveyRole): Promise<SurveySummary> => {
     if (sample) {
-      const { rows, matches } = sampleSurveyData();
+      const { rows, matches } = sampleSurveyData(Date.now(), who);
       return Promise.resolve(summarizeSurvey(r, rows, matches));
     }
-    return api.surveySummary(r, pw);
+    return api.surveySummary(r, pw, who);
   };
 
 
-  // 결과 칸이 열린 뒤: 기간·데이터 출처를 바꾸면 다시 집계한다
+  // 결과 칸이 열린 뒤: 기간·역할·데이터 출처를 바꾸면 다시 집계한다
   useEffect(() => {
     if (password === null) return;
     let alive = true;
-    load(password, range, useSample)
+    const who = role;
+    load(password, range, useSample, who)
       .then((s) => {
         if (!alive) return;
-        setSummary(s);
+        setSummary({ role: who, data: s });
         setError(null);
       })
       .catch((err) => {
@@ -81,7 +118,7 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [password, range, useSample]);
+  }, [password, range, role, useSample]);
 
   /** 비밀번호 확인: 서버 모드는 첫 집계 요청으로 서버가 확인, 데모 모드는 해시 비교 */
   const submit = async (e: FormEvent) => {
@@ -93,7 +130,7 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
     try {
       if (!remote && !(await verifyDemoPassword(pw))) throw new Error('관리자 비밀번호가 맞지 않아요.');
       // 비밀번호 확인은 늘 실제 기록으로 한다 (서버 모드는 서버가 확인)
-      setSummary(await load(pw, range, false));
+      setSummary({ role, data: await load(pw, range, false, role) });
       setPassword(pw);
       setDraft('');
     } catch (err) {
@@ -116,7 +153,9 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
           <div>
             <p className="admin__eyebrow">관리자 모드 · 연구용 설문</p>
             <h1 className="admin__title">설문 결과</h1>
-            <p className="admin__lead">불확실성 감소 이론 A/B 실험. A는 토키 대화 없이 바로 실제 대화, B는 토키와 먼저 대화. 성별과 상관없이 같은 기준.</p>
+            <p className="admin__lead">
+              불확실성 감소 이론 A/B 실험. A는 토키 대화 없이 바로 실제 대화, B는 토키와 먼저 대화. 요청한 사람과 요청을 받은 사람 모두 본인 행동으로 나뉘어요. 성별과 상관없이 같은 기준.
+            </p>
           </div>
         )}
         <button className="btn btn--ghost btn--sm" onClick={onExit}>
@@ -154,6 +193,19 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
       ) : (
         <>
           <div className="admin__filters">
+            <div className="seg seg--two" role="radiogroup" aria-label="응답자">
+              {SURVEY_ROLES.map((r) => (
+                <button
+                  key={r.id}
+                  role="radio"
+                  aria-checked={role === r.id}
+                  className={`seg__opt${role === r.id ? ' is-on' : ''}`}
+                  onClick={() => setRole(r.id)}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
             <div className="seg" role="radiogroup" aria-label="기간">
               {SURVEY_RANGES.map((r) => (
                 <button
@@ -194,7 +246,7 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
             <p className="admin__source">{remote ? '서버에 저장된 실제 응답이에요.' : '이 기기에 저장된 실제 응답이에요.'}</p>
           )}
           {error && <p className="field__help field__help--error">{error}</p>}
-          {summary && <SummaryView s={summary} />}
+          {summary && <SummaryView s={summary.data} role={summary.role} />}
         </>
       )}
     </main>
@@ -202,7 +254,8 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
 }
 
 /** 집계 본문: 그룹이 나뉜 방식 → 차트 2개 → 지표 타일 → 응답 표 */
-function SummaryView({ s }: { s: SurveySummary }) {
+function SummaryView({ s, role }: { s: SurveySummary; role: SurveyRole }) {
+  const copy = ROLE_COPY[role];
   const { A, B } = s.prePost;
   const totalResponses = s.responses.reduce((a, r) => a + r.total, 0);
   /** 그룹별 pre → post 막대 4개 (pre는 같은 색, post는 그룹 색) */
@@ -216,11 +269,11 @@ function SummaryView({ s }: { s: SurveySummary }) {
     <div className="admin__body">
       {totalResponses === 0 && <p className="admin__empty">이 기간에는 설문 응답이 아직 없어요.</p>}
 
-      {/* 그룹은 가입할 때 나누지 않고, 매칭에서 한 행동으로 정해진다 (사전 설문 뒤) */}
+      {/* 그룹은 가입할 때 나누지 않고, 매칭에서 본인이 한 행동으로 정해진다 (받은 사람은 받은 요청 기준) */}
       <section className="admin-tiles" aria-label="그룹이 나뉜 매칭 수">
-        <Tile label="A · 바로 대화하기" value={String(s.choice.A)} unit="건" note="토키 대화 없이 요청한 매칭" />
-        <Tile label="B · 토키와 대화" value={String(s.choice.B)} unit="건" note="토키에게 먼저 말을 건 매칭" />
-        <Tile label="아직 미정" value={String(s.choice.undecided)} unit="건" note="사전 설문 뒤 아직 고르지 않음" />
+        <Tile label={`A · ${copy.a}`} value={String(s.choice.A)} unit="건" note={copy.aNote} />
+        <Tile label="B · 토키와 대화" value={String(s.choice.B)} unit="건" note={copy.bNote} />
+        <Tile label="아직 미정" value={String(s.choice.undecided)} unit="건" note={copy.undecidedNote} />
       </section>
 
       <section className="admin-card" aria-labelledby="chart-prepost">
@@ -228,7 +281,7 @@ function SummaryView({ s }: { s: SurveySummary }) {
           그룹별 · 사전(pre)과 사후(post)
         </h2>
         <p className="admin-card__sub">
-          사전 설문은 '대화하기'를 누를 때, 사후 설문은 실제 대화에서 내가 메시지를 3개 보낸 뒤에 받아요. 높을수록 상대를 더 잘 안다고 느낌.
+          사전 설문은 {copy.preWhen}, 사후 설문은 실제 대화에서 내가 메시지를 3개 보낸 뒤에 받아요. 높을수록 상대를 더 잘 안다고 느낌.
         </p>
         <Legend items={[{ key: 'pre', label: '사전 (pre)' }, { key: 'a', label: 'A 사후' }, { key: 'b', label: 'B 사후' }]} />
         <BarGroup label="Q1 (역코딩) 상대가 어떤 사람인지 안다" bars={prePostBars('q1r')} />
@@ -239,14 +292,14 @@ function SummaryView({ s }: { s: SurveySummary }) {
         <h2 className="admin-card__title" id="chart-ab">
           A와 B · 내 메시지 3개 후 (post)
         </h2>
-        <p className="admin-card__sub">토키 대화 없이 바로 요청한 A와 토키와 대화한 B의 post 평균 비교.</p>
-        <Legend items={[{ key: 'a', label: 'A (바로 대화하기)' }, { key: 'b', label: 'B (토키와 대화)' }]} />
+        <p className="admin-card__sub">{copy.abSub}</p>
+        <Legend items={[{ key: 'a', label: `A (${copy.a})` }, { key: 'b', label: 'B (토키와 대화)' }]} />
         <BarGroup label="Q1 (역코딩) 상대가 어떤 사람인지 안다" bars={[{ key: 'a', name: 'A', m: s.postByGroup.A.q1r }, { key: 'b', name: 'B', m: s.postByGroup.B.q1r }]} />
         <BarGroup label="Q2 관심사와 성향을 파악했다" bars={[{ key: 'a', name: 'A', m: s.postByGroup.A.q2 }, { key: 'b', name: 'B', m: s.postByGroup.B.q2 }]} />
         <BarGroup label="Q3 무엇을 이야기할지 알 것 같다" bars={[{ key: 'a', name: 'A', m: s.postByGroup.A.q3 }, { key: 'b', name: 'B', m: s.postByGroup.B.q3 }]} />
       </section>
 
-      <TurnsEffectCard effect={s.turnsEffect} />
+      <TurnsEffectCard effect={s.turnsEffect} role={role} />
 
       <section className="admin-tiles" aria-label="주요 지표">
         <Tile label="B Q4 평균" value={fmt(s.followupQ4.mean)} unit="/ 5" note={`토키 대화 소재 활용 · 응답 ${s.followupQ4.n}`} />
@@ -271,7 +324,7 @@ function SummaryView({ s }: { s: SurveySummary }) {
             {s.responses.map((r) => (
               <tr key={`${r.group}-${r.phase}`}>
                 <th scope="row">
-                  {r.group} · {PHASE_LABEL[r.phase]}
+                  {r.group} · {phaseLabel(r.phase, role)}
                 </th>
                 <td>{r.total}</td>
                 <td>{r.skipped}</td>
@@ -361,18 +414,19 @@ function trendText(r: number | null, n: number): string {
 }
 
 /**
- * 추천 1순위 통계: 토키 대화 횟수(0~8회)별 post 점수. 0회는 A(토키 대화 없이 바로 요청), 1~8회는 B.
+ * 추천 1순위 통계: 토키 대화 횟수(0~8회)별 post 점수. 0회는 A(토키 대화 없이 바로 요청·수락), 1~8회는 B.
+ * 받은 사람 집계에서는 받은 사람이 요청한 사람의 토키와 대화한 횟수다.
  * 막대 = 세 문항 평균(Q1 역코딩·Q2·Q3, 0~5점), 막대 위 = 평균, 아래 = 횟수와 응답 수.
  * 아래 표에 문항별 평균을 함께 둔다 (그래프를 읽기 어려운 경우를 위한 표 보기).
  */
-function TurnsEffectCard({ effect }: { effect: SurveySummary['turnsEffect'] }) {
+function TurnsEffectCard({ effect, role }: { effect: SurveySummary['turnsEffect']; role: SurveyRole }) {
   return (
     <section className="admin-card" aria-labelledby="chart-turns">
       <h2 className="admin-card__title" id="chart-turns">
         토키 대화 횟수별 점수
       </h2>
       <p className="admin-card__sub">
-        내 메시지 3개 후(post) 세 문항 평균. 0회는 A, 1~8회는 B. 토키와 많이 대화할수록 상대를 더 잘 안다고 느끼는지 봐요.
+        내 메시지 3개 후(post) 세 문항 평균. 0회는 A({ROLE_COPY[role].toki}), 1~8회는 B. 토키와 많이 대화할수록 상대를 더 잘 안다고 느끼는지 봐요.
       </p>
       <div className="admin-turns" role="img" aria-label={`토키 대화 횟수별 세 문항 평균. ${trendText(effect.trend.r, effect.trend.n)}`}>
         {effect.buckets.map((b) => {

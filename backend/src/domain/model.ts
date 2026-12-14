@@ -46,6 +46,11 @@ export interface Room {
    * A = 토키와 대화 없이 바로 실제 대화를 요청, B = 토키에게 먼저 말을 걺, null = 아직 미정 (성별과 무관하게 모두 같은 규칙)
    */
   studyGroup: StudyGroup | null;
+  /**
+   * 요청을 받은 사람(partner)의 설문 실험 그룹 (decidePartnerStudyGroup). 요청한 사람의 그룹과 따로 정해진다.
+   * A = 요청한 사람의 토키와 대화하지 않고 수락, B = 수락 전에 그 토키에게 말을 걺, null = 아직 미정
+   */
+  partnerStudyGroup: StudyGroup | null;
 }
 
 export interface Message {

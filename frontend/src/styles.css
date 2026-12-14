@@ -2017,6 +2017,10 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
   flex: 1;
   max-width: 280px;
 }
+/* 선택지가 둘인 묶음 (관리자 화면의 응답자 선택) */
+.seg--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .seg__opt {
   min-height: 40px;
   border: none;

@@ -1,6 +1,6 @@
 import type { ChatRoom, Gender, UserProfile } from '../types';
 import type { Refinement } from './refine';
-import type { SurveyResponse } from './survey';
+import type { SurveyResponse, SurveyRole } from './survey';
 
 /**
  * 앱 상태는 브라우저 localStorage에만 저장한다 (서버 전송 없음).
@@ -34,8 +34,9 @@ export interface AppState {
   /**
    * 지운 방의 매치 기록 (관리자 통계용). personaTurns가 없는 예전 기록은 0으로 읽는다.
    * group: 그 매칭에서 한 행동으로 정해진 그룹 (null = 미정). 예전 기록은 가입 때 배정된 그룹이 들어 있다
+   * role: 그 매칭에서 내 역할 (없으면 내가 연 매칭). 받은 요청이면 group·personaTurns·createdAt은 받은 사람 기준이다
    */
-  matchLog: { matchId: string; group: 'A' | 'B' | null; realStarted: boolean; realMessageCount: number; personaTurns: number; createdAt: number }[];
+  matchLog: { matchId: string; role?: SurveyRole; group: 'A' | 'B' | null; realStarted: boolean; realMessageCount: number; personaTurns: number; createdAt: number }[];
 }
 
 const KEY = 'b-five:v1';

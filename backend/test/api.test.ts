@@ -750,11 +750,14 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
         expect(mine.history.map((t) => t.text)).not.toContain('받은 사람의 첫 말');
       });
 
-      it('설문 실험 그룹은 요청한 사람의 행동으로만 정해진다 (받은 사람이 토키와 대화해도 A는 A)', async () => {
+      it('설문 실험 그룹은 두 사람이 따로다: 받은 사람이 토키와 대화해도 요청한 사람은 A, 받은 사람은 B', async () => {
         const { other, roomId } = await requested(0);
+        expect(await store.getRoom(roomId)).toMatchObject({ studyGroup: 'A', partnerStudyGroup: null });
         await send(other.auth, roomId, '저도 산책 좋아해요').expect(201);
         const room = (await store.getRoom(roomId))!;
-        expect(room).toMatchObject({ studyGroup: 'A', personaTurns: 0, partnerPersonaTurns: 1 });
+        expect(room).toMatchObject({ studyGroup: 'A', partnerStudyGroup: 'B', personaTurns: 0, partnerPersonaTurns: 1 });
+        await request(app).post(`/api/rooms/${roomId}/accept`).set(other.auth).expect(200);
+        expect(await store.getRoom(roomId)).toMatchObject({ studyGroup: 'A', partnerStudyGroup: 'B' });
       });
 
       it('가상 프로필에게 보낸 요청에는 안내도 첫마디도 넣지 않는다', async () => {

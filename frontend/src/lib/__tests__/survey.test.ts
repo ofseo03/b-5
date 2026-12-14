@@ -9,8 +9,11 @@ import {
   PHASE_ITEMS,
   SURVEY_MATCH_LIMIT,
   SURVEY_QUESTIONS,
+  decidePartnerStudyGroup,
   decideStudyGroup,
   dueSurveyPhases,
+  isSurveyEligible,
+  phaseCopy,
   reverseScore,
   sampleSurveyData,
   pearson,
@@ -65,17 +68,47 @@ describe('설문 규칙 (백엔드와 같다)', () => {
   });
 
   it('띄울 단계: 사전은 대화하기 직전, 사후는 내가 보낸 실제 메시지 3개부터, 후속은 B 매칭 두 사람 합 10개부터 (백엔드 dueSurveyPhases와 같다)', () => {
-    const persona = { mode: 'persona' as const, studyGroup: null, requested: false };
-    const base = { eligible: true, recorded: [], room: persona, realMessageCount: 0, myRealMessageCount: 0 };
+    const persona = { mode: 'persona' as const, group: null, requested: false };
+    const base = { eligible: true, recorded: [], role: 'initiator' as const, room: persona, realMessageCount: 0, myRealMessageCount: 0 };
     expect(dueSurveyPhases(base)).toEqual(['pre']);
-    expect(dueSurveyPhases({ ...base, room: { ...persona, studyGroup: 'B' } })).toEqual(['pre']);
-    expect(dueSurveyPhases({ ...base, room: { ...persona, studyGroup: 'A', requested: true } })).toEqual([]);
-    const real = (studyGroup: 'A' | 'B') => ({ mode: 'real' as const, studyGroup, requested: true });
+    expect(dueSurveyPhases({ ...base, room: { ...persona, group: 'B' } })).toEqual(['pre']);
+    expect(dueSurveyPhases({ ...base, room: { ...persona, group: 'A', requested: true } })).toEqual([]);
+    const real = (group: 'A' | 'B') => ({ mode: 'real' as const, group, requested: true });
     // 사후 설문은 내가 보낸 메시지만 센다 (상대 메시지는 세지 않는다)
     expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 8, myRealMessageCount: 2 })).toEqual([]);
     expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 3, myRealMessageCount: 3 })).toEqual(['post']);
     expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('B'), realMessageCount: 10 })).toEqual(['followup']);
     expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('A'), realMessageCount: 30 })).toEqual([]);
+  });
+
+  it('요청을 받은 사람: 그룹은 본인 행동으로, 사전은 요청을 받은 뒤 수락 전, 대상은 받은 처음 3번의 요청 (백엔드와 같다)', () => {
+    const fresh = { partnerStudyGroup: null, partnerPersonaTurns: 0 };
+    expect(decidePartnerStudyGroup(fresh, false)).toBeNull();
+    expect(decidePartnerStudyGroup({ ...fresh, partnerPersonaTurns: 1 }, false)).toBe('B');
+    expect(decidePartnerStudyGroup(fresh, true)).toBe('A');
+    expect(decidePartnerStudyGroup({ partnerStudyGroup: 'A', partnerPersonaTurns: 2 }, false)).toBe('A');
+
+    const real = { isMock: false, initiatorIsMock: false };
+    expect(isSurveyEligible({ ...real, matchIndex: 2 })).toBe(true);
+    expect(isSurveyEligible({ ...real, matchIndex: 3 })).toBe(false);
+    expect(isSurveyEligible({ ...real, matchIndex: null })).toBe(false);
+    expect(isSurveyEligible({ isMock: false, initiatorIsMock: true, matchIndex: 0 })).toBe(false);
+
+    const pending = { mode: 'persona' as const, group: null, requested: true };
+    const base = { eligible: true, recorded: [], role: 'partner' as const, room: pending, realMessageCount: 0, myRealMessageCount: 0 };
+    expect(dueSurveyPhases({ ...base, room: { ...pending, requested: false } })).toEqual([]);
+    expect(dueSurveyPhases(base)).toEqual(['pre']);
+    const accepted = (group: 'A' | 'B' | null) => ({ mode: 'real' as const, group, requested: true });
+    expect(dueSurveyPhases({ ...base, room: accepted('A') })).toEqual([]);
+    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: accepted('A'), realMessageCount: 12, myRealMessageCount: 3 })).toEqual(['post']);
+    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: accepted('B'), realMessageCount: 12, myRealMessageCount: 3 })).toEqual(['post', 'followup']);
+    // 이 기능 전에 수락된 방(그룹 없는 실제 대화)은 설문하지 않는다
+    expect(dueSurveyPhases({ ...base, room: accepted(null), realMessageCount: 12, myRealMessageCount: 6 })).toEqual([]);
+
+    // 문항은 같고 사전 설문의 머리말만 '수락 전'이다
+    expect(phaseCopy('pre', 'initiator').title).toBe('대화 신청 전 짧은 설문');
+    expect(phaseCopy('pre', 'partner').title).toBe('대화 수락 전 짧은 설문');
+    expect(phaseCopy('post', 'partner')).toEqual(phaseCopy('post', 'initiator'));
   });
 });
 
@@ -191,6 +224,74 @@ describe('설문 흐름 (데모 모드)', () => {
   });
 });
 
+describe('요청을 받은 사람의 설문 (데모 모드: 가상 프로필이 요청해 온 방)', () => {
+  /** 토키를 만들고 첫마디를 쓰면 가상 프로필 한 명이 실제 대화를 요청해 온다 */
+  async function received() {
+    const api = await member();
+    await api.setOpener('안녕하세요! 저는 산책을 좋아해요');
+    const [request] = await api.listRooms();
+    expect(request.role).toBe('partner');
+    return { api, roomId: request.id };
+  }
+
+  it('B: 요청한 사람의 토키와 대화 → 수락할 때 사전 → 내 실제 메시지 3개 뒤 사후 → 두 사람 합 10개 뒤 후속', async () => {
+    const { api, roomId } = await received();
+    expect(await api.getSurvey(roomId)).toMatchObject({ role: 'partner', group: null, eligible: true, due: ['pre'] });
+    await api.send(roomId, '어떤 분인지 궁금해요');
+    expect(await api.getSurvey(roomId)).toMatchObject({ group: 'B', due: ['pre'] });
+    await api.submitSurvey(roomId, { phase: 'pre', skipped: false, q1: 4, q2: 2 });
+    expect((await api.getSurvey(roomId)).due).toEqual([]);
+    await api.acceptReal(roomId);
+    await expect(api.submitSurvey(roomId, { phase: 'pre', skipped: false, q1: 4, q2: 2 })).rejects.toMatchObject({ code: 'survey_not_due' });
+    await api.send(roomId, '실제 메시지 1');
+    await api.send(roomId, '실제 메시지 2');
+    expect(await api.getSurvey(roomId)).toMatchObject({ myRealMessageCount: 2, due: [] });
+    await api.send(roomId, '실제 메시지 3');
+    expect((await api.getSurvey(roomId)).due).toEqual(['post']);
+    await api.submitSurvey(roomId, { phase: 'post', skipped: false, q1: 2, q2: 4, q3: 5 });
+    await chatUntil(api, roomId, FOLLOWUP_MESSAGE_THRESHOLD);
+    expect(await api.getSurvey(roomId)).toMatchObject({ group: 'B', due: ['followup'] });
+    await api.submitSurvey(roomId, { phase: 'followup', skipped: false, q4: 5 });
+    expect((await api.getSurvey(roomId)).due).toEqual([]);
+
+    // 집계는 역할별로 따로: 받은 사람 쪽에만 들어가고, 토키 대화 횟수는 내가 한 횟수(1회)로 묶는다
+    const partner = await api.surveySummary('all', undefined, 'partner');
+    expect(partner.choice).toEqual({ A: 0, B: 1, undecided: 0 });
+    expect(partner.prePost.B.pre).toEqual({ q1r: { mean: 2, n: 1 }, q2: { mean: 2, n: 1 } });
+    expect(partner.prePost.B.post).toEqual({ q1r: { mean: 4, n: 1 }, q2: { mean: 4, n: 1 } });
+    expect(partner.followupQ4).toEqual({ mean: 5, n: 1 });
+    expect(partner.turnsEffect.buckets[1].q3).toEqual({ mean: 5, n: 1 });
+    const initiator = await api.surveySummary('all');
+    expect(initiator.choice).toEqual({ A: 0, B: 0, undecided: 0 });
+    expect(initiator.responses.every((r) => r.total === 0)).toBe(true);
+  });
+
+  it('A: 토키와 대화하지 않고 수락하면 A (사전·사후 설문, 후속 없음). 내가 연 매칭과 따로 센다', async () => {
+    const { api, roomId } = await received();
+    // 내가 연 매칭 3개를 다 써도 받은 요청은 따로 센다
+    for (const id of FEMALES.slice(0, 3)) await api.swipe(id, true);
+    expect(await api.getSurvey(roomId)).toMatchObject({ eligible: true, due: ['pre'] });
+    await api.submitSurvey(roomId, { phase: 'pre', skipped: false, q1: 5, q2: 1 });
+    expect((await api.getSurvey(roomId)).group).toBeNull();
+    await api.acceptReal(roomId);
+    expect(await api.getSurvey(roomId)).toMatchObject({ group: 'A', due: [] });
+    await chatUntil(api, roomId, FOLLOWUP_MESSAGE_THRESHOLD);
+    expect((await api.getSurvey(roomId)).due).toEqual(['post']);
+    const partner = await api.surveySummary('all', undefined, 'partner');
+    expect(partner.choice).toEqual({ A: 1, B: 0, undecided: 0 });
+    expect(partner.prePost.A.pre).toEqual({ q1r: { mean: 1, n: 1 }, q2: { mean: 1, n: 1 } });
+    expect((await api.surveySummary('all')).choice).toEqual({ A: 0, B: 0, undecided: 3 });
+  });
+
+  it('거절한 요청도 받은 요청으로 남는다 (집계의 매칭 수)', async () => {
+    const { api, roomId } = await received();
+    await api.send(roomId, '어떤 분인지 궁금해요');
+    await api.declineReal(roomId);
+    expect((await api.surveySummary('all', undefined, 'partner')).choice).toEqual({ A: 0, B: 1, undecided: 0 });
+    expect((await api.surveySummary('all')).choice).toEqual({ A: 0, B: 0, undecided: 0 });
+  });
+});
+
 describe('관리자 집계', () => {
   it('기간 필터: 7일 전보다 오래된 응답은 7일 결과에서 빠진다', () => {
     const now = Date.UTC(2026, 11, 9);
@@ -252,5 +353,17 @@ describe('관리자 집계', () => {
       if (m.group === 'A') expect(m.personaTurns).toBe(0);
       if (m.group === 'B') expect(m.personaTurns).toBeGreaterThan(0);
     }
+  });
+
+  it('예시 데이터는 역할마다 따로 만든다 (받은 사람: 토키 없이 수락한 A는 모두 실제 대화가 시작됐다)', () => {
+    const initiator = sampleSurveyData(0);
+    const partner = sampleSurveyData(0, 'partner');
+    expect(partner).toEqual(sampleSurveyData(0, 'partner'));
+    expect(partner.matches.map((m) => m.matchId)).not.toEqual(initiator.matches.map((m) => m.matchId));
+    expect(partner.matches.filter((m) => m.group === 'A').every((m) => m.realStarted && m.personaTurns === 0)).toBe(true);
+    const s = summarizeSurvey('all', partner.rows, partner.matches, 0);
+    expect(s.choice.A + s.choice.B + s.choice.undecided).toBe(partner.matches.length);
+    expect(s.choice.A).toBeGreaterThan(0);
+    expect(s.choice.B).toBeGreaterThan(0);
   });
 });

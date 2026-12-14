@@ -1,7 +1,7 @@
 import type { Answer, Message, NewMessage, NewModerationFlag, NewReport, Persona, Recommendation, Room, TokiThread, User } from '../domain/model.js';
 import type { CardAdditions, CardSection, Refinement } from '../domain/refine.js';
 import type { Gender, PersonaCard } from '../domain/types.js';
-import type { MatchMessageCount, SurveyPhase, SurveyResponse } from '../domain/survey.js';
+import type { MatchMessageCount, SurveyPhase, SurveyResponse, SurveyRole } from '../domain/survey.js';
 
 /**
  * 저장소 인터페이스.
@@ -114,23 +114,31 @@ export interface Store {
   addReport(report: NewReport): Promise<void>;
 
   // ---------------------------------------------------------------- 설문 (불확실성 감소 이론, A/B 실험)
-  /** 이 매칭(대화방)이 initiator가 연 몇 번째 매칭인지 (0부터, 닫힌 방도 센다) */
-  matchIndex(roomId: string): Promise<number>;
-  /** 실제 대화에서 두 사람이 주고받은 메시지 수 (시스템 안내 제외) */
+  /**
+   * 설문 대상 순번 (0부터, 닫힌 방도 센다). 역할별로 따로 센다:
+   * initiator = 이 방이 initiator가 연 몇 번째 매칭인지,
+   * partner = 이 방이 partner가 받은 몇 번째 실제 대화 요청인지 (아직 요청이 없으면 null)
+   */
+  matchIndex(roomId: string, role: SurveyRole): Promise<number | null>;
   /** 실제 대화 메시지 수 (사용자가 보낸 것만). senderId를 주면 그 사람이 보낸 것만 센다 */
   realMessageCount(roomId: string, senderId?: string): Promise<number>;
   /** 이 사람이 이 매칭에서 이미 저장한(답했거나 건너뛴) 단계 */
   listSurveyPhases(userId: string, matchId: string): Promise<SurveyPhase[]>;
   /**
-   * 설문 응답 저장. 단계당 한 번만 (이미 있으면 survey_duplicate). 그룹은 저장하지 않는다 (매칭의 studyGroup을 쓴다).
-   * DB 트리거와 같은 규칙: initiator만(가상 프로필 제외), 처음 3번의 매칭만, 사전은 실제 대화 요청 전,
-   * 사후는 내가 보낸 실제 메시지 3개 이상, 후속은 B 매칭(토키와 대화)에서 실제 메시지 10개 이상.
+   * 설문 응답 저장. 단계당 한 번만 (이미 있으면 survey_duplicate). 그룹은 저장하지 않는다 (매칭에서 응답자 역할의 그룹을 쓴다).
+   * DB 트리거(023)와 같은 규칙: 매칭의 두 사람만(가상 프로필·가상 프로필이 연 매칭 제외),
+   * 연 사람은 처음 3번의 매칭·받은 사람은 처음 3번의 받은 요청만, 사전은 연 사람이면 요청 전·받은 사람이면 수락 전,
+   * 사후는 내가 보낸 실제 메시지 3개 이상, 후속은 내 그룹이 B인 매칭에서 실제 메시지 10개 이상.
    */
   addSurveyResponse(response: Omit<SurveyResponse, 'createdAt' | 'group'>): Promise<void>;
-  /** 관리자 통계: since 이후 응답 (null이면 전체). group은 그 매칭의 지금 그룹 */
-  listSurveyResponses(since: Date | null): Promise<SurveyResponse[]>;
-  /** 관리자 통계: since 이후 만들어진 매칭의 실제 대화 메시지 수와 그룹 (가상 프로필이 연 매칭은 뺀다) */
-  listMatchMessageCounts(since: Date | null): Promise<MatchMessageCount[]>;
+  /** 관리자 통계: 그 역할의 응답자가 since 이후에 남긴 응답 (null이면 전체). group은 그 매칭에서 응답자의 지금 그룹 */
+  listSurveyResponses(since: Date | null, role: SurveyRole): Promise<SurveyResponse[]>;
+  /**
+   * 관리자 통계: 매칭별 실제 대화 메시지 수와 그 역할의 그룹·토키 대화 횟수 (가상 프로필이 연 매칭은 뺀다).
+   * initiator = since 이후 만들어진 매칭. partner = since 이후 요청을 받은 매칭
+   * (가상 프로필이 받은 요청과, 받은 사람의 그룹 없이 이미 실제 대화 중인 이전 방은 뺀다)
+   */
+  listMatchMessageCounts(since: Date | null, role: SurveyRole): Promise<MatchMessageCount[]>;
 
   close(): Promise<void>;
 }

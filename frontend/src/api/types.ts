@@ -1,5 +1,5 @@
 import type { ReportReason } from '../data/reportReasons';
-import type { SurveyAnswer, SurveyRange, SurveyStatus, SurveySummary } from '../lib/survey';
+import type { SurveyAnswer, SurveyRange, SurveyRole, SurveyStatus, SurveySummary } from '../lib/survey';
 import type { AnimalId, Answer, ChatMessage, Gender } from '../types';
 
 /** 백엔드 API(backend/README.md)와 같은 모양의 데이터 */
@@ -204,5 +204,5 @@ export interface Api {
   /** 설문 응답 또는 건너뛰기 저장 */
   submitSurvey(roomId: string, answer: SurveyAnswer): Promise<SurveyStatus>;
   /** 관리자 모드: 설문 결과 집계. 서버 모드는 로그인 + 관리자 비밀번호가 필요하다 (데모 모드는 이 기기의 응답만) */
-  surveySummary(range: SurveyRange, adminPassword?: string): Promise<SurveySummary>;
+  surveySummary(range: SurveyRange, adminPassword?: string, role?: SurveyRole): Promise<SurveySummary>;
 }

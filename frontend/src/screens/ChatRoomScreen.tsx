@@ -206,11 +206,12 @@ export function ChatRoomScreen({
 
   // 사후 설문: 실제 대화에서 내가 메시지를 3개 이상 보내면 한 번 띄운다 (A·B 모두, 상대 메시지는 세지 않는다).
   // 후속 설문: 두 사람이 주고받은 메시지가 10개 이상이면 한 번 띄운다.
-  // 띄울지 여부(처음 3번의 매칭인지, 이미 답했는지, 후속은 토키와 대화한 B 매칭인지)는 서버가 정한다
+  // 요청한 사람과 요청을 받은 사람 모두 같은 위치에서 받는다.
+  // 띄울지 여부(내 역할의 처음 3번인지, 이미 답했는지, 후속은 내가 토키와 대화한 B 매칭인지)는 서버가 정한다
   const realCount = all.filter((m) => m.phase === 'real' && (m.sender === 'me' || m.sender === 'partner')).length;
   const myRealCount = all.filter((m) => m.phase === 'real' && m.sender === 'me').length;
   useEffect(() => {
-    if (room?.mode !== 'real' || room.role !== 'initiator') return;
+    if (room?.mode !== 'real') return;
     const roomId = room.id;
     const reached: [SurveyPhase, boolean][] = [
       ['post', myRealCount >= POST_MESSAGE_THRESHOLD],
@@ -221,7 +222,7 @@ export function ChatRoomScreen({
       askedRef.current.add(phase);
       surveyQueueRef.current = surveyQueueRef.current.then(() => survey.ask(roomId, phase));
     }
-  }, [room?.id, room?.mode, room?.role, realCount, myRealCount, survey]);
+  }, [room?.id, room?.mode, realCount, myRealCount, survey]);
 
   if (loadError) {
     return (
@@ -420,20 +421,26 @@ export function ChatRoomScreen({
 
   const acceptRequest = async () => {
     setSheetError(null);
+    setSheet(null);
+    // 사전 설문: 요청을 받은 사람은 수락하기 직전에 (요청한 사람이 '대화하기'를 누를 때와 같은 위치).
+    // 내가 받은 처음 3번의 요청이 아니거나 이미 답했으면 바로 간다.
+    // 요청한 사람의 토키와 대화하지 않고 여기까지 오면 내 그룹은 A, 대화했으면 이미 B로 정해져 있다 (서버가 기록)
+    await survey.ask(room.id, 'pre');
     setPending(true);
     try {
       const res = await api.acceptReal(room.id);
       forceScrollRef.current = true;
-      setSheet(null);
       setRoom(res.room);
       setAll(res.messages);
       if (profile.isMock && !res.messages.some((m) => m.sender === 'partner' && m.phase === 'real')) setAwaiting('partner');
       later(() => setAwaiting(null), 6000);
     } catch (err) {
-      if (isGone(err)) {
-        setSheet(null);
-        setClosed(true);
-      } else setSheetError(err instanceof Error ? err.message : '수락하지 못했어요.');
+      if (isGone(err)) setClosed(true);
+      else {
+        // 설문을 띄우느라 닫아 둔 수락 창을 다시 열어 오류를 보여 준다
+        setSheet('accept');
+        setSheetError(err instanceof Error ? err.message : '수락하지 못했어요.');
+      }
     } finally {
       setPending(false);
     }

@@ -128,13 +128,22 @@ export interface ChatRoom {
   role?: 'initiator' | 'partner';
   realRequestedAt?: number;
   realStartedAt?: number;
-  /** 설문: 내가 연 몇 번째 매칭인지 (0부터, 나간 방도 센다). 처음 3번만 설문을 띄운다 */
+  /**
+   * 설문: 내가 연 몇 번째 매칭인지 (0부터, 나간 방도 센다). 처음 3번만 설문을 띄운다.
+   * 요청을 받은 방(role: partner)은 내가 받은 몇 번째 요청인지로 따로 센다 (데모는 요청을 한 번만 만들어 보이므로 늘 0)
+   */
   matchIndex?: number;
   /**
    * 설문 실험 그룹: 이 매칭에서 한 행동으로 정해진다 (decideStudyGroup, 백엔드 Room.studyGroup과 같다).
    * A = 토키와 대화 없이 바로 '대화하기'(AI 대화 없음), B = 토키에게 먼저 말을 걺(AI 대화 있음), 없음 = 아직 미정. 성별과 무관
    */
   studyGroup?: 'A' | 'B' | null;
+  /**
+   * 요청을 받은 사람의 설문 실험 그룹 (decidePartnerStudyGroup, 백엔드 Room.partnerStudyGroup과 같다).
+   * A = 요청한 사람의 토키와 대화하지 않고 수락, B = 수락 전에 그 토키에게 말을 걺, 없음 = 아직 미정.
+   * 데모에서는 가상 프로필이 요청해 온 방(role: partner)에서 내 그룹
+   */
+  partnerStudyGroup?: 'A' | 'B' | null;
 }
 
 export interface Match {

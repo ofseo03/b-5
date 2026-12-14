@@ -3,7 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { TokenSigner } from '../src/auth.js';
-import { decideStudyGroup, dueSurveyPhases, isSurveyEligible, pearson, POST_MESSAGE_THRESHOLD, reverseScore, summarizeSurvey, type StudyGroup } from '../src/domain/survey.js';
+import { decidePartnerStudyGroup, decideStudyGroup, dueSurveyPhases, isSurveyEligible, pearson, POST_MESSAGE_THRESHOLD, reverseScore, summarizeSurvey, type StudyGroup } from '../src/domain/survey.js';
 import { MockPersonaEngine } from '../src/persona/engine.js';
 import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
@@ -33,23 +33,36 @@ describe('설문 도메인 규칙', () => {
     expect([1, 2, 3, 4, 5].map(reverseScore)).toEqual([5, 4, 3, 2, 1]);
   });
 
-  it('설문 대상: 내가 연 처음 3번의 매칭, 가상 프로필은 제외', () => {
-    expect(isSurveyEligible({ isMock: false, isInitiator: true, matchIndex: 2 })).toBe(true);
-    expect(isSurveyEligible({ isMock: false, isInitiator: true, matchIndex: 3 })).toBe(false);
-    expect(isSurveyEligible({ isMock: false, isInitiator: false, matchIndex: 0 })).toBe(false);
-    expect(isSurveyEligible({ isMock: true, isInitiator: true, matchIndex: 0 })).toBe(false);
+  it('받은 사람의 그룹은 본인 행동으로: 토키와 대화하면 B, 대화 없이 수락하는 순간 A, 그 전에는 미정', () => {
+    const fresh = { partnerStudyGroup: null, partnerPersonaTurns: 0 };
+    expect(decidePartnerStudyGroup(fresh, false)).toBeNull();
+    expect(decidePartnerStudyGroup({ ...fresh, partnerPersonaTurns: 1 }, false)).toBe('B');
+    expect(decidePartnerStudyGroup(fresh, true)).toBe('A');
+    expect(decidePartnerStudyGroup({ ...fresh, partnerPersonaTurns: 3 }, true)).toBe('B');
+    // 한 번 정해지면 바뀌지 않는다
+    expect(decidePartnerStudyGroup({ partnerStudyGroup: 'A', partnerPersonaTurns: 2 }, false)).toBe('A');
+  });
+
+  it('설문 대상: 내 역할의 처음 3번, 가상 프로필과 가상 프로필이 연 매칭은 제외', () => {
+    const real = { isMock: false, initiatorIsMock: false };
+    expect(isSurveyEligible({ ...real, matchIndex: 2 })).toBe(true);
+    expect(isSurveyEligible({ ...real, matchIndex: 3 })).toBe(false);
+    // 받은 사람: 아직 요청을 받지 않았으면 순번이 없다
+    expect(isSurveyEligible({ ...real, matchIndex: null })).toBe(false);
+    expect(isSurveyEligible({ isMock: true, initiatorIsMock: true, matchIndex: 0 })).toBe(false);
+    expect(isSurveyEligible({ isMock: false, initiatorIsMock: true, matchIndex: 0 })).toBe(false);
   });
 
   it('띄울 단계: 사전은 대화하기를 누를 때(요청 전), 사후는 내가 보낸 실제 메시지 3개부터, 후속은 B 매칭에서 두 사람 합 10개부터', () => {
-    const persona = { mode: 'persona' as const, studyGroup: null, requested: false };
-    const base = { eligible: true, recorded: [], room: persona, realMessageCount: 0, myRealMessageCount: 0 };
+    const persona = { mode: 'persona' as const, group: null, requested: false };
+    const base = { eligible: true, recorded: [], role: 'initiator' as const, room: persona, realMessageCount: 0, myRealMessageCount: 0 };
     expect(POST_MESSAGE_THRESHOLD).toBe(3);
     // 토키와 대화했든 안 했든, 요청 전에는 사전 설문만 띄운다
     expect(dueSurveyPhases(base)).toEqual(['pre']);
-    expect(dueSurveyPhases({ ...base, room: { ...persona, studyGroup: 'B' } })).toEqual(['pre']);
+    expect(dueSurveyPhases({ ...base, room: { ...persona, group: 'B' } })).toEqual(['pre']);
     // 요청한 뒤에는 사전 설문을 받지 않는다 (상대가 수락하기 전이라도)
-    expect(dueSurveyPhases({ ...base, room: { ...persona, studyGroup: 'A', requested: true } })).toEqual([]);
-    const real = (studyGroup: StudyGroup) => ({ mode: 'real' as const, studyGroup, requested: true });
+    expect(dueSurveyPhases({ ...base, room: { ...persona, group: 'A', requested: true } })).toEqual([]);
+    const real = (group: StudyGroup) => ({ mode: 'real' as const, group, requested: true });
     // 사후 설문: 내가 보낸 메시지만 센다 (상대 메시지가 많아도 내 메시지가 2개면 아직)
     expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 8, myRealMessageCount: 2 })).toEqual([]);
     expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 3, myRealMessageCount: 3 })).toEqual(['post']);
@@ -60,6 +73,23 @@ describe('설문 도메인 규칙', () => {
     // A 매칭은 토키 소재를 묻는 후속 설문이 없다
     expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('A'), realMessageCount: 30, myRealMessageCount: 15 })).toEqual([]);
     expect(dueSurveyPhases({ ...base, eligible: false })).toEqual([]);
+  });
+
+  it('받은 사람이 띄울 단계: 사전은 요청을 받은 뒤 수락 전, 사후·후속은 요청한 사람과 같은 기준 (그룹은 본인 것)', () => {
+    const pending = { mode: 'persona' as const, group: null, requested: true };
+    const base = { eligible: true, recorded: [], role: 'partner' as const, room: pending, realMessageCount: 0, myRealMessageCount: 0 };
+    // 요청을 받기 전에는 없다. 받은 뒤에는 토키와 대화했든 안 했든 수락 전까지 사전 설문
+    expect(dueSurveyPhases({ ...base, room: { ...pending, requested: false } })).toEqual([]);
+    expect(dueSurveyPhases(base)).toEqual(['pre']);
+    expect(dueSurveyPhases({ ...base, room: { ...pending, group: 'B' } })).toEqual(['pre']);
+    const real = (group: StudyGroup | null) => ({ mode: 'real' as const, group, requested: true });
+    // 수락한 뒤에는 사전 설문을 받지 않는다
+    expect(dueSurveyPhases({ ...base, room: real('A') })).toEqual([]);
+    expect(dueSurveyPhases({ ...base, recorded: ['pre'], room: real('A'), realMessageCount: 9, myRealMessageCount: 3 })).toEqual(['post']);
+    expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('A'), realMessageCount: 30, myRealMessageCount: 15 })).toEqual([]);
+    expect(dueSurveyPhases({ ...base, recorded: ['pre', 'post'], room: real('B'), realMessageCount: 10, myRealMessageCount: 5 })).toEqual(['followup']);
+    // 이 기능 전에 수락된 방(받은 사람의 그룹이 없는 실제 대화)은 설문하지 않는다
+    expect(dueSurveyPhases({ ...base, room: real(null), realMessageCount: 30, myRealMessageCount: 15 })).toEqual([]);
   });
 
   it('집계: 그룹은 매칭에서 가져오고, 건너뛴 응답은 평균에서 빼며, 건너뛰기 비율은 단계별로 낸다', () => {
@@ -308,9 +338,145 @@ describe.each(stores)('설문 API (%s store)', (_name, makeStore, reset) => {
     // 요청한 뒤에는 사전 설문을 받지 않는다
     expect((await status(a.auth, roomId)).body).toMatchObject({ group: 'A', due: [] });
     await answer(a.auth, roomId, { phase: 'pre', q1: 3, q2: 3 }).expect(409);
-    // 받는 사람에게는 설문이 없다
-    expect((await status(owner.auth, roomId)).body).toMatchObject({ eligible: false, due: [] });
+    // 받은 사람의 그룹은 따로다: 아직 미정이고, 수락하기 전에 사전 설문을 받는다
+    expect((await status(owner.auth, roomId)).body).toMatchObject({ group: null, eligible: true, due: ['pre'] });
     await request(app).post(`/api/rooms/${roomId}/accept`).set(owner.auth).expect(200);
+    expect((await status(a.auth, roomId)).body.group).toBe('A');
+  });
+
+  describe('요청을 받은 사람의 설문', () => {
+    const accept = (auth: Record<string, string>, roomId: string) => request(app).post(`/api/rooms/${roomId}/accept`).set(auth).expect(200);
+    /** 여성 회원 owner에게 남성 회원이 Yes → (토키와 대화) → 대화하기로 요청 */
+    async function requestFrom(nickname: string, ownerId: string, talkFirst = false) {
+      const m = await member(nickname);
+      const roomId = (await yes(m.auth, ownerId)).body.room.id as string;
+      if (talkFirst) await send(m.auth, roomId, '주말에 뭐 하세요?');
+      await switchToReal(m.auth, roomId);
+      return { ...m, roomId };
+    }
+
+    it('B: 요청한 사람의 토키와 대화 → 수락할 때 사전 → 내 실제 메시지 3개 뒤 사후 → 두 사람 합 10개 뒤 후속', async () => {
+      const owner = await onboard(app, '받는 곰', 'female');
+      // 요청하기 전에는 받은 사람에게 방이 보이지 않으므로 설문도 없다
+      const sender = await member('보내는 수달');
+      const roomId = (await yes(sender.auth, owner.user.id)).body.room.id as string;
+      await answer(owner.auth, roomId, { phase: 'pre', q1: 3, q2: 3 }).expect(404);
+      await switchToReal(sender.auth, roomId);
+      expect((await status(owner.auth, roomId)).body).toMatchObject({ role: 'partner', group: null, eligible: true, due: ['pre'] });
+      expect((await status(sender.auth, roomId)).body.role).toBe('initiator');
+
+      // 요청한 사람의 토키와 대화하면 받은 사람의 그룹은 B. 요청한 사람의 그룹(A)은 그대로
+      await send(owner.auth, roomId, '어떤 분인지 궁금해요');
+      expect((await status(owner.auth, roomId)).body).toMatchObject({ group: 'B', due: ['pre'] });
+      expect((await status(sender.auth, roomId)).body).toMatchObject({ group: 'A', due: [] });
+      await answer(owner.auth, roomId, { phase: 'pre', q1: 4 }).expect(422);
+      await answer(owner.auth, roomId, { phase: 'pre', q1: 4, q2: 2 }).expect(201);
+      await answer(owner.auth, roomId, { phase: 'pre', q1: 1, q2: 1 }).expect(409);
+      await accept(owner.auth, roomId);
+
+      // 사후 설문: 상대가 많이 보내도 내 메시지가 3개여야 한다
+      for (let i = 0; i < 5; i++) await send(sender.auth, roomId, `보낸 사람 메시지 ${i + 1}`);
+      await send(owner.auth, roomId, '내 메시지 1');
+      await send(owner.auth, roomId, '내 메시지 2');
+      expect((await status(owner.auth, roomId)).body).toMatchObject({ myRealMessageCount: 2, due: [] });
+      await send(owner.auth, roomId, '내 메시지 3');
+      expect((await status(owner.auth, roomId)).body.due).toEqual(['post']);
+      await answer(owner.auth, roomId, { phase: 'post', q1: 2, q2: 4, q3: 5 }).expect(201);
+      // 두 사람 합 8개: 후속은 아직
+      await answer(owner.auth, roomId, { phase: 'followup', q4: 4 }).expect(409);
+      await send(sender.auth, roomId, '보낸 사람 메시지 6');
+      await send(owner.auth, roomId, '내 메시지 4');
+      expect((await status(owner.auth, roomId)).body).toMatchObject({ group: 'B', realMessageCount: 10, due: ['followup'] });
+      await answer(owner.auth, roomId, { phase: 'followup', q4: 5 }).expect(201);
+      expect((await status(owner.auth, roomId)).body.due).toEqual([]);
+      // 요청한 사람은 A라서 후속 설문이 없다 (사후는 자기 메시지 3개가 넘었으니 받는다)
+      expect((await status(sender.auth, roomId)).body).toMatchObject({ group: 'A', due: ['post'] });
+    });
+
+    it('A: 토키와 대화하지 않고 수락하면 A (요청한 사람이 토키와 대화했어도), 후속 설문 없음', async () => {
+      const owner = await onboard(app, '받는 곰', 'female');
+      const sender = await requestFrom('보내는 수달', owner.user.id, true);
+      await answer(owner.auth, sender.roomId, { phase: 'pre', q1: 5, q2: 1 }).expect(201);
+      expect((await status(owner.auth, sender.roomId)).body.group).toBeNull();
+      await accept(owner.auth, sender.roomId);
+      expect((await status(owner.auth, sender.roomId)).body).toMatchObject({ group: 'A', due: [] });
+      expect((await status(sender.auth, sender.roomId)).body.group).toBe('B');
+      for (let i = 0; i < 5; i++) {
+        await send(owner.auth, sender.roomId, `내 메시지 ${i + 1}`);
+        await send(sender.auth, sender.roomId, `보낸 사람 메시지 ${i + 1}`);
+      }
+      expect((await status(owner.auth, sender.roomId)).body).toMatchObject({ group: 'A', realMessageCount: 10, due: ['post'] });
+      await answer(owner.auth, sender.roomId, { phase: 'followup', q4: 3 }).expect(409);
+      // 요청한 사람은 B라서 사후와 후속을 모두 받는다
+      expect((await status(sender.auth, sender.roomId)).body.due).toEqual(['post', 'followup']);
+    });
+
+    it('처음 3번의 받은 요청에서만: 내가 연 매칭과 따로 세고, 거절한 요청도 센다', async () => {
+      const owner = await onboard(app, '받는 곰', 'female');
+      // 내가 연 매칭 3개를 다 썼어도 받은 요청은 따로 센다
+      const opened: string[] = [];
+      for (const target of MALE_MOCKS) opened.push((await yes(owner.auth, target)).body.room.id);
+      expect((await status(owner.auth, opened[2])).body.eligible).toBe(true);
+      expect((await status(owner.auth, opened[3])).body.eligible).toBe(false);
+
+      const senders = [];
+      for (let i = 0; i < 4; i++) senders.push(await requestFrom(`보내는 수달 ${i + 1}`, owner.user.id));
+      await request(app).post(`/api/rooms/${senders[0].roomId}/decline`).set(owner.auth).expect(204);
+      for (const s of senders.slice(1, 3)) expect((await status(owner.auth, s.roomId)).body).toMatchObject({ eligible: true, due: ['pre'] });
+      expect((await status(owner.auth, senders[3].roomId)).body).toMatchObject({ eligible: false, due: [] });
+      await answer(owner.auth, senders[3].roomId, { phase: 'pre', q1: 3, q2: 3 }).expect(409);
+    });
+
+    it('관리자 집계는 역할별로 따로: 받은 사람의 응답·그룹·토키 대화 횟수', async () => {
+      const owner = await onboard(app, '받는 곰', 'female');
+      const other = await onboard(app, '받는 토끼', 'female');
+      // 받은 사람 B: 토키와 2번 대화 → 사전 → 수락 → 내 메시지 3개 → 사후
+      const s1 = await requestFrom('보내는 수달 1', owner.user.id);
+      await send(owner.auth, s1.roomId, '어떤 분인지 궁금해요');
+      await send(owner.auth, s1.roomId, '주말엔 뭐 하세요?');
+      await answer(owner.auth, s1.roomId, { phase: 'pre', q1: 5, q2: 1 }).expect(201);
+      await accept(owner.auth, s1.roomId);
+      for (let i = 0; i < 3; i++) await send(owner.auth, s1.roomId, `내 메시지 ${i + 1}`);
+      await answer(owner.auth, s1.roomId, { phase: 'post', q1: 1, q2: 5, q3: 4 }).expect(201);
+      // 받은 사람 A: 사전 → 토키 없이 수락. 요청한 사람은 토키와 대화하고(B) 사전 설문에 답했다
+      const m2 = await member('보내는 수달 2');
+      const r2 = (await yes(m2.auth, other.user.id)).body.room.id as string;
+      await send(m2.auth, r2, '안녕하세요');
+      await answer(m2.auth, r2, { phase: 'pre', q1: 2, q2: 2 }).expect(201);
+      await switchToReal(m2.auth, r2);
+      await answer(other.auth, r2, { phase: 'pre', q1: 4, q2: 2 }).expect(201);
+      await accept(other.auth, r2);
+      // 아직 정하지 않은 요청(미정), 요청 전인 매칭(받은 사람 통계에 없다), 가상 프로필이 받은 요청(없다)
+      await requestFrom('보내는 수달 3', owner.user.id);
+      const m4 = await member('보내는 수달 4');
+      await yes(m4.auth, other.user.id);
+      const rm = (await yes(m4.auth, FEMALE_MOCKS[0])).body.room.id as string;
+      await switchToReal(m4.auth, rm);
+
+      const summary = (role?: string) =>
+        request(app)
+          .get(`/api/admin/survey/summary?range=7d${role ? `&role=${role}` : ''}`)
+          .set(owner.auth)
+          .set('X-Admin-Password', ADMIN_PASSWORD);
+      const partner = (await summary('partner').expect(200)).body;
+      expect(partner.choice).toEqual({ A: 1, B: 1, undecided: 1 });
+      expect(partner.prePost.B.pre).toEqual({ q1r: { mean: 1, n: 1 }, q2: { mean: 1, n: 1 } });
+      expect(partner.prePost.B.post).toEqual({ q1r: { mean: 5, n: 1 }, q2: { mean: 5, n: 1 } });
+      expect(partner.prePost.A.pre).toEqual({ q1r: { mean: 2, n: 1 }, q2: { mean: 2, n: 1 } });
+      expect(partner.messages).toEqual({ A: { matches: 1, mean: 0 }, B: { matches: 1, mean: 3 } });
+      // 토키 대화 횟수는 받은 사람이 한 횟수(2회)로 묶는다
+      expect(partner.turnsEffect.buckets[2].q2).toEqual({ mean: 5, n: 1 });
+      expect(partner.turnsEffect.buckets[0].q2.n).toBe(0);
+
+      // 요청한 사람 집계(기본값)에는 받은 사람의 응답이 섞이지 않는다
+      const initiator = (await summary().expect(200)).body;
+      expect({ ...initiator, since: null }).toEqual({ ...(await summary('initiator').expect(200)).body, since: null });
+      expect(initiator.choice).toEqual({ A: 3, B: 1, undecided: 1 });
+      expect(initiator.prePost.B.pre).toEqual({ q1r: { mean: 4, n: 1 }, q2: { mean: 2, n: 1 } });
+      expect(initiator.prePost.A.pre.q2.n).toBe(0);
+      expect(initiator.responses.reduce((n: number, r: { total: number }) => n + r.total, 0)).toBe(1);
+      await summary('everyone').expect(400);
+    });
   });
 
   it('같은 사람도 매칭마다 다른 그룹이 될 수 있다', async () => {
@@ -333,14 +499,14 @@ describe.each(stores)('설문 API (%s store)', (_name, makeStore, reset) => {
 
     // 첫 상대가 탈퇴한다: 응답은 남고, 방이 남아 있으니 네 번째 매칭은 여전히 설문 대상이 아니다
     await request(app).delete('/api/me').set(owner.auth).expect(204);
-    expect((await store.listSurveyResponses(null)).map((r) => r.matchId)).toEqual([first]);
+    expect((await store.listSurveyResponses(null, 'initiator')).map((r) => r.matchId)).toEqual([first]);
     const fourth = (await yes(b.auth, FEMALE_MOCKS[2])).body.room.id as string;
     expect((await status(b.auth, fourth)).body).toMatchObject({ eligible: false, due: [] });
 
     // 응답한 사람이 탈퇴해도 응답은 남는다 (집계에 그대로 들어간다)
     await request(app).delete('/api/me').set(b.auth).expect(204);
-    expect((await store.listSurveyResponses(null)).map((r) => r.matchId)).toEqual([first]);
-    expect((await store.listMatchMessageCounts(null)).length).toBe(4);
+    expect((await store.listSurveyResponses(null, 'initiator')).map((r) => r.matchId)).toEqual([first]);
+    expect((await store.listMatchMessageCounts(null, 'initiator')).length).toBe(4);
   });
 
   it('설문은 처음 3번의 매칭에서만 (나간 방도 센다)', async () => {
