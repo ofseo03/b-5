@@ -264,9 +264,17 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     // 수락하기 전에도 상대와 내 토키가 나눈 대화가 보인다. 첫 줄은 내가 쓴 첫마디
     const before = (await api.getRoom(request.id)).messages;
     expect(before[0]).toMatchObject({ sender: 'persona', text: '안녕하세요! 저는 산책을 좋아해요' });
-    expect(before.map((m) => m.sender)).toEqual(['persona', 'partner', 'persona', 'partner', 'persona']);
-    // 요청받은 사람은 토키 대화에 끼어들 수 없다
-    await expect(api.send(request.id, '안녕하세요')).rejects.toMatchObject({ code: 'not_initiator' });
+    // 그 뒤에는 나에게만 띄운 안내와, 요청한 사람의 AI 토키가 건넨 첫마디가 온다
+    expect(before.map((m) => [m.sender, m.personaOf])).toEqual([
+      ['persona', 'me'],
+      ['partner', undefined],
+      ['persona', 'me'],
+      ['partner', undefined],
+      ['persona', 'me'],
+      ['system', undefined],
+      ['persona', 'partner'],
+    ]);
+    expect(before.at(-1)!.text).toBe(MOCK_PROFILES.find((p) => p.id === request.partner.id)!.opener);
 
     const accepted = await api.acceptReal(request.id);
     expect(accepted.room).toMatchObject({ id: request.id, mode: 'real' });
@@ -279,6 +287,53 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     // 첫마디를 다시 저장해도 요청은 한 번만 온다
     await api.setOpener('다른 첫마디');
     expect(await api.listRooms()).toHaveLength(1);
+  });
+
+  it('데모: 받은 요청을 정하기 전에 요청한 사람의 AI 토키와 대화할 수 있다 (최대 8회·100자, 횟수는 따로 센다)', async () => {
+    const api = await ready();
+    await api.setOpener('안녕하세요! 저는 산책을 좋아해요');
+    const [request] = await api.listRooms();
+    // 가상 프로필이 내 토키에게 보낸 횟수(personaTurns)와 내가 그 사람의 토키에게 보낸 횟수는 따로다
+    expect(request).toMatchObject({ role: 'partner', personaTurns: 2, partnerPersonaTurns: 0, maxPersonaTurns: 8 });
+    await expect(api.send(request.id, '가'.repeat(101))).rejects.toMatchObject({ status: 422, code: 'invalid_message' });
+
+    const before = cardOf(api);
+    const sent = await api.send(request.id, '저는 요리하는 걸 좋아해요', 'persona');
+    expect(sent.room).toMatchObject({ mode: 'persona', personaTurns: 2, partnerPersonaTurns: 1 });
+    expect(sent.messages.map((m) => m.sender)).toEqual(['me']);
+    // 요청한 사람의 토키가 답한다 (내 토키가 아니다)
+    const afterFirst = (await api.getRoom(request.id)).messages;
+    expect(afterFirst.at(-1)).toMatchObject({ sender: 'persona', personaOf: 'partner', phase: 'persona' });
+    // 토키 대화에서 배우기: 요청을 받은 사람이 쓴 말도 그 사람의 토키가 배운다
+    expect(cardOf(api).hobbies).toEqual([...before.hobbies, '요리·베이킹']);
+
+    for (let i = 1; i < 8; i++) await api.send(request.id, `안녕하세요 ${i}`);
+    const full = await api.getRoom(request.id);
+    expect(full.room).toMatchObject({ personaTurns: 2, partnerPersonaTurns: 8 });
+    expect(full.messages.at(-1)).toMatchObject({ sender: 'system', ownerOnly: true });
+    expect(full.messages.at(-1)!.text).toContain('수락하면 실제 상대와 이어가고');
+    await expect(api.send(request.id, '아홉 번째')).rejects.toMatchObject({ status: 409, code: 'persona_turn_limit' });
+
+    // 다 쓴 뒤에도 수락할 수 있고, 나눈 대화는 그대로 남는다
+    const accepted = await api.acceptReal(request.id);
+    expect(accepted.room).toMatchObject({ mode: 'real', partnerPersonaTurns: 8 });
+    expect(accepted.messages.filter((m) => m.sender === 'me' && m.phase === 'persona')).toHaveLength(8);
+    // 받은 사람의 설문 그룹은 본인 행동으로: 요청한 사람의 토키와 대화했으니 B (설문 흐름은 survey.test.ts)
+    expect(await api.getSurvey(request.id)).toMatchObject({ role: 'partner', group: 'B', eligible: true });
+  });
+
+  it('데모: 토키의 답을 기다리는 중에 수락해도 그 답이 전환 알림 앞에 온다', async () => {
+    const api = await ready({ persona: 50, partner: 0 });
+    await api.setOpener('안녕하세요!');
+    const [request] = await api.listRooms();
+    await api.send(request.id, '주말엔 뭐 하세요?');
+    const accepted = await api.acceptReal(request.id);
+    const senders = accepted.messages.map((m) => (m.kind === 'transition' ? 'transition' : m.sender));
+    expect(senders.indexOf('transition')).toBeGreaterThan(senders.lastIndexOf('persona'));
+    expect(accepted.messages.filter((m) => m.personaOf === 'partner')).toHaveLength(2);
+    await wait(80);
+    // 늦게 도착한 답이 또 들어가지 않는다
+    expect((await api.getRoom(request.id)).messages.filter((m) => m.personaOf === 'partner')).toHaveLength(2);
   });
 
   it('데모: 받은 요청을 거절하면 방이 닫힌다. 내가 연 방은 수락·거절할 수 없다', async () => {
@@ -473,5 +528,19 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(notice.text).toContain('내 토키가 배워요');
     const backend = readFileSync(fileURLToPath(new URL('../../../../backend/src/service.ts', import.meta.url)), 'utf8');
     expect(backend).toContain(notice.text);
+  });
+
+  it('요청을 받은 방에 띄우는 안내도 서버와 같은 문구다: 요청한 사람의 토키와 대화할 수 있고, 수락 전까지 상대에게 보이지 않는다', async () => {
+    const api = await ready();
+    await api.setOpener('안녕하세요!');
+    const [request] = await api.listRooms();
+    const notices = (await api.getRoom(request.id)).messages.filter((m) => m.kind === 'notice');
+    expect(notices).toHaveLength(1);
+    expect(notices[0].ownerOnly).toBe(true);
+    expect(notices[0].text).toContain('요청한 상대의 AI 토키와 이야기해 볼 수 있어요');
+    expect(notices[0].text).toContain('수락하기 전까지 상대에게 보이지 않아요');
+    expect(notices[0].text).toContain('내 토키가 배워요');
+    const backend = readFileSync(fileURLToPath(new URL('../../../../backend/src/service.ts', import.meta.url)), 'utf8');
+    expect(backend).toContain(notices[0].text);
   });
 });

@@ -11,6 +11,7 @@ import {
   type Persona,
   type Recommendation,
   type Room,
+  type TokiThread,
   type User,
 } from '../domain/model.js';
 import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
@@ -21,12 +22,14 @@ import {
   FOLLOWUP_MESSAGE_THRESHOLD,
   POST_MESSAGE_THRESHOLD,
   SURVEY_MATCH_LIMIT,
+  decidePartnerStudyGroup,
   decideStudyGroup,
   type MatchMessageCount,
   type SurveyPhase,
   type SurveyResponse,
+  type SurveyRole,
 } from '../domain/survey.js';
-import { canSee } from '../domain/visibility.js';
+import { canSee, tokiThreadOf } from '../domain/visibility.js';
 import { loadSeedProfiles, type SeedProfile } from './seedProfiles.js';
 import { TRANSITION_TEXT, type OnboardingDraft, type Store } from './store.js';
 
@@ -247,11 +250,13 @@ export class MemoryStore implements Store {
       partnerId,
       mode: 'persona',
       personaTurns: 0,
+      partnerPersonaTurns: 0,
       realRequestedAt: null,
       realStartedAt: null,
       closedAt: null,
       createdAt: new Date(),
       studyGroup: null,
+      partnerStudyGroup: null,
     };
     this.rooms.set(room.id, room);
     this.messages.set(room.id, []);
@@ -289,15 +294,33 @@ export class MemoryStore implements Store {
     if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
     const senderUserId = input.senderUserId ?? null;
     const audienceId = input.audienceId ?? null;
+    // DB 트리거 enforce_message_rules(022)와 같다: 토키 말에는 그 토키의 주인을 적는다 (적지 않으면 partner의 토키)
+    const personaUserId = input.senderType === 'persona' ? (input.personaUserId ?? r.partnerId) : null;
+    if (input.senderType !== 'persona' && input.personaUserId) throw new RuleError('invalid', 'only persona messages name a persona owner');
+    if (personaUserId && personaUserId !== r.initiatorId && personaUserId !== r.partnerId) {
+      throw new RuleError('invalid', 'the persona must belong to a room member (1:1 only)');
+    }
 
     if (input.phase === 'persona') {
       if (r.mode !== 'persona') throw new RuleError('persona_phase_over', 'persona phase is over for this room');
       if (input.senderType === 'user') {
-        if (senderUserId !== r.initiatorId) throw new RuleError('not_initiator', 'only the initiator talks to the persona');
-        if (r.personaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', `persona chat is limited to ${MAX_PERSONA_TURNS} turns`);
-        r.personaTurns += 1;
-        // DB 트리거 set_study_group과 같다: 토키에게 먼저 말을 걸면 B (이미 정해졌으면 그대로)
-        r.studyGroup = decideStudyGroup(r);
+        if (senderUserId === r.initiatorId) {
+          if (r.personaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', `persona chat is limited to ${MAX_PERSONA_TURNS} turns`);
+          r.personaTurns += 1;
+          // DB 트리거 set_study_group과 같다: 토키에게 먼저 말을 걸면 B (이미 정해졌으면 그대로)
+          r.studyGroup = decideStudyGroup(r);
+        } else if (senderUserId === r.partnerId) {
+          // 요청을 받은 사람은 요청한 사람의 토키와 대화할 수 있다 (횟수는 따로 세고, 요청한 사람의 설문 그룹에는 영향이 없다)
+          if (!r.realRequestedAt) throw new RuleError('not_initiator', 'only the initiator talks to the persona before a real chat request');
+          if (r.partnerPersonaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', `persona chat is limited to ${MAX_PERSONA_TURNS} turns`);
+          r.partnerPersonaTurns += 1;
+          // DB 트리거 set_partner_study_group과 같다: 받은 사람이 토키에게 말을 걸면 받은 사람의 그룹은 B
+          r.partnerStudyGroup = decidePartnerStudyGroup(r, false);
+        } else {
+          throw new RuleError('not_member', 'only the two members can talk (1:1 only)');
+        }
+      } else if (input.senderType === 'persona' && personaUserId === r.initiatorId && !r.realRequestedAt) {
+        throw new RuleError('invalid', 'the persona of the initiator speaks only after a real chat request');
       }
     } else {
       if (r.mode !== 'real') throw new RuleError('real_not_started', 'real chat has not started');
@@ -315,6 +338,7 @@ export class MemoryStore implements Store {
       roomId: r.id,
       senderType: input.senderType,
       senderUserId,
+      personaUserId,
       phase: input.phase,
       kind: input.kind ?? null,
       audienceId,
@@ -346,6 +370,8 @@ export class MemoryStore implements Store {
     if (!r.realRequestedAt) throw new RuleError('real_not_requested', 'real chat was not requested');
     r.mode = 'real';
     r.realStartedAt = new Date();
+    // 토키와 대화하지 않고 수락했으면 받은 사람의 그룹은 A (이미 B로 정해졌으면 그대로)
+    r.partnerStudyGroup = decidePartnerStudyGroup(r, true);
     await this.addMessage({ roomId, senderType: 'system', phase: 'real', kind: 'transition', body: TRANSITION_TEXT });
     return { ...r };
   }
@@ -356,8 +382,10 @@ export class MemoryStore implements Store {
     return (this.messages.get(roomId) ?? []).filter((m) => canSee(r, m, viewerId)).map((m) => ({ ...m }));
   }
 
-  async personaHistory(roomId: string) {
-    return (this.messages.get(roomId) ?? []).filter((m) => m.phase === 'persona' && m.senderType !== 'system');
+  async personaHistory(roomId: string, thread: TokiThread) {
+    const r = this.rooms.get(roomId);
+    if (!r) return [];
+    return (this.messages.get(roomId) ?? []).filter((m) => tokiThreadOf(r, m) === thread).map((m) => ({ ...m }));
   }
 
   async block(blockerId: string, blockedId: string) {
@@ -397,12 +425,18 @@ export class MemoryStore implements Store {
   }
 
   // ---------------------------------------------------------------- 설문
-  async matchIndex(roomId: string) {
+  async matchIndex(roomId: string, role: SurveyRole) {
     const r = this.rooms.get(roomId);
     if (!r) throw new RuleError('not_member', 'room not found');
     // 방 id가 무작위라 같은 시각이면 만든 순서(Map 순서)로 정한다
-    const mine = [...this.rooms.values()].filter((o) => o.initiatorId === r.initiatorId);
-    return mine.findIndex((o) => o.id === r.id);
+    const rooms = [...this.rooms.values()];
+    if (role === 'initiator') return rooms.filter((o) => o.initiatorId === r.initiatorId).findIndex((o) => o.id === r.id);
+    // 받은 사람: 요청을 받은 순서 (DB 함수 survey_request_index와 같다). 아직 요청이 없으면 순번이 없다
+    if (!r.realRequestedAt) return null;
+    return rooms
+      .filter((o) => o.partnerId === r.partnerId && o.realRequestedAt)
+      .sort((x, y) => x.realRequestedAt!.getTime() - y.realRequestedAt!.getTime())
+      .findIndex((o) => o.id === r.id);
   }
 
   async realMessageCount(roomId: string, senderId?: string) {
@@ -416,19 +450,37 @@ export class MemoryStore implements Store {
   }
 
   async addSurveyResponse(input: Omit<SurveyResponse, 'createdAt' | 'group'>) {
-    // DB 트리거 enforce_survey_rules(020)와 CHECK 제약과 같은 규칙
+    // DB 트리거 enforce_survey_rules(023)와 CHECK 제약과 같은 규칙
     const r = this.rooms.get(input.matchId);
     if (!r) throw new RuleError('not_member', 'room not found');
-    if (r.initiatorId !== input.userId) throw new RuleError('invalid', 'survey: only the match initiator answers');
-    if (this.users.get(input.userId)?.isMock) throw new RuleError('invalid', 'survey: mock profiles are not surveyed');
-    if ((await this.matchIndex(r.id)) >= SURVEY_MATCH_LIMIT) throw new RuleError('invalid', 'survey: only the first 3 matches are surveyed');
-    if (input.phase === 'pre' && (r.mode !== 'persona' || r.realRequestedAt !== null)) {
-      throw new RuleError('invalid', 'survey: pre survey must come before the real chat request');
+    if (input.userId !== r.initiatorId && input.userId !== r.partnerId) {
+      throw new RuleError('invalid', 'survey: only the two people in the match answer');
     }
-    if (input.phase === 'post' && (r.mode !== 'real' || (await this.realMessageCount(r.id, input.userId)) < POST_MESSAGE_THRESHOLD)) {
+    const role: SurveyRole = input.userId === r.initiatorId ? 'initiator' : 'partner';
+    const group = role === 'initiator' ? r.studyGroup : r.partnerStudyGroup;
+    if (this.users.get(input.userId)?.isMock || this.users.get(r.initiatorId)?.isMock) {
+      throw new RuleError('invalid', 'survey: mock profiles are not surveyed');
+    }
+    const index = await this.matchIndex(r.id, role);
+    if (role === 'partner') {
+      if (index === null) throw new RuleError('invalid', 'survey: the recipient answers only after a real chat request');
+      if (index >= SURVEY_MATCH_LIMIT) throw new RuleError('invalid', 'survey: only the first 3 received requests are surveyed');
+      if (input.phase === 'pre' && r.mode !== 'persona') {
+        throw new RuleError('invalid', 'survey: pre survey must come before accepting the request');
+      }
+    } else {
+      if (index! >= SURVEY_MATCH_LIMIT) throw new RuleError('invalid', 'survey: only the first 3 matches are surveyed');
+      if (input.phase === 'pre' && (r.mode !== 'persona' || r.realRequestedAt !== null)) {
+        throw new RuleError('invalid', 'survey: pre survey must come before the real chat request');
+      }
+    }
+    if (
+      input.phase === 'post' &&
+      (r.mode !== 'real' || group === null || (await this.realMessageCount(r.id, input.userId)) < POST_MESSAGE_THRESHOLD)
+    ) {
       throw new RuleError('invalid', 'survey: post survey needs 3 real messages from the respondent');
     }
-    if (input.phase === 'followup' && r.studyGroup !== 'B') {
+    if (input.phase === 'followup' && group !== 'B') {
       throw new RuleError('invalid', 'survey: follow-up is only for matches that talked with the toki');
     }
     if (input.phase === 'followup' && (r.mode !== 'real' || (await this.realMessageCount(r.id)) < FOLLOWUP_MESSAGE_THRESHOLD)) {
@@ -440,19 +492,34 @@ export class MemoryStore implements Store {
     this.surveys.push({ ...input, createdAt: new Date() });
   }
 
-  async listSurveyResponses(since: Date | null): Promise<SurveyResponse[]> {
-    // 그룹은 응답에 저장하지 않고 매칭에서 가져온다 (pgStore의 chat_rooms 조인과 같다)
-    return this.surveys
-      .filter((r) => !since || r.createdAt >= since)
-      .map((r) => ({ ...r, group: this.rooms.get(r.matchId)?.studyGroup ?? null }));
+  async listSurveyResponses(since: Date | null, role: SurveyRole): Promise<SurveyResponse[]> {
+    // 그룹은 응답에 저장하지 않고 매칭에서 응답자 역할의 그룹을 가져온다 (pgStore의 chat_rooms 조인과 같다)
+    const out: SurveyResponse[] = [];
+    for (const s of this.surveys) {
+      const r = this.rooms.get(s.matchId);
+      if (!r || (since && s.createdAt < since)) continue;
+      if (s.userId !== (role === 'initiator' ? r.initiatorId : r.partnerId)) continue;
+      out.push({ ...s, group: role === 'initiator' ? r.studyGroup : r.partnerStudyGroup });
+    }
+    return out;
   }
 
-  async listMatchMessageCounts(since: Date | null): Promise<MatchMessageCount[]> {
+  async listMatchMessageCounts(since: Date | null, role: SurveyRole): Promise<MatchMessageCount[]> {
     const out: MatchMessageCount[] = [];
     for (const r of this.rooms.values()) {
       // 가상 프로필이 연 매칭은 실험에서 뺀다. 그룹이 아직 미정인 매칭도 넣는다 (관리자 통계의 '미정')
-      if (this.users.get(r.initiatorId)?.isMock !== false || (since && r.createdAt < since)) continue;
-      out.push({ matchId: r.id, group: r.studyGroup, realStarted: r.mode === 'real', realMessageCount: await this.realMessageCount(r.id), personaTurns: r.personaTurns, createdAt: r.createdAt });
+      if (this.users.get(r.initiatorId)?.isMock !== false) continue;
+      const base = { matchId: r.id, realStarted: r.mode === 'real', realMessageCount: await this.realMessageCount(r.id) };
+      if (role === 'initiator') {
+        if (since && r.createdAt < since) continue;
+        out.push({ ...base, group: r.studyGroup, personaTurns: r.personaTurns, createdAt: r.createdAt });
+        continue;
+      }
+      // 받은 사람: 요청을 받은 매칭만. 가상 프로필이 받은 요청과, 그룹 없이 이미 실제 대화 중인 이전 방은 뺀다
+      if (!r.realRequestedAt || (since && r.realRequestedAt < since)) continue;
+      if (this.users.get(r.partnerId)?.isMock !== false) continue;
+      if (r.mode === 'real' && r.partnerStudyGroup === null) continue;
+      out.push({ ...base, group: r.partnerStudyGroup, personaTurns: r.partnerPersonaTurns, createdAt: r.realRequestedAt });
     }
     return out;
   }

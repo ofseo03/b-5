@@ -116,6 +116,21 @@ describe('RemoteApi — 백엔드 API 모양', () => {
     expect(seen.at(-1)).toBe('Bearer new-token');
   });
 
+  it('관리자 설문 집계는 기간과 역할(요청한 사람·요청을 받은 사람)을 같이 보낸다', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(url.replace('http://api.test', ''));
+        return new Response('{}', { status: 200 });
+      }),
+    );
+    const api = new RemoteApi('http://api.test');
+    await api.surveySummary('7d', '0000');
+    await api.surveySummary('all', '0000', 'partner');
+    expect(urls).toEqual(['/api/admin/survey/summary?range=7d&role=initiator', '/api/admin/survey/summary?range=all&role=partner']);
+  });
+
   it('서버에 닿지 못하면 브라우저의 영어 오류 대신 우리 말 오류(network)로 알린다', async () => {
     vi.stubGlobal(
       'fetch',

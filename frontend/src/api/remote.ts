@@ -1,4 +1,4 @@
-import type { SurveyAnswer, SurveyRange, SurveyStatus, SurveySummary } from '../lib/survey';
+import type { SurveyAnswer, SurveyRange, SurveyRole, SurveyStatus, SurveySummary } from '../lib/survey';
 import type { Answer, ChatMessage, Gender } from '../types';
 import {
   ApiError,
@@ -226,8 +226,8 @@ export class RemoteApi implements Api {
   }
 
   /** 관리자 설문 결과: 로그인 토큰과 함께 관리자 비밀번호를 X-Admin-Password 헤더로 보낸다 */
-  async surveySummary(range: SurveyRange, adminPassword = ''): Promise<SurveySummary> {
-    return this.req<SurveySummary>('GET', `/api/admin/survey/summary?range=${range}`, undefined, { 'X-Admin-Password': adminPassword });
+  async surveySummary(range: SurveyRange, adminPassword = '', role: SurveyRole = 'initiator'): Promise<SurveySummary> {
+    return this.req<SurveySummary>('GET', `/api/admin/survey/summary?range=${range}&role=${role}`, undefined, { 'X-Admin-Password': adminPassword });
   }
 
   async leave(roomId: string) {

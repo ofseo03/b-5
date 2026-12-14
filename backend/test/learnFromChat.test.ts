@@ -158,6 +158,29 @@ describe.each(stores)('토키 대화에서 배우기 (%s store)', (_name, make) 
     expect(card.hobbies.join('').length).toBeLessThanOrEqual(REFINE_LIMITS.hobbies);
   });
 
+  it('요청을 받은 사람이 요청한 사람의 토키와 나눈 대화에서도, 쓴 사람의 카드에만 덧붙인다', async () => {
+    const { app, store, service, requests } = await setup((message) =>
+      message.includes('등산') ? { hobbies: ['주말 아침마다 가까운 산에 오르는 걸 즐겨요.'] } : {},
+    );
+    const me = await onboard(app, '산책하는 수달');
+    const other = await onboard(app, '책 읽는 곰');
+    const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
+    await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth).expect(200);
+    const mineBefore = (await store.getPersona(me.user.id))!;
+    const otherBefore = (await store.getPersona(other.user.id))!;
+
+    await request(app).post(`/api/rooms/${body.room.id}/messages`).set(other.auth).send({ text: '요즘은 주말 아침마다 등산 다녀요' }).expect(201);
+    await service.backgroundIdle();
+
+    // 요청을 받은 사람(쓴 사람)의 카드에만 덧붙는다. 토키 주인(요청한 사람)의 카드는 그대로다
+    expect((await store.getPersona(other.user.id))!.hobbies).toEqual([...otherBefore.hobbies, '주말 아침마다 가까운 산에 오르는 걸 즐겨요.']);
+    expect(await store.getPersona(me.user.id)).toEqual(mineBefore);
+    // 카드 작성기에는 그 대화(요청한 사람의 토키가 건넨 첫마디)만 넘긴다
+    const learns = requests.filter(isChatLearn);
+    expect(learns).toHaveLength(1);
+    expect(learns[0].messages[0].content).toMatch(/## 상대 토키의 말\n.+/);
+  });
+
   it('실제 대화로 넘어간 뒤의 메시지는 카드에 반영하지 않는다', async () => {
     const { app, service, requests } = await setup(() => ({}));
     const { me, roomId, say } = await openRoom(app);

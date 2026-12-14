@@ -95,6 +95,12 @@ export type Sender = 'me' | 'persona' | 'partner' | 'system';
 export interface ChatMessage {
   id: string;
   sender: Sender;
+  /**
+   * 토키 말(sender: persona)이 누구의 토키인지: 'me' = 내 토키, 'partner' = 상대의 토키 (백엔드 messageDto.personaOf와 같다).
+   * 한 방에서 두 사람의 토키가 모두 말할 수 있다 (요청을 받은 사람도 요청한 사람의 토키와 대화한다).
+   * 없으면(이전 데이터) 그 방 토키 주인의 토키다 (lib/chatRoom.ts isMyToki)
+   */
+  personaOf?: 'me' | 'partner';
   text: string;
   createdAt: number;
   /** 메시지가 오간 단계 */
@@ -109,21 +115,35 @@ export interface ChatRoom {
   id: string;
   partnerId: string;
   mode: 'persona' | 'real';
-  /** 토키에게 보낸 메시지 수 (최대 MAX_PERSONA_TURNS) */
+  /** 말을 건 사람(initiator)이 상대의 토키에게 보낸 메시지 수 (최대 MAX_PERSONA_TURNS) */
   personaTurns: number;
+  /**
+   * 요청을 받은 사람(partner)이 요청한 사람의 토키에게 보낸 메시지 수 (최대 MAX_PERSONA_TURNS, 따로 센다).
+   * 데모에서는 가상 프로필이 요청해 온 방(role: partner)에서 내가 보낸 수
+   */
+  partnerPersonaTurns?: number;
   messages: ChatMessage[];
   createdAt: number;
   /** 데모: 가상 프로필이 나에게 실제 대화를 요청한 방이면 'partner' (기본은 내가 말을 건 방) */
   role?: 'initiator' | 'partner';
   realRequestedAt?: number;
   realStartedAt?: number;
-  /** 설문: 내가 연 몇 번째 매칭인지 (0부터, 나간 방도 센다). 처음 3번만 설문을 띄운다 */
+  /**
+   * 설문: 내가 연 몇 번째 매칭인지 (0부터, 나간 방도 센다). 처음 3번만 설문을 띄운다.
+   * 요청을 받은 방(role: partner)은 내가 받은 몇 번째 요청인지로 따로 센다 (데모는 요청을 한 번만 만들어 보이므로 늘 0)
+   */
   matchIndex?: number;
   /**
    * 설문 실험 그룹: 이 매칭에서 한 행동으로 정해진다 (decideStudyGroup, 백엔드 Room.studyGroup과 같다).
    * A = 토키와 대화 없이 바로 '대화하기'(AI 대화 없음), B = 토키에게 먼저 말을 걺(AI 대화 있음), 없음 = 아직 미정. 성별과 무관
    */
   studyGroup?: 'A' | 'B' | null;
+  /**
+   * 요청을 받은 사람의 설문 실험 그룹 (decidePartnerStudyGroup, 백엔드 Room.partnerStudyGroup과 같다).
+   * A = 요청한 사람의 토키와 대화하지 않고 수락, B = 수락 전에 그 토키에게 말을 걺, 없음 = 아직 미정.
+   * 데모에서는 가상 프로필이 요청해 온 방(role: partner)에서 내 그룹
+   */
+  partnerStudyGroup?: 'A' | 'B' | null;
 }
 
 export interface Match {

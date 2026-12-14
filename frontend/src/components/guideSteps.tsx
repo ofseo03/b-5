@@ -137,6 +137,7 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
       <p>
         마음이 맞으면 눌러서 실제 대화를 요청해요. 상대가 지금까지의 대화를 읽어 보고 <b>수락해야만</b> 실제 대화로
         넘어가요. 수락하면 <b>이 채팅방</b>에서 실제 상대와 대화가 이어지고, 그전까지는 AI 토키와 계속 이야기할 수 있어요.
+        요청을 받은 상대도 정하기 전에 내 AI 토키와 이야기해 볼 수 있어요.
       </p>
     ),
     target: 'chat-talk',
@@ -191,6 +192,19 @@ export const CHAT_REQUEST_STEPS: TourStep[] = [
     title: '버튼으로도 정할 수 있어요',
     body: <p>밀기 어렵다면 아래 &lsquo;← 거절&rsquo;, &lsquo;수락 →&rsquo; 버튼을 눌러도 돼요.</p>,
     target: 'request-bar',
+    optional: true,
+  },
+  {
+    id: 'toki',
+    title: '상대의 AI 토키와 이야기해 봐요',
+    body: (
+      <p>
+        정하기 전에 요청한 상대의 <b>AI 토키</b>에게 말을 걸어 볼 수 있어요. 최대 8번, 한 번에 100자까지예요. 이 대화는 수락하기
+        전까지 상대에게 보이지 않아요. AI 토키는 실제 상대와 다를 수 있고, 내가 쓴 말에서 드러난 내 이야기는 내 토키가
+        배워요.
+      </p>
+    ),
+    target: 'chat-composer',
     optional: true,
   },
   {

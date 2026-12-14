@@ -13,6 +13,11 @@ export interface PersonaReplyInput {
   userText: string;
   /** 이번이 몇 번째 사용자 메시지인지 (0부터) */
   turn: number;
+  /**
+   * 이 토키의 주인이 먼저 실제 대화를 요청했고, 요청을 받은 상대가 수락·거절을 정하기 전에 토키와 이야기하는 대화면 true.
+   * 없거나 false면 상대가 먼저 관심을 보내(Yes) 토키와 이야기하는 대화다.
+   */
+  requested?: boolean;
 }
 
 /** 상대 AI 토키의 응답을 만든다. 상담·평가를 하지 않는 등의 역할 제한은 시스템 프롬프트에 담는다. */
@@ -46,8 +51,11 @@ function cardLines(label: string, items: string[]): string[] {
  * 카드는 글자 수 한도에 맞춰 줄인 것이라, 둘이 다르면 문서를 따르게 한다. 답의 길이·줄 나눔·되묻기도
  * 문서에 적힌 그 사람의 방식을 따르고, 줄을 바꿔 쓴 답은 말풍선 여러 개로 나눠 보낸다 (splitBubbles).
  * 문서의 말버릇·유머를 답마다 넣으면 말투가 과장되므로, 가끔만 쓰고 말높이는 상대를 따라가게 한다.
+ *
+ * requested: 토키의 주인이 먼저 실제 대화를 요청한 뒤, 요청을 받은 상대가 정하기 전에 이 토키와 이야기하는 대화.
+ * 누가 먼저 다가갔고 누가 정하는지만 다르게 알려 준다 (나머지 규칙은 같다).
  */
-export function buildSystemPrompt(profile: MockProfile): string {
+export function buildSystemPrompt(profile: MockProfile, requested = false): string {
   const p = profile.persona;
   const name = `${profile.nickname} 님`;
   const doc = profile.doc?.trim();
@@ -57,8 +65,15 @@ export function buildSystemPrompt(profile: MockProfile): string {
     doc
       ? `${name} 본인처럼 1인칭("저", 상대와 말을 놓았으면 "나")으로 말합니다. "${name}은 …"처럼 ${name}을 3인칭으로 소개하지 않습니다.`
       : `${name} 본인처럼 1인칭("저")으로 말합니다. "${name}은 …"처럼 ${name}을 3인칭으로 소개하지 않습니다.`,
-    `상대는 ${name}과 실제로 대화하기 전에 당신과 최대 ${MAX_PERSONA_TURNS}번 이야기해 보며 서로 맞는지 가늠합니다.`,
-    `상대가 실제 대화를 요청하면 ${name} 본인이 이 대화를 읽어 보고 받을지 정합니다.`,
+    ...(requested
+      ? [
+          `${name}이 먼저 상대에게 관심을 보내 실제 대화를 요청했습니다. 상대는 그 요청을 받을지 정하기 전에 당신과 최대 ${MAX_PERSONA_TURNS}번 이야기해 보며 서로 맞는지 가늠합니다.`,
+          `상대가 요청을 수락하면 ${name} 본인과 실제 대화가 시작되고, ${name}도 이 대화를 읽을 수 있습니다. 수락해 달라고 조르거나 부담을 주지 않습니다.`,
+        ]
+      : [
+          `상대는 ${name}과 실제로 대화하기 전에 당신과 최대 ${MAX_PERSONA_TURNS}번 이야기해 보며 서로 맞는지 가늠합니다.`,
+          `상대가 실제 대화를 요청하면 ${name} 본인이 이 대화를 읽어 보고 받을지 정합니다.`,
+        ]),
     '',
     `## ${name}의 카드`,
     ...cardLines('성격', p.personality),
@@ -122,8 +137,9 @@ export function buildTurnNote(turn: number): string | null {
  * 방이 열릴 때 토키가 첫마디를 먼저 건네므로 기록은 토키 말로 시작하는데,
  * messages는 user 차례로 시작해야 한다. 그래서 맨 앞의 토키 말은 messages에서 빼고
  * "이미 건넨 말"로 시스템 프롬프트에 따로 싣는다 (카드 프롬프트 뒤에 붙여 캐시는 그대로 쓴다).
+ * 요청을 받은 사람과의 대화(requested)에서는 요청할 때 첫마디를 건넸다고 알려 준다.
  */
-export function buildMessages(input: Pick<PersonaReplyInput, 'history' | 'userText'>): {
+export function buildMessages(input: Pick<PersonaReplyInput, 'history' | 'userText' | 'requested'>): {
   opening: string | null;
   messages: Anthropic.Beta.BetaMessageParam[];
 } {
@@ -133,7 +149,7 @@ export function buildMessages(input: Pick<PersonaReplyInput, 'history' | 'userTe
   const opening = lead.length
     ? [
         '## 이미 건넨 첫마디',
-        '대화방이 열릴 때 당신이 상대에게 먼저 이렇게 말을 걸었습니다. 본인이 직접 써 둔 말이라 말투를 따를 때도 참고합니다. 같은 말을 되풀이하지 말고 이어서 답합니다.',
+        `${input.requested ? '실제 대화를 요청하면서' : '대화방이 열릴 때'} 당신이 상대에게 먼저 이렇게 말을 걸었습니다. 본인이 직접 써 둔 말이라 말투를 따를 때도 참고합니다. 같은 말을 되풀이하지 말고 이어서 답합니다.`,
         ...lead.map((t) => `- ${t.text}`),
       ].join('\n')
     : null;
@@ -180,7 +196,7 @@ export class ClaudePersonaEngine implements PersonaEngine {
         fallbacks: 'default',
         output_config: { effort: 'low' },
         system: [
-          { type: 'text', text: buildSystemPrompt(input.profile), cache_control: { type: 'ephemeral' } },
+          { type: 'text', text: buildSystemPrompt(input.profile, input.requested), cache_control: { type: 'ephemeral' } },
           ...(opening ? [{ type: 'text' as const, text: opening }] : []),
           ...(turnNote ? [{ type: 'text' as const, text: turnNote }] : []),
         ],

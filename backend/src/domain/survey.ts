@@ -2,24 +2,33 @@ import { MAX_PERSONA_TURNS } from './personaChat.js';
 
 /**
  * '불확실성 감소 이론' 기반 설문 (A/B 실험).
- * 같은 규칙이 DB(database/migrations/017_uncertainty_survey.sql, 020_study_group_by_behavior.sql)와
+ * 같은 규칙이 DB(database/migrations/017_uncertainty_survey.sql, 020_study_group_by_behavior.sql, 023_partner_survey.sql)와
  * 프론트 데모(frontend/src/lib/survey.ts)에도 있다.
  *
  * 그룹은 가입할 때 정하지 않는다. 모두 같은 흐름(상대의 AI 토키와 먼저 대화할 수 있음)을 쓰고,
- * 매칭(대화방)마다 그 사람이 실제로 한 행동으로 정해진다 (Room.studyGroup):
+ * 매칭(대화방)마다 그 사람이 실제로 한 행동으로 정해진다. 두 사람의 그룹은 따로다.
+ * 요청한 사람(initiator, Room.studyGroup):
  * - A: 토키와 한 번도 대화하지 않고 '대화하기'로 바로 실제 대화를 요청했다 (AI 대화 없음)
  * - B: 토키에게 먼저 말을 걸었다 (모의 대화 1회 이상, AI 대화 있음)
- * - null: 아직 둘 다 하지 않았다 (미정). 한 번 정해지면 바뀌지 않는다
+ * 요청을 받은 사람(partner, Room.partnerStudyGroup):
+ * - A: 요청한 사람의 토키와 대화하지 않고 수락했다
+ * - B: 수락하기 전에 요청한 사람의 토키에게 말을 걸었다
+ * null은 아직 둘 다 하지 않았다는 뜻(미정)이고, 한 번 정해지면 바뀌지 않는다.
  * 성별 등 다른 조건으로 나누지 않는다: 그룹·설문 규칙은 모든 사용자에게 똑같다.
  *
- * 설문 단계 (모두 같은 위치에서)
- * - 사전(pre): '대화하기'로 실제 대화를 요청할 때 (토키 대화를 했든 안 했든, 요청 직전)
+ * 설문 단계 (두 사람 모두 같은 위치에서)
+ * - 사전(pre): 요청한 사람은 '대화하기'를 누를 때(요청 직전), 받은 사람은 '수락'을 누를 때(수락 직전)
  * - 사후(post): 실제 대화에서 내가 메시지를 3개 이상 보낸 뒤 (상대 메시지는 세지 않는다)
- * - 후속(followup): B 매칭만, 실제 대화 메시지 10개 이상 (두 사람 합) (Q4가 '토키 대화에서 얻은 소재'를 묻는다)
+ * - 후속(followup): 내 그룹이 B인 매칭만, 실제 대화 메시지 10개 이상 (두 사람 합) (Q4가 '토키 대화에서 얻은 소재'를 묻는다)
+ * 설문 대상은 역할별로 따로 센다: 내가 연 처음 3번의 매칭 + 내가 받은 처음 3번의 요청.
  * 가상 프로필이 연 매칭은 실험에 넣지 않는다.
  */
 export type StudyGroup = 'A' | 'B';
 export const STUDY_GROUPS: readonly StudyGroup[] = ['A', 'B'];
+
+/** 설문 응답자의 역할: 매칭을 연(요청한) 사람 / 요청을 받은 사람 */
+export type SurveyRole = 'initiator' | 'partner';
+export const SURVEY_ROLES: readonly SurveyRole[] = ['initiator', 'partner'];
 
 export type SurveyPhase = 'pre' | 'post' | 'followup';
 export const SURVEY_PHASES: readonly SurveyPhase[] = ['pre', 'post', 'followup'];
@@ -97,9 +106,26 @@ export function normalizeAnswers(input: SurveyAnswerInput): { scores: Record<Sur
   return { scores };
 }
 
-/** 이 매칭이 설문 대상인지: 내가 연 처음 3번의 매칭이고, 가상 프로필이 아니다 */
-export function isSurveyEligible(s: { isMock: boolean; isInitiator: boolean; matchIndex: number }): boolean {
-  return !s.isMock && s.isInitiator && s.matchIndex < SURVEY_MATCH_LIMIT;
+/**
+ * 요청을 받은 사람의 그룹 (DB 트리거 set_partner_study_group과 같다). 이미 정해졌으면 그대로 둔다.
+ * accepting: 지금 수락해서 실제 대화로 넘어가는 중인지. 토키와 대화하지 않은 채 수락하는 순간에만 A로 정한다
+ * (이 기능 전에 이미 수락된 방은 미정으로 남아 받은 사람의 설문·통계에서 빠진다).
+ */
+export function decidePartnerStudyGroup(
+  room: { partnerStudyGroup: StudyGroup | null; partnerPersonaTurns: number },
+  accepting: boolean,
+): StudyGroup | null {
+  if (room.partnerStudyGroup) return room.partnerStudyGroup;
+  if (room.partnerPersonaTurns > 0) return 'B';
+  return accepting ? 'A' : null;
+}
+
+/**
+ * 이 매칭이 설문 대상인지: 가상 프로필이 아니고, 가상 프로필이 연 매칭이 아니고, 내 역할의 처음 3번 안이다.
+ * matchIndex: 요청한 사람은 내가 연 몇 번째 매칭인지, 받은 사람은 내가 받은 몇 번째 요청인지 (0부터). 아직 요청을 받지 않았으면 null
+ */
+export function isSurveyEligible(s: { isMock: boolean; initiatorIsMock: boolean; matchIndex: number | null }): boolean {
+  return !s.isMock && !s.initiatorIsMock && s.matchIndex !== null && s.matchIndex < SURVEY_MATCH_LIMIT;
 }
 
 /** 지금 이 매칭에서 띄워야 하는 설문 단계를 정한다 */
@@ -108,23 +134,25 @@ export function dueSurveyPhases(s: {
   eligible: boolean;
   /** 이미 저장한(답했거나 건너뛴) 단계 */
   recorded: readonly SurveyPhase[];
-  /** requested: 실제 대화를 이미 요청했는지 (realRequestedAt) */
-  room: { mode: 'persona' | 'real'; studyGroup: StudyGroup | null; requested: boolean };
+  role: SurveyRole;
+  /** requested: 실제 대화를 이미 요청했는지 (realRequestedAt). group: 응답자 역할의 그룹 */
+  room: { mode: 'persona' | 'real'; group: StudyGroup | null; requested: boolean };
   /** 실제 대화에서 두 사람이 주고받은 메시지 수 (후속 설문 기준) */
   realMessageCount: number;
-  /** 실제 대화에서 설문 대상자(initiator)가 직접 보낸 메시지 수 (사후 설문 기준) */
+  /** 실제 대화에서 응답자가 직접 보낸 메시지 수 (사후 설문 기준) */
   myRealMessageCount: number;
 }): SurveyPhase[] {
   if (!s.eligible) return [];
   return SURVEY_PHASES.filter((phase) => {
     if (s.recorded.includes(phase)) return false;
-    // 사전 설문은 '대화하기'로 실제 대화를 요청하기 직전 (토키 단계이고 아직 요청 전)
-    if (phase === 'pre') return s.room.mode === 'persona' && !s.room.requested;
-    if (s.room.mode !== 'real') return false;
+    // 사전 설문: 요청한 사람은 '대화하기'로 요청하기 직전(아직 요청 전), 받은 사람은 '수락'하기 직전(요청을 받은 뒤)
+    if (phase === 'pre') return s.room.mode === 'persona' && s.room.requested === (s.role === 'partner');
+    // 실제 대화인데 그룹이 없는 방(이 기능 전에 수락된 방의 받은 사람)은 설문하지 않는다
+    if (s.room.mode !== 'real' || s.room.group === null) return false;
     // 사후 설문은 실제 대화에서 내가 메시지를 3개 이상 보낸 뒤 (상대 메시지는 세지 않는다)
     if (phase === 'post') return s.myRealMessageCount >= POST_MESSAGE_THRESHOLD;
-    // 후속 설문은 토키와 대화한 B 매칭에서, 실제 대화 메시지가 10개 이상 오간 뒤
-    return s.room.studyGroup === 'B' && s.realMessageCount >= FOLLOWUP_MESSAGE_THRESHOLD;
+    // 후속 설문은 내가 토키와 대화한 B 매칭에서, 실제 대화 메시지가 10개 이상 오간 뒤
+    return s.room.group === 'B' && s.realMessageCount >= FOLLOWUP_MESSAGE_THRESHOLD;
   });
 }
 
@@ -134,7 +162,7 @@ export function dueSurveyPhases(s: {
 export interface SurveyResponse {
   userId: string;
   matchId: string;
-  /** 그 매칭의 그룹 (응답에 저장하지 않고 매칭에서 가져온다). 아직 그룹이 정해지지 않은 매칭은 null */
+  /** 그 매칭에서 응답자의 그룹 (응답에 저장하지 않고 매칭에서 가져온다). 아직 그룹이 정해지지 않았으면 null */
   group: StudyGroup | null;
   phase: SurveyPhase;
   q1: number | null;
@@ -145,15 +173,20 @@ export interface SurveyResponse {
   createdAt: Date;
 }
 
-/** 매칭 한 건의 실제 대화 메시지 수 (가상 프로필이 연 매칭은 뺀다) */
+/**
+ * 매칭 한 건의 실제 대화 메시지 수 (가상 프로필이 연 매칭은 뺀다).
+ * 통계를 보는 역할 기준이다: 요청한 사람 통계면 그 사람의 그룹·토키 대화 횟수·매칭을 연 때,
+ * 받은 사람 통계면 받은 사람의 그룹·토키 대화 횟수·요청을 받은 때.
+ */
 export interface MatchMessageCount {
   matchId: string;
   /** 매칭에서 한 행동으로 정해진 그룹. 아직 미정이면 null */
   group: StudyGroup | null;
   realStarted: boolean;
   realMessageCount: number;
-  /** 토키 모의 대화 횟수 (chat_rooms.persona_turns) */
+  /** 토키 모의 대화 횟수 (chat_rooms.persona_turns, 받은 사람은 partner_persona_turns) */
   personaTurns: number;
+  /** 매칭을 연 때 (받은 사람은 요청을 받은 때) */
   createdAt: Date;
 }
 

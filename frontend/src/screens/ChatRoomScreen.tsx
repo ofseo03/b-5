@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ComposerInput } from '../components/ComposerInput';
 import { ApiError, type Api, type RoomView } from '../api';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
@@ -11,6 +11,7 @@ import {
   CHAT_REQUEST_STEPS,
 } from '../components/guideSteps';
 import { ProfileAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
+import { isMyToki, tokiSideOf } from '../lib/chatRoom';
 import { markGuideSeen, shouldShowGuide, type GuideId } from '../lib/guide';
 import { SWIPE_THRESHOLD, haptic, prefersReducedMotion } from '../lib/motion';
 import { PERSONA_MESSAGE_MAX } from '../lib/personaChat';
@@ -64,6 +65,8 @@ export function ChatRoomScreen({
   const loadedRef = useRef(false);
   const [text, setText] = useState('');
   const [pending, setPending] = useState(false);
+  /** 메시지를 보내고 답을 기다리는 중 (수락·거절 등 다른 요청과 구분한다) */
+  const [sending, setSending] = useState(false);
   const [awaiting, setAwaiting] = useState<null | 'persona' | 'partner'>(null);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<
@@ -79,6 +82,11 @@ export function ChatRoomScreen({
   const timers = useRef<number[]>([]);
   const isNearBottomRef = useRef(true);
   const forceScrollRef = useRef(true);
+  /**
+   * 새로 온 메시지가 대화 맨 아래에 붙는지. 요청받은 방에서 상대가 내 토키와 이어 가는 대화는
+   * 위쪽 묶음에 들어가므로 '새 메시지' 알림과 답장 대기 표시에 넣지 않는다
+   */
+  const arrivesBelowRef = useRef<(m: ChatMessage) => boolean>(() => true);
   /** 설문: 사전 설문('대화하기' 직전), 사후 설문(내가 보낸 실제 메시지 3개 이후), 후속 설문(실제 메시지 10개 이후) */
   const survey = useSurvey(api);
   /** 사후·후속 설문을 이 화면에서 이미 물어봤는지 (서버도 매칭당 한 번만 받는다) */
@@ -116,6 +124,7 @@ export function ChatRoomScreen({
       if (e.roomId !== roomId) return;
       if (e.type === 'room') return void reload();
       setAll((list) => merge(list, [e.message]));
+      if (!arrivesBelowRef.current(e.message)) return;
       if (!isNearBottomRef.current && e.message.sender !== 'me') {
         setUnreadBelow((n) => n + 1);
       }
@@ -183,8 +192,9 @@ export function ChatRoomScreen({
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
-    // 받은 요청은 대화를 처음부터 읽어 보도록 맨 위에서 시작한다
-    if (room?.mode === 'persona' && room.role === 'partner') return;
+    // 받은 요청은 대화를 처음부터 읽어 보도록 맨 위에서 시작한다.
+    // 요청한 사람의 토키에게 말을 건 뒤에는 보통 대화방처럼 새 메시지를 따라 내려간다
+    if (room?.mode === 'persona' && room.role === 'partner' && !room.partnerPersonaTurns && !sending) return;
     if (forceScrollRef.current || isNearBottomRef.current) {
       forceScrollRef.current = false;
       el.scrollTo({
@@ -192,15 +202,16 @@ export function ChatRoomScreen({
         behavior: prefersReducedMotion() ? 'auto' : 'smooth',
       });
     }
-  }, [all.length, pending, awaiting, room?.mode, room?.role]);
+  }, [all.length, pending, sending, awaiting, room?.mode, room?.role, room?.partnerPersonaTurns]);
 
   // 사후 설문: 실제 대화에서 내가 메시지를 3개 이상 보내면 한 번 띄운다 (A·B 모두, 상대 메시지는 세지 않는다).
   // 후속 설문: 두 사람이 주고받은 메시지가 10개 이상이면 한 번 띄운다.
-  // 띄울지 여부(처음 3번의 매칭인지, 이미 답했는지, 후속은 토키와 대화한 B 매칭인지)는 서버가 정한다
+  // 요청한 사람과 요청을 받은 사람 모두 같은 위치에서 받는다.
+  // 띄울지 여부(내 역할의 처음 3번인지, 이미 답했는지, 후속은 내가 토키와 대화한 B 매칭인지)는 서버가 정한다
   const realCount = all.filter((m) => m.phase === 'real' && (m.sender === 'me' || m.sender === 'partner')).length;
   const myRealCount = all.filter((m) => m.phase === 'real' && m.sender === 'me').length;
   useEffect(() => {
-    if (room?.mode !== 'real' || room.role !== 'initiator') return;
+    if (room?.mode !== 'real') return;
     const roomId = room.id;
     const reached: [SurveyPhase, boolean][] = [
       ['post', myRealCount >= POST_MESSAGE_THRESHOLD],
@@ -211,7 +222,7 @@ export function ChatRoomScreen({
       askedRef.current.add(phase);
       surveyQueueRef.current = surveyQueueRef.current.then(() => survey.ask(roomId, phase));
     }
-  }, [room?.id, room?.mode, room?.role, realCount, myRealCount, survey]);
+  }, [room?.id, room?.mode, realCount, myRealCount, survey]);
 
   if (loadError) {
     return (
@@ -246,20 +257,103 @@ export function ChatRoomScreen({
 
   const profile = room.partner;
   const isPersona = room.mode === 'persona';
-  const isInitiator = room.role === 'initiator';
-  const canPersona = isPersona && room.personaTurns < room.maxPersonaTurns;
+  const role = room.role;
+  const isInitiator = role === 'initiator';
+  /**
+   * 내가 상대의 AI 토키에게 보낸 메시지 수. 말을 건 사람은 personaTurns,
+   * 요청을 받은 사람은 partnerPersonaTurns (요청한 사람의 토키와 나눈 대화, 따로 센다)
+   */
+  const myTurns = isInitiator ? room.personaTurns : (room.partnerPersonaTurns ?? 0);
+  const canPersona = isPersona && myTurns < room.maxPersonaTurns;
   /** 내가 '대화하기'로 요청을 보냈고 아직 수락 전 */
   const requestSent = isPersona && isInitiator && !!room.realRequestedAt;
-  /** 상대가 나에게 실제 대화를 요청했고 내 답을 기다리는 중 (partner는 요청받은 방만 볼 수 있고, 대화를 보고 정한다) */
+  /**
+   * 상대가 나에게 실제 대화를 요청했고 내 답을 기다리는 중 (partner는 요청받은 방만 볼 수 있고, 대화를 보고 정한다).
+   * 정하기 전에 요청한 사람의 AI 토키와 대화해 볼 수 있다
+   */
   const requestReceived = isPersona && !isInitiator;
   /** 실제 대화 상대가 테스트용 가상 프로필이면 '실제 상대'라고 부르지 않는다 */
   const realLabel = profile.isMock ? '가상 프로필 (테스트용)' : '실제 상대';
   // 보내는 동안에도 입력창은 잠그지 않는다 (잠그면 휴대폰 키보드가 닫히고, 컴퓨터에서는 입력창 선택이 풀린다)
   const inputDisabled = (isPersona && !canPersona) || closed;
-  /** 토키에게 한 번이라도 말을 걸었는지. 안 걸고 바로 '대화하기'를 누르면(설문 실험 A) 안내 문구에서 '토키 대화'를 말하지 않는다 */
+  /** 말을 건 사람이 토키에게 한 번이라도 말을 걸었는지. 안 걸고 바로 '대화하기'를 누르면(설문 실험 A) 안내 문구에서 '토키 대화'를 말하지 않는다 */
   const talkedWithToki = room.personaTurns > 0;
-  const messages = all;
-  const typing = pending || awaiting !== null;
+  // 요청받은 화면에서는 메시지를 보낼 때만 답장 대기 표시를 띄운다 (수락·거절을 보내는 중에는 띄우지 않는다)
+  const typing = (requestReceived ? sending : pending) || awaiting !== null;
+
+  // 토키 대화는 둘일 수 있다. 섞어 보여 주지 않고 대화별로 묶는다:
+  // 말을 건 사람이 상대 토키와 나눈 대화가 먼저, 요청을 받은 사람이 요청한 사람의 토키와 나눈 대화가 그다음, 실제 대화가 마지막
+  const myTalk: ChatMessage[] = []; // 내가 상대의 토키와 나눈 대화 (나에게만 띄운 안내 포함)
+  const theirTalk: ChatMessage[] = []; // 상대가 내 토키와 나눈 대화
+  const realTalk: ChatMessage[] = [];
+  for (const m of all) {
+    if (m.phase !== 'persona') realTalk.push(m);
+    else if ((tokiSideOf(m, role) ?? (m.ownerOnly || isInitiator ? 'mine' : 'theirs')) === 'mine') myTalk.push(m);
+    else theirTalk.push(m);
+  }
+  const tokiTalks: ['mine' | 'theirs', ChatMessage[]][] = isInitiator
+    ? [['mine', myTalk], ['theirs', theirTalk]]
+    : [['theirs', theirTalk], ['mine', myTalk]];
+  /** 두 대화가 모두 있을 때만 어느 대화인지 제목을 붙인다 */
+  const captioned = myTalk.length > 0 && theirTalk.length > 0;
+  const talkCaption = (side: 'mine' | 'theirs') =>
+    side === 'mine'
+      ? myTalk.some((m) => m.sender === 'me')
+        ? `내가 ${profile.nickname} 님의 AI 토키와 나눈 대화`
+        : `${profile.nickname} 님의 AI 토키가 건넨 첫마디`
+      : theirTalk.some((m) => m.sender === 'partner')
+        ? `${profile.nickname} 님이 내 AI 토키와 나눈 대화`
+        : `내 AI 토키가 ${profile.nickname} 님에게 건넨 첫마디`;
+  arrivesBelowRef.current = (m) => !requestReceived || tokiSideOf(m, role) !== 'theirs';
+  const bubble = (m: ChatMessage) => (
+    <MessageBubble key={m.id} m={m} partnerName={profile.nickname} myName={myNickname} myToki={isMyToki(m, role)} />
+  );
+  const messageList = (
+    <>
+      {tokiTalks.map(([side, list]) =>
+        list.length ? (
+          <Fragment key={side}>
+            {captioned && <p className="thread-divider">{talkCaption(side)}</p>}
+            {list.map(bubble)}
+          </Fragment>
+        ) : null,
+      )}
+      {realTalk.map(bubble)}
+      {typing && (
+        <div className="bubble-row bubble-row--them">
+          <div className={`bubble bubble--${isPersona ? 'persona' : 'partner'} typing`}>
+            <span />
+            <span />
+            <span />
+          </div>
+        </div>
+      )}
+    </>
+  );
+  const onListScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    isNearBottomRef.current = nearBottom;
+    if (nearBottom) setUnreadBelow(0);
+  };
+  const jumpButton =
+    unreadBelow > 0 ? (
+      <button
+        type="button"
+        className="chat__jump"
+        onClick={() => {
+          haptic(8);
+          setUnreadBelow(0);
+          forceScrollRef.current = true;
+          listRef.current?.scrollTo({
+            top: listRef.current.scrollHeight,
+            behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+          });
+        }}
+      >
+        새 메시지 {unreadBelow > 1 ? `${unreadBelow}개 ` : ''}↓
+      </button>
+    ) : null;
 
   const send = async () => {
     const raw = text;
@@ -269,6 +363,7 @@ export function ChatRoomScreen({
     forceScrollRef.current = true;
     setUnreadBelow(0);
     setPending(true);
+    setSending(true);
     try {
       // 내가 보고 있던 단계를 같이 보낸다: 그사이 상대가 수락해 실제 대화로 바뀌었으면 서버가 보내지 않는다
       const res = await api.send(room.id, value, room.mode);
@@ -293,6 +388,7 @@ export function ChatRoomScreen({
       }
     } finally {
       setPending(false);
+      setSending(false);
     }
   };
 
@@ -324,21 +420,29 @@ export function ChatRoomScreen({
   };
 
   const acceptRequest = async () => {
+    if (pending) return;
     setSheetError(null);
+    setSheet(null);
+    // 설문을 확인하고 답하는 동안에도 수락·거절을 다시 누르지 못하게 먼저 잠근다
     setPending(true);
     try {
+      // 사전 설문: 요청을 받은 사람은 수락하기 직전에 (요청한 사람이 '대화하기'를 누를 때와 같은 위치).
+      // 내가 받은 처음 3번의 요청이 아니거나 이미 답했으면 바로 간다.
+      // 요청한 사람의 토키와 대화하지 않고 여기까지 오면 내 그룹은 A, 대화했으면 이미 B로 정해져 있다 (서버가 기록)
+      await survey.ask(room.id, 'pre');
       const res = await api.acceptReal(room.id);
       forceScrollRef.current = true;
-      setSheet(null);
       setRoom(res.room);
       setAll(res.messages);
       if (profile.isMock && !res.messages.some((m) => m.sender === 'partner' && m.phase === 'real')) setAwaiting('partner');
       later(() => setAwaiting(null), 6000);
     } catch (err) {
-      if (isGone(err)) {
-        setSheet(null);
-        setClosed(true);
-      } else setSheetError(err instanceof Error ? err.message : '수락하지 못했어요.');
+      if (isGone(err)) setClosed(true);
+      else {
+        // 설문을 띄우느라 닫아 둔 수락 창을 다시 열어 오류를 보여 준다
+        setSheet('accept');
+        setSheetError(err instanceof Error ? err.message : '수락하지 못했어요.');
+      }
     } finally {
       setPending(false);
     }
@@ -418,6 +522,46 @@ export function ChatRoomScreen({
         </button>
       </p>
     ) : null;
+  const composer = (
+    <form
+      className="composer"
+      data-tour="chat-composer"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send();
+      }}
+    >
+      {/* Enter로 보내고, Shift+Enter로 줄을 바꾼다. 글이 길어지면 입력창이 세로로 늘어난다 */}
+      <ComposerInput
+        value={text}
+        onSend={() => void send()}
+        // 상대 AI 토키에게는 한 번에 100자까지, 실제 대화는 300자까지 (서버와 같은 규칙)
+        maxLength={isPersona ? PERSONA_MESSAGE_MAX : MSG_MAX}
+        // 닫힌 방에서는 쓰던 글을 골라 복사할 수 있게 잠그지 않고 읽기 전용으로 둔다
+        disabled={inputDisabled && !closed}
+        readOnly={closed}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (error) setError(null);
+        }}
+        placeholder={
+          closed
+            ? '닫힌 대화방이에요'
+            : !isPersona
+              ? '메시지 보내기'
+              : canPersona
+                ? `AI 토키에게 말 걸기 (남은 ${room.maxPersonaTurns - myTurns}회)`
+                : requestReceived
+                  ? '모의 대화를 모두 사용했어요. 이제 정해 주세요'
+                  : "모의 대화를 모두 사용했어요. '대화하기'를 눌러 보세요"
+        }
+        aria-label="메시지 입력"
+      />
+      <button className="btn btn--primary composer__send" type="submit" disabled={inputDisabled || pending || !text.trim()}>
+        전송
+      </button>
+    </form>
+  );
   const stampDir = dragX > 16 ? 'yes' : dragX < -16 ? 'no' : null;
   const stampProgress = Math.min(1, Math.max(0, (Math.abs(dragX) - 16) / (SWIPE_THRESHOLD - 16)));
 
@@ -471,19 +615,13 @@ export function ChatRoomScreen({
       </header>
 
       {/* CLAUDE.md: 토키 대화 중 "AI 토키" 배지를 화면에 고정 노출 */}
-      {isPersona && !requestReceived && (
+      {isPersona && (
         <div className="chat__status chat__status--ai" role="status" data-tour="chat-badge">
           <span className="pill pill--ai">AI 토키</span>
           <span>
-            모의 대화 {room.personaTurns}/{room.maxPersonaTurns} ·{' '}
-            {requestSent ? '상대도 보는 대화 · 요청 보냄' : '나만 보는 대화'}
+            모의 대화 {myTurns}/{room.maxPersonaTurns} ·{' '}
+            {requestReceived ? '수락 전엔 나만 보는 대화' : requestSent ? '상대도 보는 대화 · 요청 보냄' : '나만 보는 대화'}
           </span>
-        </div>
-      )}
-      {requestReceived && (
-        <div className="chat__status chat__status--ai" role="status">
-          <span className="pill pill--ai">내 AI 토키</span>
-          <span>읽어 보고 정해 주세요</span>
         </div>
       )}
       {!isPersona && (
@@ -535,24 +673,33 @@ export function ChatRoomScreen({
                 {stampDir === 'yes' ? 'YES' : 'NO'}
               </span>
             )}
-            <div className="chat__list" ref={listRef}>
+            <div
+              className="chat__list"
+              ref={listRef}
+              // 화면 낭독기: 새로 온 메시지를 읽어 준다
+              role="log"
+              aria-live="polite"
+              aria-label="대화 내용"
+              onScroll={onListScroll}
+            >
               {!talkedWithToki ? (
                 // 상대가 토키와 이야기하지 않고 바로 요청했다: '나눈 대화'라고 하지 않는다 (보이는 것은 내 토키의 첫마디뿐)
                 <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
                   {profile.nickname} 님이 내 <b>AI 토키</b>와 이야기하지 않고 바로 대화를 요청했어요. 아래는 내 토키가 건넨
-                  첫마디예요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 시작돼요.
+                  첫마디예요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 시작돼요. 정하기 전에 {profile.nickname} 님의{' '}
+                  <b>AI 토키</b>와 이야기해 볼 수도 있어요.
                 </Notice>
               ) : (
                 <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
                   {profile.nickname} 님이 나의 <b>AI 토키</b>와 나눈 대화예요. AI 토키의 말은 실제 내 생각과 다를
-                  수 있어요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 이어져요.
+                  수 있어요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 이어져요. 정하기 전에 {profile.nickname} 님의{' '}
+                  <b>AI 토키</b>와 이야기해 볼 수도 있어요.
                 </Notice>
               )}
-              {messages.map((m) => (
-                <MessageBubble key={m.id} m={m} partnerName={profile.nickname} myName={myNickname} ownPersona />
-              ))}
+              {messageList}
             </div>
           </div>
+          {jumpButton}
         </div>
       )}
 
@@ -565,50 +712,12 @@ export function ChatRoomScreen({
           role="log"
           aria-live="polite"
           aria-label="대화 내용"
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-            isNearBottomRef.current = nearBottom;
-            if (nearBottom) setUnreadBelow(0);
-          }}
+          onScroll={onListScroll}
         >
-          {messages.map((m) => (
-            <MessageBubble
-              key={m.id}
-              m={m}
-              partnerName={profile.nickname}
-              myName={myNickname}
-              ownPersona={!isInitiator}
-            />
-          ))}
-          {typing && (
-            <div className={`bubble-row bubble-row--them`}>
-              <div className={`bubble bubble--${isPersona ? 'persona' : 'partner'} typing`}>
-                <span />
-                <span />
-                <span />
-              </div>
-            </div>
-          )}
+          {messageList}
         </div>
 
-        {unreadBelow > 0 && (
-          <button
-            type="button"
-            className="chat__jump"
-            onClick={() => {
-              haptic(8);
-              setUnreadBelow(0);
-              forceScrollRef.current = true;
-              listRef.current?.scrollTo({
-                top: listRef.current.scrollHeight,
-                behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-              });
-            }}
-          >
-            새 메시지 {unreadBelow > 1 ? `${unreadBelow}개 ` : ''}↓
-          </button>
-        )}
+        {jumpButton}
       </div>
 
       )}
@@ -633,42 +742,7 @@ export function ChatRoomScreen({
             {error}
           </p>
         )}
-        <form
-          className="composer"
-          data-tour="chat-composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            send();
-          }}
-        >
-          {/* Enter로 보내고, Shift+Enter로 줄을 바꾼다. 글이 길어지면 입력창이 세로로 늘어난다 */}
-          <ComposerInput
-            value={text}
-            onSend={() => void send()}
-            // 상대 AI 토키에게는 한 번에 100자까지, 실제 대화는 300자까지 (서버와 같은 규칙)
-            maxLength={isPersona ? PERSONA_MESSAGE_MAX : MSG_MAX}
-            // 닫힌 방에서는 쓰던 글을 골라 복사할 수 있게 잠그지 않고 읽기 전용으로 둔다
-            disabled={inputDisabled && !closed}
-            readOnly={closed}
-            onChange={(e) => {
-              setText(e.target.value);
-              if (error) setError(null);
-            }}
-            placeholder={
-              closed
-                ? '닫힌 대화방이에요'
-                : isPersona
-                ? canPersona
-                  ? `AI 토키에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
-                  : "모의 대화를 모두 사용했어요. '대화하기'를 눌러 보세요"
-                : '메시지 보내기'
-            }
-            aria-label="메시지 입력"
-          />
-          <button className="btn btn--primary composer__send" type="submit" disabled={inputDisabled || pending || !text.trim()}>
-            전송
-          </button>
-        </form>
+        {composer}
       </footer>
       )}
 
@@ -676,11 +750,6 @@ export function ChatRoomScreen({
         <footer className="chat__footer">
           {closedNotice}
           {syncNotice}
-          {error && (
-            <p className="field__help field__help--error" role="alert">
-              {error}
-            </p>
-          )}
           {!closed && (
             <>
               <p className="request-bar__hint">{talkedWithToki ? '대화를 읽어 보고, 옆으로 밀어서 정해 주세요' : '옆으로 밀어서 정해 주세요'}</p>
@@ -694,6 +763,13 @@ export function ChatRoomScreen({
               </div>
             </>
           )}
+          {error && (
+            <p className="field__help field__help--error" role="alert">
+              {error}
+            </p>
+          )}
+          {/* 정하기 전에 요청한 사람의 AI 토키와 이야기해 볼 수 있다 (최대 8회, 수락 전까지 나만 본다) */}
+          {composer}
         </footer>
       )}
 
@@ -747,6 +823,12 @@ export function ChatRoomScreen({
               <li>{profile.nickname} 님이 수락해야 실제 대화가 시작돼요. 수락 전에는 실제 대화로 넘어가지 않아요.</li>
             </>
           )}
+          {!profile.isMock && (
+            <li>
+              요청을 받은 {profile.nickname} 님도 정하기 전에 내 AI 토키와 이야기해 볼 수 있어요. 그 대화는 수락한 뒤에 나도
+              볼 수 있어요.
+            </li>
+          )}
         </ul>
         <Notice tone="safe" title="만남 전 안전 수칙">
           <SafetyTipList />
@@ -770,6 +852,9 @@ export function ChatRoomScreen({
           </li>
           <li>수락하면 이 채팅방에서 실제 대화가 시작돼요.</li>
           <li>기다리는 동안에도 AI 토키와 남은 모의 대화를 이어갈 수 있고, 그 대화도 상대에게 보여요.</li>
+          {!profile.isMock && (
+            <li>{profile.nickname} 님도 정하기 전에 내 AI 토키와 이야기해 볼 수 있어요. 그 대화는 수락한 뒤에 나도 볼 수 있어요.</li>
+          )}
           <li>상대가 이번엔 거절하면 이 방은 닫혀요.</li>
           {profile.isMock && <li>테스트용 가상 상대는 잠시 뒤 요청을 수락해요.</li>}
         </ul>
@@ -783,6 +868,7 @@ export function ChatRoomScreen({
         <ul className="plain-list">
           <li>수락하면 새 방이 아닌 이 채팅방에서 {profile.nickname} 님과 실제 대화가 이어져요.</li>
           <li>지금까지는 내 AI 토키가 대신 이야기했어요. 토키의 말은 실제 나와 다를 수 있어요.</li>
+          {myTurns > 0 && <li>내가 {profile.nickname} 님의 AI 토키와 나눈 대화도 수락하면 상대에게 보여요.</li>}
         </ul>
         <Notice tone="safe" title="만남 전 안전 수칙">
           <SafetyTipList />
@@ -837,13 +923,13 @@ function MessageBubble({
   m,
   partnerName,
   myName,
-  ownPersona,
+  myToki,
 }: {
   m: ChatMessage;
   partnerName: string;
   myName: string;
-  /** 내가 토키의 주인인 방 (상대가 내 토키와 대화했던 방) */
-  ownPersona: boolean;
+  /** 토키 말일 때: 내 토키가 한 말인지 (상대가 내 토키와 나눈 대화), 아니면 상대의 토키가 한 말 */
+  myToki: boolean;
 }) {
   if (m.sender === 'system') {
     return (
@@ -853,10 +939,10 @@ function MessageBubble({
       </div>
     );
   }
-  const mine = m.sender === 'me' || (ownPersona && m.sender === 'persona');
+  const mine = m.sender === 'me' || (myToki && m.sender === 'persona');
   const label =
     m.sender === 'persona'
-      ? ownPersona
+      ? myToki
         ? '내 AI 토키'
         : `${partnerName}의 AI 토키`
       : m.sender === 'partner'
