@@ -285,7 +285,7 @@ export class MemoryStore implements Store {
       if (r.mode !== 'persona') throw new RuleError('persona_phase_over', 'persona phase is over for this room');
       if (input.senderType === 'user') {
         if (senderUserId !== r.initiatorId) throw new RuleError('not_initiator', 'only the initiator talks to the persona');
-        if (r.personaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', 'persona chat is limited to 5 turns');
+        if (r.personaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', `persona chat is limited to ${MAX_PERSONA_TURNS} turns`);
         r.personaTurns += 1;
       }
     } else {

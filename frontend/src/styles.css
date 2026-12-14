@@ -3429,11 +3429,12 @@ html[data-appearance='light'] {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-/* 토키 대화 횟수별 세로 막대 (0~5회). 막대는 0에서 시작하고 위쪽 끝만 둥글게 */
+/* 토키 대화 횟수별 세로 막대 (0~8회, 횟수만큼 열이 생긴다). 막대는 0에서 시작하고 위쪽 끝만 둥글게 */
 .admin-turns {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 6px;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
   margin-top: 14px;
   align-items: end;
 }

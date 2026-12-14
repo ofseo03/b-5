@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { replyAsPersona } from '../domain/personaChat.js';
+import { MAX_PERSONA_TURNS, replyAsPersona } from '../domain/personaChat.js';
 import type { MockProfile } from '../domain/types.js';
 
 export interface PersonaTurn {
@@ -57,7 +57,7 @@ export function buildSystemPrompt(profile: MockProfile): string {
     doc
       ? `${name} 본인처럼 1인칭("저", 상대와 말을 놓았으면 "나")으로 말합니다. "${name}은 …"처럼 ${name}을 3인칭으로 소개하지 않습니다.`
       : `${name} 본인처럼 1인칭("저")으로 말합니다. "${name}은 …"처럼 ${name}을 3인칭으로 소개하지 않습니다.`,
-    `상대는 ${name}과 실제로 대화하기 전에 당신과 최대 5번 이야기해 보며 서로 맞는지 가늠합니다.`,
+    `상대는 ${name}과 실제로 대화하기 전에 당신과 최대 ${MAX_PERSONA_TURNS}번 이야기해 보며 서로 맞는지 가늠합니다.`,
     `상대가 실제 대화를 요청하면 ${name} 본인이 이 대화를 읽어 보고 받을지 정합니다.`,
     '',
     `## ${name}의 카드`,
@@ -101,7 +101,7 @@ export function buildSystemPrompt(profile: MockProfile): string {
   ].join('\n');
 }
 
-/** 몇 번째 사용자 메시지에 답할 때 화제를 옮기게 할지 (1부터). 모의 대화가 5번이라, 옮긴 주제로 한 번 더 이야기할 수 있다 */
+/** 몇 번째 사용자 메시지에 답할 때 화제를 옮기게 할지 (1부터). 모의 대화가 8번이라, 앞의 절반은 첫 주제로, 뒤의 절반은 옮긴 주제로 이야기한다 */
 export const TOPIC_SHIFT_TURN = 4;
 
 /**

@@ -62,7 +62,7 @@ erDiagram
 | 꼬리 질문은 질문마다 1개 (전체 개수 제한 없음) | `enforce_follow_up_limit` 트리거 |
 | 구체화 대화 최대 5회, 답하지 않은 질문은 하나만 | `persona_refinements` `turn` CHECK(1~5) + `persona_refinements_one_pending` 유니크 인덱스 |
 | 단정적 성향 문구 금지 | `personas_no_assertive_label` CHECK |
-| 토키 모의 대화 최대 5회, initiator만 | `enforce_message_rules` 트리거 + `persona_turns` CHECK |
+| 토키 모의 대화 최대 8회, initiator만 | `enforce_message_rules` 트리거 + `persona_turns` CHECK (마이그레이션 019에서 5회 → 8회) |
 | 실제 대화 전환은 같은 방에서, 되돌릴 수 없음 | `start_real_chat()` 함수, `forbid_mode_rollback` 트리거 |
 | 실제 대화는 initiator가 요청하고 partner가 수락해야 시작 | `request_real_chat()`, `start_real_chat()`(partner만, 요청 필요), `chat_rooms_real_needs_request` CHECK. 마이그레이션 `005` |
 | 대화 공개 규칙 | `visible_messages(room, viewer)` 함수. 마이그레이션 `013` |

@@ -159,7 +159,7 @@ export interface Mean {
 
 /** 토키 대화 횟수 한 묶음: 그 횟수로 대화한 A그룹 매치의 post 평균 */
 export interface TurnsBucket {
-  /** 토키 모의 대화 횟수 (0~5, 첫마디는 세지 않음) */
+  /** 토키 모의 대화 횟수 (0~8, 첫마디는 세지 않음) */
   turns: number;
   q1r: Mean;
   q2: Mean;
@@ -206,7 +206,7 @@ export function pearson(xs: readonly number[], ys: readonly number[]): number | 
 }
 
 /**
- * 추천 1순위 통계: A그룹 post 응답을 그 매치의 토키 대화 횟수(0~5)로 묶는다.
+ * 추천 1순위 통계: A그룹 post 응답을 그 매치의 토키 대화 횟수(0~8)로 묶는다.
  * 매치 정보(matches)에 없는 응답(기간 밖에서 열린 매치)은 뺀다. 건너뛴 응답은 처음부터 빠져 있다.
  */
 function turnsEffectOf(answered: readonly SurveyResponse[], matches: readonly MatchMessageCount[]): SurveySummary['turnsEffect'] {
@@ -303,11 +303,12 @@ export function sampleSurveyData(now = Date.now()): { rows: SurveyResponse[]; ma
         createdAt,
       });
     };
-    // A그룹은 토키와 0~5번 대화. 많이 대화할수록 post 점수가 조금씩 좋아지게 만든다 (예시용 가짜 경향)
+    // A그룹은 토키와 0~8번 대화. 많이 대화할수록 post 점수가 조금씩 좋아지게 만든다 (예시용 가짜 경향)
+    const gain = 1.75 / MAX_PERSONA_TURNS; // 끝까지 대화하면 1.75점 차이
     const personaTurns = group === 'A' ? Math.floor(rand() * (MAX_PERSONA_TURNS + 1)) : 0;
     if (group === 'A') {
       row('pre', { q1: score(3.9), q2: score(2.1) });
-      row('post', { q1: score(3.3 - personaTurns * 0.35), q2: score(2.8 + personaTurns * 0.35), q3: score(3.0 + personaTurns * 0.35) });
+      row('post', { q1: score(3.3 - personaTurns * gain), q2: score(2.8 + personaTurns * gain), q3: score(3.0 + personaTurns * gain) });
     } else {
       row('post', { q1: score(3.5), q2: score(2.5), q3: score(2.8) });
     }

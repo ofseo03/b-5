@@ -50,7 +50,7 @@ src/
   domain/      프론트엔드와 같은 규칙: 질문, 토키 생성, 키워드 일치도, 안전 규칙, 공개 규칙(visibility.ts)
   store/       Store 인터페이스, MemoryStore(개발·테스트), PgStore(PostgreSQL)
   persona/     토키 응답 엔진(engine.ts: Claude API / 규칙 기반 목업)과 카드 작성기(cardWriter.ts: Claude API)
-  service.ts   서비스 규칙 (모의 대화 5회, 토키 첫마디, 실제 대화 요청·수락, 같은 방 전환)
+  service.ts   서비스 규칙 (모의 대화 8회, 토키 첫마디, 실제 대화 요청·수락, 같은 방 전환)
   moderation.ts  위험·욕설 표현 확인 (OpenAI Moderation API, 플래그만 남김)
   app.ts       REST API
   realtime.ts  WebSocket 이벤트 전달
@@ -83,7 +83,7 @@ src/
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
 | `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화를 요청받았거나 시작된 방만 보임) |
 | `GET /api/rooms/:id` | `{ room, messages }` — 공개 규칙을 적용한 메시지 |
-| `POST /api/rooms/:id/messages` | `{ text }` → 201 `{ room, messages }` (새로 생긴 메시지들). 모의 대화 5회 초과 409 `persona_turn_limit`. 길이: AI 토키에게는 1~150자, 실제 대화는 1~300자 (넘으면 422 `invalid_message`). 내용으로 메시지를 막지 않는다 |
+| `POST /api/rooms/:id/messages` | `{ text }` → 201 `{ room, messages }` (새로 생긴 메시지들). 모의 대화 8회 초과 409 `persona_turn_limit`. 길이: AI 토키에게는 1~150자, 실제 대화는 1~300자 (넘으면 422 `invalid_message`). 내용으로 메시지를 막지 않는다 |
 | `POST /api/rooms/:id/switch` | '대화하기' = 실제 대화 **요청** (initiator만) → `{ room, messages, safetyTips }`. `room.realRequestedAt`이 채워지고, 상대 목록에 요청이 나타나며, 상대도 지금까지의 토키 대화를 볼 수 있다. 이 응답의 `room.mode`는 아직 `'persona'`이며, 상대가 수락해야 `'real'`이 된다. 가상 프로필도 바로 넘어가지 않고 잠시 뒤(`mockAcceptDelayMs`, 기본 `mockReplyDelayMs`×2) 수락하며, 그 전에 방을 나가면 수락하지 않는다 |
 | `POST /api/rooms/:id/accept` | 요청을 받은 사람(partner)이 수락 → 같은 방에서 실제 대화 시작 `{ room, messages, safetyTips }`. 요청이 없으면 409 `real_not_requested` |
 | `POST /api/rooms/:id/decline` | partner가 거절 → 204, 방이 닫힌다 (요청한 쪽에는 나간 방과 같게 410) |
@@ -100,9 +100,9 @@ src/
 메시지 형식: `{ id, roomId, sender: 'me'|'partner'|'persona'|'system', text, phase: 'persona'|'real', kind?, ownerOnly, createdAt }` (보는 사람 기준).
 
 ### 서비스 규칙
-- **토키 모의 대화:** 관심(Yes)을 보낸 사람만, 최대 5회. 5회째에는 본인 전용 안내를 붙입니다.
+- **토키 모의 대화:** 관심(Yes)을 보낸 사람만, 최대 8회. 8회째에는 본인 전용 안내를 붙입니다.
 - **상태 메시지(한 줄 소개):** 다른 사람에게 보이는 프로필의 사진 아래 한 줄(`personas.intro`). 가입 질문을 마쳐 카드가 생기면 카드 작성기(Claude)가 후보를 만들어 첫 문장을 기본값으로 저장한다(백그라운드, 그사이 직접 저장했으면 덮어쓰지 않음). 실패하거나 키가 없으면 카드의 첫 번째 취미 문장을 보여 준다. 규칙은 `domain/intro.ts`(INTRO_MAX 60), DB `personas_intro_length`·`personas_intro_no_assertive_label`, 프론트 `lib/intro.ts`가 같다.
-- **토키 첫마디:** 가입 질문을 마친 뒤 본인이 쓴다(1~80자). 방이 열리면 상대의 AI 토키가 이 말로 먼저 말을 건다. 모의 대화 5회에는 들어가지 않는다.
+- **토키 첫마디:** 가입 질문을 마친 뒤 본인이 쓴다(1~80자). 방이 열리면 상대의 AI 토키가 이 말로 먼저 말을 건다. 모의 대화 8회에는 들어가지 않는다.
 - **위험·욕설 표현:** 개인정보·상담성 질문을 정규식으로 걸러 막거나 안내를 끼워 넣지 않는다. `OPENAI_API_KEY`가 있으면 채팅 메시지(토키 대화·실제 대화)와 첫마디를 OpenAI Moderation API로 확인하고, 걸리면 `moderation_flags`에 기록한다(보낸 사람·방·메시지·분류). DB 트리거가 그 사람의 `personas.flag_count`를 올린다. 확인은 응답을 기다리지 않고 뒤에서 하며, 메시지를 막지 않고, 플래그는 API 응답에 담지 않는다. 확인에 실패하면 플래그 없이 넘어간다.
 - **실제 대화 요청(상대 동의):** '대화하기'는 요청을 보내고, 상대가 수락해야만 같은 방에서 실제 대화가 시작됩니다. 수락 전에 보낸 메시지는 실제 상대가 아니라 토키에게 갑니다. 가상 프로필도 같은 절차(요청 → 잠시 뒤 수락)를 거칩니다. 요청을 받은 상대에게는 방이 목록에 보이고, 수락하기 전에도 지금까지의 토키 대화를 읽을 수 있습니다 (대화를 보고 수락·거절).
 - **처리 순서:** 한 방의 메시지 보내기와 실제 대화 시작은 들어온 순서대로 하나씩 처리합니다 (서버 한 대 기준). AI 토키의 답장을 기다리는 중에 '대화하기'가 들어오면, 그 답장을 저장한 뒤에 넘어갑니다.
