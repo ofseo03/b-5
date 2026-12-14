@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { RuleError, type Answer, type Message, type NewModerationFlag, type Room, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS, PERSONA_MESSAGE_MAX, simulatePartnerReply, splitBubbles } from './domain/personaChat.js';
 import { QUESTIONS } from './domain/questions.js';
-import { introFromCard } from './domain/intro.js';
+import { ASSERTIVE_LABEL, INTRO_MAX, introFromCard, normalizeIntro } from './domain/intro.js';
 import { MAX_REFINE_TURNS, ONBOARDING_LIMITS, appendWithin, isCardFull, type Refinement } from './domain/refine.js';
 import { REPORT_DETAIL_MAX, isReportReason } from './domain/report.js';
 import { isPhotoFor } from './domain/photos.js';
@@ -350,6 +350,8 @@ export class BFiveService {
       // 모든 질문 완료: 카드 확정 저장
       await this.store.savePersona(user.id, draft.answers, draft.card);
       await this.store.deleteOnboardingDraft(user.id);
+      // 상태 메시지 기본값: AI가 카드로 추천한 첫 문장을 넣어 둔다 (응답을 기다리지 않는다)
+      this.defaultIntro(user.id);
       return { step: 'done' };
     }
     await this.store.saveOnboardingDraft(user.id, draft);
@@ -442,6 +444,62 @@ export class BFiveService {
     }
     await this.store.setOpener(user.id, opener);
     this.moderate({ userId: user.id, source: 'opener' }, opener);
+  }
+
+  // ---------------------------------------------------------------- status message (intro)
+  /**
+   * 상태 메시지(한 줄 소개): 다른 사람에게 보이는 프로필에서 사진·닉네임 아래에 한 줄로 보인다.
+   * 저장된 글이 없으면(AI 기본값이 아직 없거나 실패) 카드의 취미로 만든 문장을 보여 준다 (introFromCard).
+   */
+  async getIntro(user: User): Promise<{ intro: string; saved: boolean }> {
+    const persona = await this.store.getPersona(user.id);
+    if (!persona) throw new HttpError(409, 'persona_required', '먼저 토키를 만들어 주세요.');
+    const { intro, opener: _opener, flagCount: _flagCount, doc: _doc, ...card } = persona;
+    return { intro: intro || introFromCard(card), saved: Boolean(intro) };
+  }
+
+  /** AI 추천: 카드로 상태 메시지 후보를 만든다. 키가 없거나 실패하면 503 (직접 쓰는 건 그대로 된다) */
+  async suggestIntros(user: User): Promise<string[]> {
+    const card = await this.requireCard(user);
+    if (!this.cardWriter.ready) throw new HttpError(503, 'intro_suggest_unavailable', '지금은 AI 추천을 쓸 수 없어요. 직접 적어 주세요.');
+    try {
+      return await this.cardWriter.suggestIntros({ card });
+    } catch (err) {
+      console.warn('[intro] suggest failed:', err instanceof Error ? err.message : err);
+      throw new HttpError(503, 'intro_suggest_unavailable', '추천을 만들지 못했어요. 잠시 뒤 다시 시도하거나 직접 적어 주세요.');
+    }
+  }
+
+  /** 직접 수정: 한 줄로 정리해 1~INTRO_MAX자인지 확인하고 저장한다 (DB personas_intro_length 체크와 같은 규칙) */
+  async setIntro(user: User, text: string): Promise<{ intro: string }> {
+    await this.requireCard(user);
+    const intro = normalizeIntro(text);
+    if (!intro || intro.length > INTRO_MAX) {
+      throw new HttpError(422, 'invalid_intro', `상태 메시지는 1~${INTRO_MAX}자로 적어 주세요.`);
+    }
+    // CLAUDE.md 카피 규칙: 단정 표현 금지 (DB 체크와 같은 규칙)
+    if (ASSERTIVE_LABEL.test(intro)) {
+      throw new HttpError(422, 'invalid_intro', '"당신은 ○○형입니다" 같은 단정 표현은 쓸 수 없어요.');
+    }
+    await this.store.setIntro(user.id, intro);
+    this.moderate({ userId: user.id, source: 'intro' }, intro);
+    return { intro };
+  }
+
+  /**
+   * 토키를 처음 만들었을 때 상태 메시지 기본값을 AI 추천으로 채운다 (백그라운드).
+   * 그사이 사용자가 직접 저장했으면 덮어쓰지 않는다 (onlyIfEmpty). 실패하면 로그만 남기고 취미 문장이 보인다.
+   */
+  private defaultIntro(userId: string) {
+    if (!this.cardWriter.ready) return;
+    const job = (async () => {
+      const persona = await this.store.getPersona(userId);
+      if (!persona || persona.intro) return;
+      const { intro: _intro, opener: _opener, flagCount: _flagCount, doc: _doc, ...card } = persona;
+      const [first] = await this.cardWriter.suggestIntros({ card });
+      if (first) await this.store.setIntro(userId, first, { onlyIfEmpty: true });
+    })().catch((err) => console.warn('[intro] default failed:', err instanceof Error ? err.message : err));
+    this.track(job);
   }
 
   // ---------------------------------------------------------------- moderation

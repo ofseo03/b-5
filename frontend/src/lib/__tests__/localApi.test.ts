@@ -60,6 +60,22 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(await again.login('가입하는 수달', '123456')).toMatchObject({ hasPersona: true });
   });
 
+  it('가입 → 로그아웃 → 로그인을 거쳐도 가입 때 배정한 설문 실험 그룹이 유지된다', async () => {
+    let draws = 0;
+    // 가입 때 B, 그 뒤에 다시 뽑으면 A가 나오도록 해서 그룹을 다시 뽑지 않는지도 확인한다
+    const api = new LocalApi({ persona: 0, partner: 0 }, { assignGroup: () => (draws++ === 0 ? 'B' : 'A') });
+    await api.deleteAll();
+    const me = await api.signUp('실험하는 수달', '/profiles/M01.webp', '123456', 'male');
+    expect(me.group).toBe('B');
+    api.logout();
+    const s = await api.login('실험하는 수달', '123456');
+    expect(s.user.group).toBe('B');
+    await answerAll(api);
+    expect((api as unknown as { state: AppState }).state.user!.group).toBe('B');
+    expect((await api.restore())?.user.group).toBe('B');
+    expect(draws).toBe(1);
+  });
+
   it('남성에게는 여성, 여성에게는 남성 가상 프로필만 추천한다', async () => {
     const genderOf = (id: string) => MOCK_PROFILES.find((p) => p.id === id)?.gender;
     const forMale = (await (await ready()).recommendations()).items;

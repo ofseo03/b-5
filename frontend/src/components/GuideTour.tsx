@@ -71,7 +71,8 @@ function sameRect(a: Rect | null, b: Rect | null): boolean {
 /**
  * 단계별 사용법 가이드.
  * - 비출 요소 주변만 밝게 두고 나머지는 어둡게 덮는다 (가이드 중에는 뒤 화면이 눌리지 않는다)
- * - 스와이프 단계는 연습 카드를 직접 밀어 봐야 넘어간다 ('다음'으로 건너뛸 수도 있다)
+ * - 설명 단계는 '다음'·'이전' 버튼으로 넘긴다
+ * - 스와이프 연습 단계(연습 카드)는 '다음'·'이전' 버튼이 없다. 카드를 직접 밀어 봐야 넘어간다 ('건너뛰기'는 있다)
  */
 export function GuideTour({
   open,
@@ -268,20 +269,19 @@ export function GuideTour({
               건너뛰기
             </button>
           )}
-          <div className="tour__nav">
-            {index > 0 && (
-              <button type="button" className="btn btn--ghost tour__btn" onClick={prev}>
-                이전
+          {/* 사용법을 익히는 연습 단계에는 '다음'·'이전' 버튼을 두지 않는다: 카드를 밀어야 넘어간다 */}
+          {!step.practice && (
+            <div className="tour__nav">
+              {index > 0 && (
+                <button type="button" className="btn btn--ghost tour__btn" onClick={prev}>
+                  이전
+                </button>
+              )}
+              <button type="button" className="btn btn--primary tour__btn" onClick={next}>
+                {step.nextLabel ?? (isLast ? '알겠어요' : '다음')}
               </button>
-            )}
-            <button
-              type="button"
-              className={`btn ${step.practice ? 'btn--ghost' : 'btn--primary'} tour__btn`}
-              onClick={next}
-            >
-              {step.nextLabel ?? (isLast ? '알겠어요' : '다음')}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       </div>
     </div>,

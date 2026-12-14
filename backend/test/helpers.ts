@@ -67,8 +67,12 @@ function sectionResponseOf(section: string | undefined) {
 /** 구체화 대화의 추가 질문 (취미 섹션을 채우는 질문 고정) */
 export const REFINE_QUESTION = { section: 'hobbies', text: '요즘 새로 해 보고 싶은 게 있나요?' };
 
+/** 상태 메시지 추천 고정 응답 (AI 기본값은 첫 번째 문장) */
+export const INTRO_SUGGESTIONS = ['카페에서 책 읽는 주말을 좋아해요.', '천천히 친해지는 편이에요.', '전시 보고 이야기 나누는 하루가 좋아요.'];
+
 /** 구체화 대화 요청에 대한 고정 응답: 추가 질문 요청이면 질문, 덧붙일 내용 요청이면 답변 문장 그대로 */
 function refineResponseOf(req: { system?: string; messages?: Array<{ content: string }> }) {
+  if (req.system?.includes('상태 메시지 추천 에이전트')) return { suggestions: INTRO_SUGGESTIONS };
   if (req.system?.includes('추가 질문 하나를 만든다')) return REFINE_QUESTION;
   if (!req.system?.includes('새로 드러난 내용만 쓴다')) return null;
   const answer = /## 사용자의 답변\n(.*)/.exec(req.messages?.[0]?.content ?? '')?.[1] ?? '';

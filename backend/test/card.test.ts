@@ -36,9 +36,9 @@ describe('한 줄 소개', () => {
     expect(introFromCard({ hobbies: ['산책을 주로 해요'] })).toBe('산책을 주로 해요.');
   });
 
-  it('소개 칸(100자)을 넘는 문장은 줄인다', () => {
+  it('소개 칸(상태 메시지 60자)을 넘는 문장은 줄인다', () => {
     const intro = introFromCard({ hobbies: [`${'가'.repeat(120)}요.`] });
-    expect(intro).toHaveLength(100);
+    expect(intro).toHaveLength(60);
     expect(intro.endsWith('…')).toBe(true);
   });
 

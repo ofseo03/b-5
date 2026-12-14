@@ -6,7 +6,8 @@ const MOCK_PROFILES = loadSeedProfiles();
 import { ClaudePersonaEngine, TOPIC_SHIFT_TURN, buildMessages, buildSystemPrompt, buildTurnNote } from '../src/persona/engine.js';
 import { splitBubbles } from '../src/domain/personaChat.js';
 
-const profile = MOCK_PROFILES[0];
+// 가상 프로필은 모두 페르소나 문서를 갖고 있어서, 문서 없는 프로필(가입자 토키와 같은 경우)은 문서를 빼서 만든다
+const profile = { ...MOCK_PROFILES[0], doc: undefined };
 
 function fakeClient(response: unknown) {
   const create = vi.fn().mockResolvedValue(response);
@@ -143,7 +144,8 @@ describe('Claude 토키 엔진', () => {
     expect(plain).not.toContain('말높이는 첫마디와 같게 시작합니다');
     // 상대 이름은 프롬프트에 없으니, 어느 프로필이든 이름을 부르거나 빈칸으로 두지 않게 한다
     for (const text of [s, g, plain]) expect(text).toContain("'OO 님'처럼 빈칸으로 두지도 않습니다");
-    expect(MOCK_PROFILES.filter((p) => p.doc).map((p) => p.nickname)).toEqual(['홍계월', '김선달']);
+    // 가상 프로필은 모두 이름만 다른 김선달(남성)·홍계월(여성)이라 문서도 같다
+    expect(MOCK_PROFILES.every((p) => p.doc === (p.gender === 'male' ? seondal.doc : gyewol.doc))).toBe(true);
   });
 
   it('줄을 바꿔 쓴 답은 말풍선으로 나누고(최대 3개), 나눠 보낸 답은 기록에서 한 차례로 합친다', () => {

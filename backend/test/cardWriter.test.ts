@@ -1,12 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TokenSigner } from '../src/auth.js';
 import { createApp } from '../src/app.js';
-import { ClaudeCardWriter, buildSectionPrompt, refineQuestionSystemPrompt, sectionSystemPrompt } from '../src/persona/cardWriter.js';
+import { ClaudeCardWriter, buildIntroPrompt, buildSectionPrompt, cleanIntroSuggestions, introSystemPrompt, refineQuestionSystemPrompt, sectionSystemPrompt } from '../src/persona/cardWriter.js';
+import { INTRO_MAX } from '../src/domain/intro.js';
 import { MockPersonaEngine } from '../src/persona/engine.js';
 import { BFiveService, applySection } from '../src/service.js';
 import type Anthropic from '@anthropic-ai/sdk';
 import { MemoryStore } from '../src/store/memoryStore.js';
-import { ANSWERS, answerOnboarding, makeCardWriter, signUp } from './helpers.js';
+import { ANSWERS, CARD, answerOnboarding, makeCardWriter, signUp } from './helpers.js';
 
 /** 기존 흐름(토키 먼저) 테스트는 설문 실험 A그룹으로 고정한다. B그룹은 survey.test.ts에서 따로 확인한다 */
 const GROUP_A = { assignGroup: () => 'A' as const };
@@ -193,13 +194,19 @@ describe('카드 작성 프롬프트', () => {
 
   it('말투는 가입 질문을 모두 마친 뒤 답변 원문 전체로 쓰고, 꼬리 질문은 다른 질문과 겹치지 않게 한다', async () => {
     const requests: Array<{ system: string; messages: Array<{ content: string }> }> = [];
-    const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(requests)), new TokenSigner('t'));
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(requests));
+    const app = createApp(service, new TokenSigner('t'));
     const { auth } = await signUp(app);
     for (const answer of ANSWERS) await answerOnboarding(app, auth, answer).expect(200);
+    await service.backgroundIdle();
     // 말투는 모든 질문을 마친 뒤 한 번, 답변 원문 전체로 쓴다 (질문·답변 칸 없이)
     const tones = requests.filter((r) => r.system.includes('이번에 작성할 섹션: tone'));
     expect(tones).toHaveLength(1);
-    expect(requests.at(-1)).toBe(tones[0]);
+    // 카드를 다 쓴 뒤 상태 메시지 기본값(AI 추천)을 한 번 만든다. 카드 작성 요청 중에서는 말투가 마지막이다
+    const intros = requests.filter((r) => r.system.includes('상태 메시지 추천 에이전트'));
+    expect(intros).toHaveLength(1);
+    expect(requests.indexOf(intros[0])).toBeGreaterThan(requests.indexOf(tones[0]));
+    expect(requests.filter((r) => !intros.includes(r)).at(-1)).toBe(tones[0]);
     for (const answer of ANSWERS) expect(tones[0].messages[0].content).toContain(`- ${answer.text}`);
     expect(tones[0].messages[0].content).not.toContain('## 질문');
     const hobbies = requests.find((r) => r.system.includes('이번에 작성할 섹션: hobbies'))!;
@@ -208,5 +215,29 @@ describe('카드 작성 프롬프트', () => {
     expect(hobbies.system).toContain('다른 가입 질문이 따로 묻는 내용은 꼬리 질문으로 묻지 않는다');
     expect(hobbies.system).toContain('아직 안 해 봤지만 해 보고 싶은 게 있어요?');
     expect(hobbies.system).not.toContain('  - 요즘 시간 가는 줄 모르고');
+  });
+});
+
+describe('상태 메시지 추천 프롬프트', () => {
+  it('카드만 넘기고, 길이·단정 표현·개인정보 규칙을 싣는다', () => {
+    const system = introSystemPrompt();
+    expect(system).toContain(`${INTRO_MAX}자 이내`);
+    expect(system).toContain('유형으로 단정하는 표현은 쓰지 않는다');
+    expect(system).toContain('사람을 특정할 수 있는 정보는 쓰지 않는다');
+    const user = buildIntroPrompt({ card: CARD });
+    expect(user).toContain(CARD.hobbies[0]);
+  });
+
+  it('후보는 한 줄로 정리하고, 비었거나 60자를 넘거나 단정 표현이거나 겹치면 뺀 뒤 3개까지만 둔다', () => {
+    expect(
+      cleanIntroSuggestions(['  카페를 좋아해요\n 정말로 ', '', '가'.repeat(61), '당신은 외향형입니다', '카페를 좋아해요 정말로', '산책해요', '전시 봐요', '하나 더']),
+    ).toEqual(['카페를 좋아해요 정말로', '산책해요', '전시 봐요']);
+    expect(cleanIntroSuggestions('문자열')).toEqual([]);
+  });
+
+  it('쓸 만한 후보가 하나도 없으면 오류를 낸다', async () => {
+    const create = vi.fn().mockResolvedValue({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"suggestions": [""]}' }] });
+    const writer = new ClaudeCardWriter({ beta: { messages: { create } } } as unknown as Anthropic);
+    await expect(writer.suggestIntros({ card: CARD })).rejects.toThrow('상태 메시지를 추천하지 못했어요.');
   });
 });

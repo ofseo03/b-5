@@ -343,6 +343,7 @@ export default function App() {
               animal={session.user.animal}
           photo={session.user.photo}
               exploreProfile={queue[0]?.profile ?? null}
+              introApi={api}
               onBack={() => setView({ name: 'main', tab: 'explore' })}
               onReset={handleReset}
               onAdmin={() => setView({ name: 'admin' })}

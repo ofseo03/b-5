@@ -198,6 +198,18 @@ export class PgStore implements Store {
     if (!rowCount) throw new RuleError('invalid', 'persona not found');
   }
 
+  async setIntro(userId: string, intro: string, options: { onlyIfEmpty?: boolean } = {}) {
+    // onlyIfEmpty: 아직 상태 메시지가 없을 때만 (AI 기본값이 직접 쓴 글을 덮어쓰지 않게, 조건은 한 문장 안에서 확인)
+    const { rowCount } = await this.q(
+      `UPDATE personas SET intro = $2, updated_at = now()
+        WHERE user_id = $1 AND ($3::boolean IS NOT TRUE OR intro IS NULL)`,
+      [userId, intro, options.onlyIfEmpty ?? false],
+    );
+    if (rowCount) return true;
+    if (options.onlyIfEmpty && (await this.getPersona(userId))) return false;
+    throw new RuleError('invalid', 'persona not found');
+  }
+
   async recommend(userId: string, limit: number): Promise<Recommendation[]> {
     // 후보 조회는 DB에서 (스와이프/열린 방 제외), 점수는 MemoryStore와 같은 글자 n-gram TF-IDF로 계산한다.
     const me = await this.getPersona(userId);

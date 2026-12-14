@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { GuideHelpButton, GuideTour } from '../components/GuideTour';
 import { ME_STEPS } from '../components/guideSteps';
 import { ProfileAvatar, ExplorePeek, Notice, Sheet, StarDust } from '../components/ui';
+import { StatusMessage } from '../components/StatusMessage';
 import { markGuideSeen, shouldShowGuide } from '../lib/guide';
 import { avatarTint } from '../data/photos';
 import {
@@ -18,7 +19,7 @@ import {
   type GestureTrack,
 } from '../lib/motion';
 import { THEME_EVENT, THEME_PREFS, getThemePref, setThemePref, type ThemePref } from '../lib/theme';
-import type { BlockedProfile, PublicProfile } from '../api';
+import type { Api, BlockedProfile, PublicProfile } from '../api';
 import type { AnimalId } from '../types';
 
 
@@ -27,6 +28,7 @@ export function MyPage({
   animal,
   photo,
   exploreProfile,
+  introApi,
   onBack,
   onReset,
   onAdmin,
@@ -47,6 +49,8 @@ export function MyPage({
   photo?: string | null;
   /** 둘러보기 미리보기용 현재 프로필 */
   exploreProfile: PublicProfile | null;
+  /** 상태 메시지(한 줄 소개) 불러오기·AI 추천·저장 */
+  introApi: Pick<Api, 'mode' | 'getIntro' | 'suggestIntros' | 'setIntro'>;
   /** 아래로 스와이프하면 둘러보기로 돌아간다 */
   onBack: () => void;
   onReset: () => void;
@@ -243,6 +247,8 @@ export function MyPage({
           <StarDust />
           <ProfileAvatar animal={animal} photo={photo} size={96} />
           <h2 className="my-profile__name">{nickname}</h2>
+          {/* 상태 메시지: 다른 사람이 보는 내 프로필 사진 아래 한 줄. AI 추천 기본값 + 직접 수정 */}
+          <StatusMessage api={introApi} />
         </div>
 
         <div className="theme-picker" data-tour="me-theme">

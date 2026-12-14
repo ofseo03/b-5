@@ -8,6 +8,7 @@ import { isSentence } from '../lib/josa';
 import { rankProfiles } from '../lib/matching';
 import { buildPersona } from '../lib/persona';
 import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, learnFromChat, refineCard } from '../lib/refine';
+import { demoIntroSuggestions, introFromCard, introProblem, normalizeIntro } from '../lib/intro';
 import { MAX_PERSONA_TURNS, PERSONA_MESSAGE_MAX, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
 import {
@@ -157,10 +158,12 @@ export class LocalApi implements Api {
     // 백엔드와 같은 규칙: 고른 성별의 사람 캐릭터 사진만
     if (!photosFor(gender).some((p) => p.path === photo)) throw new ApiError(422, 'invalid_photo', '프로필 사진을 골라 주세요.');
     // 설문 실험: 새로 가입하면 A(토키 먼저)·B(바로 실제 대화)로 50:50 무작위 배정한다 (서버는 백엔드가 정한다)
-    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal: null, photo, gender, group: (this.options.assignGroup ?? assignStudyGroup)() };
+    const group = (this.options.assignGroup ?? assignStudyGroup)();
+    this.draft = { id: this.state.user?.id ?? uid('user'), nickname, animal: null, photo, gender, group };
     this.draftPassword = password;
-    // 가입한 계정을 기기에 남겨 둔다: 가입 뒤 로그인 화면에서 이 닉네임·비밀번호로 들어와 토키를 만든다
-    this.commit({ ...this.state, pendingAccount: { id: this.draft.id, nickname, photo, gender, password } });
+    // 가입한 계정을 기기에 남겨 둔다: 가입 뒤 로그인 화면에서 이 닉네임·비밀번호로 들어와 토키를 만든다.
+    // 실험 그룹도 같이 남겨야 가입 → 로그아웃 → 로그인 뒤에도 그룹이 유지된다 (서버는 users.group에 저장)
+    this.commit({ ...this.state, pendingAccount: { id: this.draft.id, nickname, photo, gender, password, group } });
     return this.draft;
   }
 
@@ -179,7 +182,10 @@ export class LocalApi implements Api {
     // 가입만 하고 토키를 아직 만들지 않은 계정: 로그인하면 '토키 만들기'부터 시작한다
     if (pending && pending.nickname === nickname && pending.password === password && !(u && u.nickname === nickname && this.state.password === password)) {
       this.logout();
-      this.draft = { id: pending.id, nickname: pending.nickname, animal: null, photo: pending.photo, gender: pending.gender };
+      // 그룹이 없는 예전 저장 계정은 지금 한 번 배정하고 저장해 둔다 (다시 로그인해도 바뀌지 않게)
+      const group = pending.group ?? (this.options.assignGroup ?? assignStudyGroup)();
+      if (!pending.group) this.commit({ ...this.state, pendingAccount: { ...pending, group } });
+      this.draft = { id: pending.id, nickname: pending.nickname, animal: null, photo: pending.photo, gender: pending.gender, group };
       this.draftPassword = pending.password;
       return { user: { ...this.draft, photo: pending.photo, gender: pending.gender }, hasPersona: false, hasOpener: false };
     }
@@ -238,7 +244,9 @@ export class LocalApi implements Api {
 
     // 모든 질문 완료: 데모용 빌더로 5섹션 카드 확정 (실제 서비스에서는 백엔드 LLM이 작성)
     const persona = buildPersona(this.onboardingAnswers);
-    const user = { id: base.id, nickname: base.nickname, animal: base.animal, photo: base.photo ?? null, gender: base.gender ?? null, group: base.group ?? null, persona, createdAt: Date.now() };
+    // 상태 메시지 기본값: 카드로 만든 추천의 첫 문장 (서버는 Claude가 추천한다)
+    const intro = demoIntroSuggestions(persona)[0] ?? null;
+    const user = { id: base.id, nickname: base.nickname, animal: base.animal, photo: base.photo ?? null, gender: base.gender ?? null, group: base.group ?? null, persona, intro, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
     const isNew = this.draft && this.draft.id !== this.state.user?.id;
     // (토키를 다 만들었으니 '가입만 한 계정' 기록은 지운다)
@@ -315,6 +323,26 @@ export class LocalApi implements Api {
     }
     this.commit({ ...this.state, user: { ...user, opener } });
     this.seedDemoRequest();
+  }
+
+  async getIntro(): Promise<{ intro: string; saved: boolean }> {
+    const user = this.requireUser();
+    return { intro: user.intro || introFromCard(user.persona), saved: Boolean(user.intro) };
+  }
+
+  /** 데모: 카드 내용으로 만든 예시 문장을 추천한다 (실제 서비스는 백엔드 Claude) */
+  async suggestIntros(): Promise<string[]> {
+    return demoIntroSuggestions(this.requireUser().persona);
+  }
+
+  async setIntro(text: string): Promise<string> {
+    const user = this.requireUser();
+    // 서버와 같은 규칙: 한 줄로 정리, 1~INTRO_MAX자, 단정 표현 금지
+    const problem = introProblem(text);
+    if (problem) throw new ApiError(422, 'invalid_intro', problem);
+    const intro = normalizeIntro(text);
+    this.commit({ ...this.state, user: { ...user, intro } });
+    return intro;
   }
 
   /**
@@ -686,7 +714,7 @@ export class LocalApi implements Api {
 
 /** 내 카드로 답하는 데모 토키 (가상 프로필과 같은 규칙 기반 응답을 쓴다) */
 function asProfile(user: UserProfile): MockProfile {
-  const hobbies = user.persona.hobbies;
-  const intro = hobbies.length ? `${hobbies.slice(0, 2).join('이랑 ')} 좋아해요.` : '';
+  // 상태 메시지가 있으면 그대로, 없으면 취미로 만든 문장 (서버 profileOf와 같음)
+  const intro = user.intro || introFromCard(user.persona);
   return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, photo: user.photo ?? null, intro, opener: user.opener || DEFAULT_OPENER, persona: user.persona };
 }

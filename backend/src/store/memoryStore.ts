@@ -143,6 +143,15 @@ export class MemoryStore implements Store {
     this.personas.set(userId, { ...prev, opener });
   }
 
+  async setIntro(userId: string, intro: string, options: { onlyIfEmpty?: boolean } = {}) {
+    const prev = this.personas.get(userId);
+    if (!prev) throw new RuleError('invalid', 'persona not found');
+    // PgStore와 같은 규칙: onlyIfEmpty면 이미 있는 상태 메시지를 덮어쓰지 않는다
+    if (options.onlyIfEmpty && prev.intro) return false;
+    this.personas.set(userId, { ...prev, intro });
+    return true;
+  }
+
   async getPersona(userId: string) {
     return this.personas.get(userId) ?? null;
   }
