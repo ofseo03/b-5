@@ -140,6 +140,18 @@ export class RemoteApi implements Api {
     await this.req('PUT', '/api/me/opener', { text });
   }
 
+  async getIntro(): Promise<{ intro: string; saved: boolean }> {
+    return this.req<{ intro: string; saved: boolean }>('GET', '/api/me/intro');
+  }
+
+  async suggestIntros(): Promise<string[]> {
+    return (await this.req<{ suggestions: string[] }>('POST', '/api/me/intro/suggestions')).suggestions;
+  }
+
+  async setIntro(text: string): Promise<string> {
+    return (await this.req<{ intro: string }>('PUT', '/api/me/intro', { text })).intro;
+  }
+
   async swipe(targetId: string, liked: boolean): Promise<RoomView | null> {
     return (await this.req<{ room: RoomView | null }>('POST', '/api/swipes', { targetId, liked })).room;
   }

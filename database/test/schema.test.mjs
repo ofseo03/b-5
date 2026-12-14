@@ -394,6 +394,46 @@ describe('토키 첫마디', () => {
   });
 });
 
+describe('상태 메시지 (한 줄 소개)', () => {
+  it('공백 아닌 1~60자 한 줄만 저장하고, 비워 두면(NULL) 허용한다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    const set = (intro) => db.query('UPDATE personas SET intro = $2 WHERE user_id = $1', [me, intro]);
+    await set('주말엔 전시 보고 카페에서 쉬는 걸 좋아해요.');
+    await set('가'.repeat(60));
+    await set(null);
+    await expect(set('   ')).rejects.toThrow(/personas_intro_length/);
+    await expect(set('가'.repeat(61))).rejects.toThrow(/personas_intro_length/);
+    await expect(set('첫 줄\n둘째 줄')).rejects.toThrow(/personas_intro_length/);
+  });
+
+  it('단정적 성향 문구는 상태 메시지로도 저장할 수 없다', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await expect(
+      db.query('UPDATE personas SET intro = $2 WHERE user_id = $1', [me, '당신은 외향형입니다']),
+    ).rejects.toThrow(/personas_intro_no_assertive_label/);
+  });
+
+  it('상태 메시지도 조정 검사 플래그 대상이다 (source = intro)', async () => {
+    const me = await newUser();
+    await newPersona(me, ['카페 탐방'], ['배려']);
+    await db.query("INSERT INTO moderation_flags (user_id, source, categories) VALUES ($1, 'intro', ARRAY['harassment'])", [me]);
+    const { rows } = await db.query('SELECT flag_count FROM personas WHERE user_id = $1', [me]);
+    expect(rows[0].flag_count).toBe(1);
+    await expect(
+      db.query("INSERT INTO moderation_flags (user_id, source, categories) VALUES ($1, 'nickname', ARRAY['harassment'])", [me]),
+    ).rejects.toThrow(/moderation_flags_source_check/);
+  });
+
+  it('가상 프로필의 소개도 모두 이 규칙에 맞는다', async () => {
+    const { rows } = await db.query(
+      'SELECT count(*)::int AS n FROM personas p JOIN users u ON u.id = p.user_id WHERE u.is_mock AND char_length(p.intro) BETWEEN 1 AND 60',
+    );
+    expect(rows[0].n).toBe(32);
+  });
+});
+
 describe('위험·욕설 표현 플래그', () => {
   it('플래그를 기록하면 토키에 표시가 남는다', async () => {
     const me = await newUser();

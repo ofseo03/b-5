@@ -9,7 +9,7 @@ import { BFiveService } from '../src/service.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 import { PgStore } from '../src/store/pgStore.js';
 import type { Store } from '../src/store/store.js';
-import { ANSWERS, CARD, GYEWOL, HONG, REFINE_QUESTION, SEONDAL, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterAlwaysFollowUp, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
+import { ANSWERS, CARD, GYEWOL, HONG, INTRO_SUGGESTIONS, REFINE_QUESTION, SEONDAL, YOUNGHEE, answerOnboarding, login, makeCardWriter, makeCardWriterAlwaysFollowUp, makeCardWriterWithFollowUp, onboard, signUp } from './helpers.js';
 
 /** 기존 흐름(토키 먼저) 테스트는 설문 실험 A그룹으로 고정한다. B그룹은 survey.test.ts에서 따로 확인한다 */
 const GROUP_A = { assignGroup: () => 'A' as const };
@@ -290,6 +290,17 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     const refine = (auth: Record<string, string>) => request(app).get('/api/me/refine').set(auth);
     const ask = (auth: Record<string, string>) => request(app).post('/api/me/refine/question').set(auth);
     const reply = (auth: Record<string, string>, text: string) => request(app).post('/api/me/refine/answer').set(auth).send({ text });
+    /**
+     * 토키를 만든 뒤, 백그라운드로 저장되는 상태 메시지 기본값(AI 추천)까지 들어갈 때까지 기다린다.
+     * 카드 전체를 전후로 비교하는 테스트가 그사이 바뀐 intro 때문에 가끔 깨지지 않게 한다.
+     */
+    const onboardSettled = async () => {
+      const me = await onboard(app);
+      await vi.waitFor(async () => {
+        expect((await request(app).get('/api/me/intro').set(me.auth).expect(200)).body.saved).toBe(true);
+      }, { timeout: 2000, interval: 10 });
+      return me;
+    };
 
     it('카드를 만든 뒤에만 할 수 있다', async () => {
       const { auth } = await signUp(app);
@@ -298,7 +309,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
 
     it('질문을 받고 답하면 새 내용이 카드에 덧붙고, 응답에는 카드가 없다', async () => {
-      const { auth, user } = await onboard(app);
+      const { auth, user } = await onboardSettled();
       const before = (await store.getPersona(user.id))!;
       expect((await refine(auth).expect(200)).body).toEqual({ turns: 0, maxTurns: 5, question: null });
 
@@ -331,7 +342,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     });
 
     it('질문 없이 답하거나 빈 답변은 거절하고 카드도 그대로다', async () => {
-      const { auth, user } = await onboard(app);
+      const { auth, user } = await onboardSettled();
       expect((await reply(auth, '등산 좋아해요').expect(409)).body.error.code).toBe('refine_no_question');
       await ask(auth).expect(200);
       const before = await store.getPersona(user.id);
@@ -347,14 +358,68 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(Object.keys(me.body).sort()).toEqual(['hasOpener', 'hasPersona', 'user']);
       expect(me.body.hasPersona).toBe(true);
     });
+  });
 
-    it('한 줄 소개는 취미로 만들어 다른 사람에게 보인다', async () => {
+  describe('상태 메시지 (한 줄 소개)', () => {
+    const getIntro = (auth: object) => request(app).get('/api/me/intro').set(auth);
+    const putIntro = (auth: object, text: string) => request(app).put('/api/me/intro').set(auth).send({ text });
+    /** b가 받은 추천 목록에서 a의 프로필 카드에 보이는 상태 메시지 */
+    const introSeenBy = async (viewer: object, targetId: string, on = app) => {
+      const list = await request(on).get('/api/recommendations').set(viewer).expect(200);
+      return list.body.items.find((r: { profile: { id: string } }) => r.profile.id === targetId)?.profile.intro as string | undefined;
+    };
+
+    it('토키를 만들면 AI가 추천한 첫 문장이 기본값으로 들어가 다른 사람에게 보인다', async () => {
       const a = await onboard(app, '소개하는 수달');
       const b = await onboard(app, '구경하는 여우', 'female');
-      const list = await request(app).get('/api/recommendations').set(b.auth).expect(200);
-      const seen = list.body.items.find((r: { profile: { id: string } }) => r.profile.id === a.user.id);
-      // 취미가 문장이면 첫 번째 취미 문장이 그대로 소개가 된다
-      expect(seen.profile.intro).toBe(CARD.hobbies[0]);
+      await vi.waitFor(async () => {
+        expect((await getIntro(a.auth).expect(200)).body).toEqual({ intro: INTRO_SUGGESTIONS[0], saved: true });
+      }, { timeout: 2000, interval: 20 });
+      expect(await introSeenBy(b.auth, a.user.id)).toBe(INTRO_SUGGESTIONS[0]);
+    });
+
+    it('AI 추천을 못 만들면 취미 문장이 보이고, 추천 요청은 503이며 직접 쓰기는 된다', async () => {
+      const writer = makeCardWriter();
+      writer.suggestIntros = () => Promise.reject(new Error('AI down'));
+      const service = new BFiveService(store, new MockPersonaEngine(), writer, { ...GROUP_A, mockReplyDelayMs: 0 });
+      const failing = createApp(service, new TokenSigner('test-secret'));
+      const a = await onboard(failing, '소개하는 수달');
+      const b = await onboard(failing, '구경하는 여우', 'female');
+      await service.backgroundIdle();
+      // 저장된 상태 메시지가 없으면 카드의 첫 번째 취미 문장이 대신 보인다
+      expect((await request(failing).get('/api/me/intro').set(a.auth).expect(200)).body).toEqual({ intro: CARD.hobbies[0], saved: false });
+      expect(await introSeenBy(b.auth, a.user.id, failing)).toBe(CARD.hobbies[0]);
+      const res = await request(failing).post('/api/me/intro/suggestions').set(a.auth).expect(503);
+      expect(res.body.error.code).toBe('intro_suggest_unavailable');
+      await request(failing).put('/api/me/intro').set(a.auth).send({ text: '직접 쓴 상태 메시지예요' }).expect(200);
+      expect(await introSeenBy(b.auth, a.user.id, failing)).toBe('직접 쓴 상태 메시지예요');
+    });
+
+    it('AI 추천 후보를 받고, 직접 고쳐 저장하면 한 줄로 정리돼 다른 사람에게 보인다', async () => {
+      const a = await onboard(app, '소개하는 수달');
+      const b = await onboard(app, '구경하는 여우', 'female');
+      const { body } = await request(app).post('/api/me/intro/suggestions').set(a.auth).expect(200);
+      expect(body).toEqual({ suggestions: INTRO_SUGGESTIONS });
+      // 후보는 저장하지 않는다 (고른 뒤 PUT으로 저장)
+      const saved = (await putIntro(a.auth, `  ${INTRO_SUGGESTIONS[1]}\n  주말엔   산책해요 `).expect(200)).body;
+      expect(saved).toEqual({ intro: `${INTRO_SUGGESTIONS[1]} 주말엔 산책해요` });
+      expect(await introSeenBy(b.auth, a.user.id)).toBe(saved.intro);
+      // AI 기본값이 늦게 도착해도 직접 쓴 글을 덮어쓰지 않는다
+      expect(await store.setIntro(a.user.id, '늦게 온 AI 기본값', { onlyIfEmpty: true })).toBe(false);
+      expect((await getIntro(a.auth).expect(200)).body).toEqual({ intro: saved.intro, saved: true });
+    });
+
+    it('1~60자, 단정 표현 금지, 토키를 만든 뒤에만', async () => {
+      const fresh = await signUp(app, '아직인 수달');
+      await putIntro(fresh.auth, '안녕하세요').expect(409);
+      await request(app).post('/api/me/intro/suggestions').set(fresh.auth).expect(409);
+      await getIntro(fresh.auth).expect(409);
+      const a = await onboard(app, '소개하는 수달');
+      for (const bad of ['', '   ', '가'.repeat(61), '당신은 외향형입니다']) {
+        const res = await putIntro(a.auth, bad).expect(422);
+        expect(res.body.error.code).toBe('invalid_intro');
+      }
+      await putIntro(a.auth, '가'.repeat(60)).expect(200);
     });
   });
 
@@ -975,6 +1040,28 @@ describe('하루 프로필 제한', () => {
 });
 
 describe('가드레일', () => {
+  it('직접 쓴 상태 메시지도 조정 검사를 거친다 (막지 않고 플래그만, AI 기본값은 검사하지 않는다)', async () => {
+    const store = new MemoryStore();
+    const checked: string[] = [];
+    const moderator = {
+      name: 'fake',
+      check: async (text: string) => {
+        checked.push(text);
+        return text.includes('나쁜말') ? { flagged: true, categories: ['harassment'] } : { flagged: false, categories: [] };
+      },
+    };
+    const service = new BFiveService(store, new MockPersonaEngine(), makeCardWriter(), { ...GROUP_A, mockReplyDelayMs: 0, moderator });
+    const app = createApp(service, new TokenSigner('t'));
+    const me = await onboard(app);
+    await service.backgroundIdle();
+    expect(await store.getPersona(me.user.id)).toMatchObject({ intro: INTRO_SUGGESTIONS[0] });
+    await request(app).put('/api/me/intro').set(me.auth).send({ text: '나쁜말 상태 메시지' }).expect(200);
+    await service.backgroundIdle();
+    expect(checked).toEqual(['나쁜말 상태 메시지']);
+    expect(store.moderationFlags.map((f) => [f.source, f.categories])).toEqual([['intro', ['harassment']]]);
+    expect((await store.getPersona(me.user.id))?.flagCount).toBe(1);
+  });
+
   it('위험·욕설 표현으로 판정된 글은 막지 않고 플래그만 남기며, 토키에 표시된다', async () => {
     const store = new MemoryStore();
     const checked: string[] = [];

@@ -25,7 +25,7 @@ npm run dev
 | `DAILY_SWIPE_LIMIT` | 하루에 넘길 수 있는 프로필 수 (Yes·No 모두, 한국 시간 자정에 다시 채워짐). `0`이면 제한 없음 | `10` |
 | `MOCK_REPLY_DELAY_MS` | 가상 프로필 상대의 데모 응답 지연 | `1200` |
 | `CORS_ORIGIN` | 허용할 프론트엔드 주소. 쉼표로 여러 개 | `*` |
-| `OPENAI_API_KEY` | 있으면 채팅 메시지와 토키 첫마디를 OpenAI Moderation API로 확인해 위험·욕설 표현에 플래그를 남긴다. 없으면 확인하지 않는다 | 없음 |
+| `OPENAI_API_KEY` | 있으면 채팅 메시지·토키 첫마디·상태 메시지를 OpenAI Moderation API로 확인해 위험·욕설 표현에 플래그를 남긴다. 없으면 확인하지 않는다 | 없음 |
 | `MODERATION_MODEL` | Moderation 모델 | `omni-moderation-latest` |
 | `ADMIN_PASSWORD` | 관리자 모드 비밀번호 (4자 이상). 설문 결과 API `GET /api/admin/survey/summary`를 `X-Admin-Password` 헤더로 열 때 쓴다. 없거나 4자보다 짧으면 관리자 API가 열리지 않는다 (404) | 없음 |
 
@@ -68,6 +68,9 @@ src/
 | `POST /api/auth/login` | `{ nickname, password }` → `{ user, token }`. 틀리면 401 `invalid_credentials`. 같은 닉네임으로 15분 안에 5번 틀리면 429 `too_many_attempts` (`details.retryAfterSeconds`) |
 | `PUT /api/me/password` | `{ currentPassword, newPassword }` → `{ token }` (지금 기기용 새 토큰, 다른 기기는 로그아웃 — 이후 401 `session_expired`). 지금 비밀번호가 틀리면 403 `wrong_password`(로그아웃되지 않게 401 대신), 정책 위반 422 `invalid_password`, 같은 비밀번호 422 `same_password` |
 | `GET /api/me` | `{ user, hasPersona, hasOpener }`. 토키 카드 내용은 본인에게 돌려주지 않고, 만들었는지만 알린다 |
+| `GET /api/me/intro` | 내 상태 메시지 `{ intro, saved }`. 저장된 글이 없으면 카드의 취미 문장을 주고 `saved: false`. 카드가 없으면 409 `persona_required` |
+| `POST /api/me/intro/suggestions` | AI 추천 후보 `{ suggestions }`(최대 3개, 저장하지 않음). 키가 없거나 실패하면 503 `intro_suggest_unavailable` |
+| `PUT /api/me/intro` | `{ text }` → `{ intro }`. 한 줄로 정리해 저장(1~60자, "당신은 ○○형입니다" 같은 단정 표현 금지, 아니면 422 `invalid_intro`). 조정 검사 대상(`source: intro`) |
 | `PUT /api/me/opener` | `{ text }` → `{ hasOpener: true }`. 내 토키가 상대에게 건넬 첫마디(1~80자, 아니면 422 `invalid_opener`). 카드가 없으면 409 `persona_required` |
 | `DELETE /api/me` | 내 데이터 모두 삭제 |
 | `GET /api/me/onboarding` | 진행 상태. `{ draft: null, nextQuestion }` (시작 전) 또는 `{ draft: { answered, followUpsUsed }, nextQuestion \| followUp }` |
@@ -98,6 +101,7 @@ src/
 
 ### 서비스 규칙
 - **토키 모의 대화:** 관심(Yes)을 보낸 사람만, 최대 5회. 5회째에는 본인 전용 안내를 붙입니다.
+- **상태 메시지(한 줄 소개):** 다른 사람에게 보이는 프로필의 사진 아래 한 줄(`personas.intro`). 가입 질문을 마쳐 카드가 생기면 카드 작성기(Claude)가 후보를 만들어 첫 문장을 기본값으로 저장한다(백그라운드, 그사이 직접 저장했으면 덮어쓰지 않음). 실패하거나 키가 없으면 카드의 첫 번째 취미 문장을 보여 준다. 규칙은 `domain/intro.ts`(INTRO_MAX 60), DB `personas_intro_length`·`personas_intro_no_assertive_label`, 프론트 `lib/intro.ts`가 같다.
 - **토키 첫마디:** 가입 질문을 마친 뒤 본인이 쓴다(1~80자). 방이 열리면 상대의 AI 토키가 이 말로 먼저 말을 건다. 모의 대화 5회에는 들어가지 않는다.
 - **위험·욕설 표현:** 개인정보·상담성 질문을 정규식으로 걸러 막거나 안내를 끼워 넣지 않는다. `OPENAI_API_KEY`가 있으면 채팅 메시지(토키 대화·실제 대화)와 첫마디를 OpenAI Moderation API로 확인하고, 걸리면 `moderation_flags`에 기록한다(보낸 사람·방·메시지·분류). DB 트리거가 그 사람의 `personas.flag_count`를 올린다. 확인은 응답을 기다리지 않고 뒤에서 하며, 메시지를 막지 않고, 플래그는 API 응답에 담지 않는다. 확인에 실패하면 플래그 없이 넘어간다.
 - **실제 대화 요청(상대 동의):** '대화하기'는 요청을 보내고, 상대가 수락해야만 같은 방에서 실제 대화가 시작됩니다. 수락 전에 보낸 메시지는 실제 상대가 아니라 토키에게 갑니다. 가상 프로필도 같은 절차(요청 → 잠시 뒤 수락)를 거칩니다. 요청을 받은 상대에게는 방이 목록에 보이고, 수락하기 전에도 지금까지의 토키 대화를 읽을 수 있습니다 (대화를 보고 수락·거절).

@@ -8,6 +8,7 @@ import { isSentence } from '../lib/josa';
 import { rankProfiles } from '../lib/matching';
 import { buildPersona } from '../lib/persona';
 import { DEMO_REFINE_QUESTIONS, MAX_REFINE_TURNS, learnFromChat, refineCard } from '../lib/refine';
+import { demoIntroSuggestions, introFromCard, introProblem, normalizeIntro } from '../lib/intro';
 import { MAX_PERSONA_TURNS, PERSONA_MESSAGE_MAX, replyAsPersona, simulatePartnerReply } from '../lib/personaChat';
 import { EMPTY_STATE, clearState, loadState, saveState, type AppState } from '../lib/storage';
 import {
@@ -238,7 +239,9 @@ export class LocalApi implements Api {
 
     // 모든 질문 완료: 데모용 빌더로 5섹션 카드 확정 (실제 서비스에서는 백엔드 LLM이 작성)
     const persona = buildPersona(this.onboardingAnswers);
-    const user = { id: base.id, nickname: base.nickname, animal: base.animal, photo: base.photo ?? null, gender: base.gender ?? null, group: base.group ?? null, persona, createdAt: Date.now() };
+    // 상태 메시지 기본값: 카드로 만든 추천의 첫 문장 (서버는 Claude가 추천한다)
+    const intro = demoIntroSuggestions(persona)[0] ?? null;
+    const user = { id: base.id, nickname: base.nickname, animal: base.animal, photo: base.photo ?? null, gender: base.gender ?? null, group: base.group ?? null, persona, intro, createdAt: Date.now() };
     // 새로 가입했다면 이전 기록은 비우고 시작한다
     const isNew = this.draft && this.draft.id !== this.state.user?.id;
     // (토키를 다 만들었으니 '가입만 한 계정' 기록은 지운다)
@@ -315,6 +318,26 @@ export class LocalApi implements Api {
     }
     this.commit({ ...this.state, user: { ...user, opener } });
     this.seedDemoRequest();
+  }
+
+  async getIntro(): Promise<{ intro: string; saved: boolean }> {
+    const user = this.requireUser();
+    return { intro: user.intro || introFromCard(user.persona), saved: Boolean(user.intro) };
+  }
+
+  /** 데모: 카드 내용으로 만든 예시 문장을 추천한다 (실제 서비스는 백엔드 Claude) */
+  async suggestIntros(): Promise<string[]> {
+    return demoIntroSuggestions(this.requireUser().persona);
+  }
+
+  async setIntro(text: string): Promise<string> {
+    const user = this.requireUser();
+    // 서버와 같은 규칙: 한 줄로 정리, 1~INTRO_MAX자, 단정 표현 금지
+    const problem = introProblem(text);
+    if (problem) throw new ApiError(422, 'invalid_intro', problem);
+    const intro = normalizeIntro(text);
+    this.commit({ ...this.state, user: { ...user, intro } });
+    return intro;
   }
 
   /**
@@ -686,7 +709,7 @@ export class LocalApi implements Api {
 
 /** 내 카드로 답하는 데모 토키 (가상 프로필과 같은 규칙 기반 응답을 쓴다) */
 function asProfile(user: UserProfile): MockProfile {
-  const hobbies = user.persona.hobbies;
-  const intro = hobbies.length ? `${hobbies.slice(0, 2).join('이랑 ')} 좋아해요.` : '';
+  // 상태 메시지가 있으면 그대로, 없으면 취미로 만든 문장 (서버 profileOf와 같음)
+  const intro = user.intro || introFromCard(user.persona);
   return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, photo: user.photo ?? null, intro, opener: user.opener || DEFAULT_OPENER, persona: user.persona };
 }

@@ -40,6 +40,12 @@ export interface Store {
   getPersona(userId: string): Promise<Persona | null>;
   /** 토키 첫마디를 저장한다. 토키가 없으면 거절 */
   setOpener(userId: string, opener: string): Promise<void>;
+  /**
+   * 상태 메시지(한 줄 소개)를 저장한다.
+   * onlyIfEmpty: 아직 저장된 상태 메시지가 없을 때만 저장한다 (AI 기본값이 사용자가 직접 쓴 글을 덮어쓰지 않게).
+   * 저장했으면 true.
+   */
+  setIntro(userId: string, intro: string, options?: { onlyIfEmpty?: boolean }): Promise<boolean>;
 
   /** 구체화 대화 기록 (회차 순). 답하지 않은 질문은 answer가 null */
   listRefinements(userId: string): Promise<Refinement[]>;

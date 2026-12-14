@@ -230,6 +230,31 @@ export function createApp(
       res.json({ hasOpener: true });
     }),
   );
+  // 상태 메시지(한 줄 소개): 다른 사람에게 보이는 프로필 사진 아래 한 줄
+  app.get(
+    '/api/me/intro',
+    authed,
+    wrap(async (req, res) => {
+      res.json(await service.getIntro(req.user));
+    }),
+  );
+  // AI 추천 후보 (저장하지 않는다. 고른 뒤 PUT으로 저장)
+  app.post(
+    '/api/me/intro/suggestions',
+    authed,
+    wrap(async (req, res) => {
+      res.json({ suggestions: await service.suggestIntros(req.user) });
+    }),
+  );
+  // 직접 수정 (추천을 고르거나 고쳐 쓴 글도 여기로 저장)
+  app.put(
+    '/api/me/intro',
+    authed,
+    wrap(async (req, res) => {
+      const { text } = z.object({ text: z.string() }).parse(req.body);
+      res.json(await service.setIntro(req.user, text));
+    }),
+  );
   // -------------------------------------------------------------- persona refine
   // 구체화 대화: 카드 완성 뒤 질문·답변을 최대 5회 더 나눈다. 응답에 카드 내용은 담지 않는다.
   app.get(

@@ -150,6 +150,15 @@ export interface Api {
   recommendations(): Promise<RecommendationPage>;
   /** 내 토키가 상대에게 건넬 첫마디를 저장한다 (1~80자) */
   setOpener(text: string): Promise<void>;
+  /**
+   * 내 상태 메시지(한 줄 소개): 다른 사람에게 보이는 프로필 사진 아래 한 줄.
+   * saved: 직접 쓰거나 AI 기본값으로 저장된 글이면 true, 아직 없어서 취미 문장을 대신 보여 주면 false
+   */
+  getIntro(): Promise<{ intro: string; saved: boolean }>;
+  /** AI 추천 후보 (최대 3개, 저장하지 않는다). AI를 쓸 수 없으면 503 intro_suggest_unavailable */
+  suggestIntros(): Promise<string[]>;
+  /** 상태 메시지를 저장한다 (한 줄로 정리, 1~60자). 저장된 글을 돌려준다 */
+  setIntro(text: string): Promise<string>;
   swipe(targetId: string, liked: boolean): Promise<RoomView | null>;
   resetPassed(): Promise<void>;
   listRooms(): Promise<RoomView[]>;
