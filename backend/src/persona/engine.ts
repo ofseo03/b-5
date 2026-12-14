@@ -101,6 +101,22 @@ export function buildSystemPrompt(profile: MockProfile): string {
   ].join('\n');
 }
 
+/** 몇 번째 사용자 메시지에 답할 때 화제를 옮기게 할지 (1부터). 모의 대화가 5번이라, 옮긴 주제로 한 번 더 이야기할 수 있다 */
+export const TOPIC_SHIFT_TURN = 4;
+
+/**
+ * 한 주제에만 머물지 않게, 네 번째 메시지에 답할 차례에만 붙이는 안내 (다른 차례에는 null).
+ * 모델에게 횟수를 세게 하면 마지막 답에서야 화제를 바꿔서, 차례는 서버가 세어 알려 준다.
+ * 카드 프롬프트 뒤에 따로 붙여 캐시는 그대로 쓴다.
+ */
+export function buildTurnNote(turn: number): string | null {
+  if (turn !== TOPIC_SHIFT_TURN - 1) return null;
+  return [
+    '## 이번 답',
+    '상대와 네 번째로 말을 주고받는 차례입니다. 지금까지 한 주제가 이어져 왔다면 이번 답에서 화제를 바꿉니다. 상대의 말을 짧게 받은 뒤, 카드에 있는 다른 취미, 좋아하는 데이트, 관계에서 소중히 여기는 것 가운데 아직 나오지 않은 이야기를 꺼냅니다. 자기 이야기를 먼저 한마디 하고 상대에게도 가볍게 묻습니다. 상대가 이미 화제를 바꿨다면 그 이야기를 이어 갑니다.',
+  ].join('\n');
+}
+
 /**
  * 대화 기록을 Claude 요청 모양으로 바꾼다.
  * 방이 열릴 때 토키가 첫마디를 먼저 건네므로 기록은 토키 말로 시작하는데,
@@ -154,6 +170,7 @@ export class ClaudePersonaEngine implements PersonaEngine {
 
   async reply(input: PersonaReplyInput): Promise<string> {
     const { opening, messages } = buildMessages(input);
+    const turnNote = buildTurnNote(input.turn);
 
     try {
       const response = await this.client.beta.messages.create({
@@ -165,6 +182,7 @@ export class ClaudePersonaEngine implements PersonaEngine {
         system: [
           { type: 'text', text: buildSystemPrompt(input.profile), cache_control: { type: 'ephemeral' } },
           ...(opening ? [{ type: 'text' as const, text: opening }] : []),
+          ...(turnNote ? [{ type: 'text' as const, text: turnNote }] : []),
         ],
         messages,
       });
