@@ -52,7 +52,8 @@ erDiagram
 | `onboarding_drafts` | 가입 질문 진행 상태(JSON). 카드가 완성되면 지운다. 마이그레이션 `003` |
 | `daily_swipes` | 하루에 넘긴 프로필 수 (사용자·날짜별). 마이그레이션 `006` |
 | `moderation_flags` | 위험·욕설 표현으로 걸린 기록: 누가, 어느 방·메시지에서, 어디서(`message`/`opener`/`intro`), 어떤 분류로. 서버가 OpenAI Moderation API 결과를 넣는다. 마이그레이션 `012` |
-| `survey_responses` | 불확실성 감소 설문 응답: `user_id`, `match_id`(= 채팅방), `group`(A/B), `phase`(pre/post/followup), `q1`~`q4`(1~5, 단계에 없는 문항은 null, Q1은 원점수), `skipped`, `created_at`. `users."group"`도 이때 추가 (이전 가입자·가상 프로필은 NULL). 마이그레이션 `016` |
+| `survey_responses` | 불확실성 감소 설문 응답: `user_id`, `match_id`(= 채팅방), `phase`(pre/post/followup), `q1`~`q4`(1~5, 단계에 없는 문항은 null, Q1은 원점수), `skipped`, `created_at`. 그룹은 저장하지 않고 매칭의 `chat_rooms.study_group`을 조인해서 본다. 마이그레이션 `017_uncertainty_survey`, `020` |
+| `chat_rooms.study_group` | 설문 실험 그룹: 그 매칭에서 한 행동으로 정해진다. `A` = 토키와 대화 없이 `request_real_chat()`(AI 대화 없음), `B` = 토키에게 먼저 말을 걺(`persona_turns` 0 → 1, AI 대화 있음), NULL = 아직 미정. 성별과 무관. `set_study_group` 트리거가 정하고 한 번 정해지면 바꿀 수 없다. 가입할 때 무작위로 정하던 `users."group"`과 응답에 복사하던 `survey_responses."group"`은 지웠다 (기존 방은 행동으로 채움). 마이그레이션 `020` |
 | `reports` | 신고 사유(정해진 6가지)·내용(300자)·처리 상태. 계정을 지워도 기록은 남는다. 마이그레이션 `004` |
 
 ## DB에서 강제하는 규칙
@@ -73,9 +74,10 @@ erDiagram
 | 키워드 일치도(참고용) 순 추천 | `keyword_match_score()`, `recommend_profiles()` — 취미·가치관 항목이 똑같이 겹치는 수로 세는 예전(라벨) 방식. 서버는 이 점수를 쓰지 않고 카드 문장으로 직접 계산한다 (`backend/src/domain/matching.ts`) |
 | 차단하면 열린 방이 닫힌다 | `blocks_close_rooms` 트리거 |
 | 차단한 사이에는 새 방을 열 수 없고, 서로 추천에 나오지 않는다 | `chat_rooms_forbid_when_blocked` 트리거, `is_blocked()`, `recommend_profiles()` |
-| 설문: initiator만, 첫 3번의 매치만, 그룹 일치, pre는 토키 대화 전, followup은 실제 대화 메시지 10개 이상 | `enforce_survey_rules` 트리거, `survey_match_index()` |
-| 설문: 매치·단계마다 한 번, 단계별 문항만 채움, 건너뛰면 점수 없음, post만 B그룹 가능 | `UNIQUE(user_id, match_id, phase)` + CHECK |
-| 매치별 실제 대화 메시지 수·토키 대화 횟수 조회 | `match_message_counts` 뷰 (`real_message_count`, `persona_turns`) |
+| 설문 그룹은 매칭에서 한 행동으로 (대화 없이 요청 → A, 토키 대화 → B), 한 번 정해지면 그대로 | `set_study_group` 트리거 (`chat_rooms.study_group`). 마이그레이션 `020` |
+| 설문: initiator만(가상 프로필 제외), 첫 3번의 매치만, pre는 실제 대화 요청 전, post는 응답자가 실제 대화에서 직접 보낸 메시지 3개 이상(상대 메시지 제외), followup은 B 매치에서 실제 대화 메시지(두 사람 합) 10개 이상 | `enforce_survey_rules` 트리거, `survey_match_index()` |
+| 설문: 매치·단계마다 한 번, 단계별 문항만 채움, 건너뛰면 점수 없음 | `UNIQUE(user_id, match_id, phase)` + CHECK |
+| 매치별 그룹·실제 대화 메시지 수·토키 대화 횟수 조회 | `match_message_counts` 뷰 (`group` = `study_group`, `initiator_is_mock`, `real_message_count`, `persona_turns`) |
 
 ### 대화 공개 규칙 (`visible_messages`)
 - initiator(상대 토키와 대화한 사람): 방의 모든 메시지를 봅니다.

@@ -73,8 +73,6 @@ export interface UserProfile {
   opener?: string | null;
   /** 상태 메시지(한 줄 소개). 토키를 만들 때 추천 문장이 기본값으로 들어가고, 마이 화면에서 고친다 */
   intro?: string | null;
-  /** 설문 실험 그룹 (가입할 때 50:50 무작위). 이전 데모 데이터는 없음 → 실험 제외, 기존 흐름 */
-  group?: 'A' | 'B' | null;
   createdAt: number;
 }
 
@@ -121,6 +119,11 @@ export interface ChatRoom {
   realStartedAt?: number;
   /** 설문: 내가 연 몇 번째 매칭인지 (0부터, 나간 방도 센다). 처음 3번만 설문을 띄운다 */
   matchIndex?: number;
+  /**
+   * 설문 실험 그룹: 이 매칭에서 한 행동으로 정해진다 (decideStudyGroup, 백엔드 Room.studyGroup과 같다).
+   * A = 토키와 대화 없이 바로 '대화하기'(AI 대화 없음), B = 토키에게 먼저 말을 걺(AI 대화 있음), 없음 = 아직 미정. 성별과 무관
+   */
+  studyGroup?: 'A' | 'B' | null;
 }
 
 export interface Match {

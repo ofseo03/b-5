@@ -24,18 +24,18 @@ export interface AppState {
   demoRequestSeeded: boolean;
   /** 신고 기록 (데모: 이 기기에만 남는다) */
   reports: { targetId: string; roomId: string | null; reason: string; detail: string; createdAt: number }[];
-  /**
-   * 데모: 가입만 하고 아직 토키를 만들지 않은 계정. 가입 뒤 로그인할 수 있게 저장해 둔다.
-   * group: 가입 때 배정한 설문 실험 그룹 (서버처럼 가입 때 한 번만 정한다). 예전에 저장된 계정에는 없다
-   */
-  pendingAccount: { id: string; nickname: string; photo: string; gender: Gender; password: string; group?: 'A' | 'B' } | null;
+  /** 데모: 가입만 하고 아직 토키를 만들지 않은 계정. 가입 뒤 로그인할 수 있게 저장해 둔다 */
+  pendingAccount: { id: string; nickname: string; photo: string; gender: Gender; password: string } | null;
   /** 설문: 지금까지 내가 연 매칭 수 (나간 방도 센다) */
   matchesOpened: number;
   /** 설문 응답 (데모: 이 기기에만 남는다. 점수와 건너뛰기 여부만) */
   surveys: SurveyResponse[];
   /** 설문 관리자 화면용: 나간 방도 실제 대화 메시지 수를 남겨 둔다 */
-  /** 지운 방의 매치 기록 (관리자 통계용). personaTurns가 없는 예전 기록은 0으로 읽는다 */
-  matchLog: { matchId: string; group: 'A' | 'B'; realStarted: boolean; realMessageCount: number; personaTurns: number; createdAt: number }[];
+  /**
+   * 지운 방의 매치 기록 (관리자 통계용). personaTurns가 없는 예전 기록은 0으로 읽는다.
+   * group: 그 매칭에서 한 행동으로 정해진 그룹 (null = 미정). 예전 기록은 가입 때 배정된 그룹이 들어 있다
+   */
+  matchLog: { matchId: string; group: 'A' | 'B' | null; realStarted: boolean; realMessageCount: number; personaTurns: number; createdAt: number }[];
 }
 
 const KEY = 'b-five:v1';

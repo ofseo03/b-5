@@ -15,7 +15,7 @@ const ANSWERS: [string, string][] = [
 ];
 
 async function member() {
-  const api = new LocalApi({ persona: 0, partner: 0, accept: 0 }, { assignGroup: () => 'A' });
+  const api = new LocalApi({ persona: 0, partner: 0, accept: 0 });
   await api.deleteAll();
   await api.signUp('홍길동', '/profiles/M01.webp', '123456', 'male');
   for (const [questionId, text] of ANSWERS) await api.answerOnboarding({ questionId, text });

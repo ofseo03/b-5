@@ -547,65 +547,134 @@ describe('신고 · 차단', () => {
 });
 
 describe('불확실성 감소 설문 (A/B 실험)', () => {
-  /** 그룹을 정해 사용자를 만든다 */
-  async function studyUser(nickname, group) {
-    const id = await newUser(nickname);
-    await db.query('UPDATE users SET "group" = $2 WHERE id = $1', [id, group]);
-    return id;
+  // 그룹은 매칭(chat_rooms.study_group)마다 행동으로 정해진다 (020), 성별과 무관하게 모두 같다:
+  //  A = 토키와 대화 없이 실제 대화를 요청(AI 대화 없음), B = 토키에게 메시지를 보냄(AI 대화 있음), NULL = 아직 미정
+  const answer = (user, match, phase, q = {}, skipped = false) =>
+    db.query(
+      `INSERT INTO survey_responses (user_id, match_id, phase, q1, q2, q3, q4, skipped)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [user, match, phase, q.q1 ?? null, q.q2 ?? null, q.q3 ?? null, q.q4 ?? null, skipped],
+    );
+  const groupOf = async (roomId) => (await db.query('SELECT study_group FROM chat_rooms WHERE id = $1', [roomId])).rows[0].study_group;
+  /** 실제 대화를 시작하고 메시지를 n개 주고받는다 */
+  async function realChat(room, me, partner, n) {
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await db.query('SELECT start_real_chat($1, $2)', [room.id, partner]);
+    for (let i = 0; i < n; i++) await say(room.id, i % 2 ? partner : me, `실제 메시지 ${i + 1}`, 'real');
   }
 
-  const answer = (user, match, group, phase, q = {}, skipped = false) =>
-    db.query(
-      `INSERT INTO survey_responses (user_id, match_id, "group", phase, q1, q2, q3, q4, skipped)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [user, match, group, phase, q.q1 ?? null, q.q2 ?? null, q.q3 ?? null, q.q4 ?? null, skipped],
+  it('사용자 단위 그룹은 없다: 가입할 때 무작위로 나누지 않는다', async () => {
+    const { rows } = await db.query(
+      `SELECT table_name, column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name IN ('users', 'survey_responses') AND column_name = 'group'`,
     );
+    expect(rows).toEqual([]);
+  });
 
-  it('그룹은 A·B만, 이전 가입자는 비어 있다', async () => {
-    const legacy = await newUser('예전가입자');
-    const { rows } = await db.query('SELECT "group" FROM users WHERE id = $1', [legacy]);
-    expect(rows[0].group).toBeNull();
-    await expect(db.query('UPDATE users SET "group" = $2 WHERE id = $1', [legacy, 'C'])).rejects.toThrow();
+  it('토키 대화 없이 바로 요청하면 A, 토키에게 먼저 말을 걸면 B, 그 전에는 미정', async () => {
+    const me = await newUser('설문수달');
+    const direct = await newRoom(me, YOUNGHEE);
+    const toki = await newRoom(me, HONG);
+    expect(await groupOf(toki.id)).toBeNull();
+    expect(await groupOf(direct.id)).toBeNull();
+    // 토키의 첫마디(상대가 써 둔 말)만으로는 정해지지 않는다
+    await personaSays(toki.id, '안녕하세요, 홍길동의 토키예요');
+    expect(await groupOf(toki.id)).toBeNull();
+    await say(toki.id, me, '안녕하세요');
+    expect(await groupOf(toki.id)).toBe('B');
+    await db.query('SELECT request_real_chat($1, $2)', [direct.id, me]);
+    expect(await groupOf(direct.id)).toBe('A');
+  });
+
+  it('성별과 상관없이 같은 규칙이다', async () => {
+    const he = await newUser('설문수달');
+    const she = await newUser('설문토끼');
+    await db.query("UPDATE users SET gender = 'male' WHERE id = $1", [he]);
+    await db.query("UPDATE users SET gender = 'female' WHERE id = $1", [she]);
+    const r1 = await newRoom(he, HONG);
+    const r2 = await newRoom(she, YOUNGHEE);
+    for (const [user, room] of [[he, r1], [she, r2]]) {
+      await answer(user, room.id, 'pre', { q1: 3, q2: 3 });
+      await db.query('SELECT request_real_chat($1, $2)', [room.id, user]);
+      expect(await groupOf(room.id)).toBe('A');
+    }
+  });
+
+  it('한 번 정해진 그룹은 바뀌지 않는다 (A로 요청한 뒤 토키와 이야기해도 A)', async () => {
+    const me = await newUser('설문수달');
+    const room = await newRoom(me, HONG);
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await say(room.id, me, '수락을 기다리는 동안 토키에게');
+    expect(await groupOf(room.id)).toBe('A');
+    await expect(db.query("UPDATE chat_rooms SET study_group = 'B' WHERE id = $1", [room.id])).rejects.toThrow(/fixed once decided/);
+    const b = await newRoom(me, YOUNGHEE);
+    await say(b.id, me, '안녕하세요');
+    await db.query('SELECT request_real_chat($1, $2)', [b.id, me]);
+    expect(await groupOf(b.id)).toBe('B');
   });
 
   it('단계별 문항만 저장하고, 나머지 문항은 NULL이어야 한다', async () => {
-    const me = await studyUser('설문수달', 'A');
+    const me = await newUser('설문수달');
     const room = await newRoom(me, HONG);
     // 사전 설문은 Q1·Q2만: Q3를 채우면 거절
-    await expect(answer(me, room.id, 'A', 'pre', { q1: 4, q2: 2, q3: 3 })).rejects.toThrow();
+    await expect(answer(me, room.id, 'pre', { q1: 4, q2: 2, q3: 3 })).rejects.toThrow();
     // 문항을 빠뜨려도 거절
-    await expect(answer(me, room.id, 'A', 'pre', { q1: 4 })).rejects.toThrow();
+    await expect(answer(me, room.id, 'pre', { q1: 4 })).rejects.toThrow();
     // 점수는 1~5
-    await expect(answer(me, room.id, 'A', 'pre', { q1: 6, q2: 2 })).rejects.toThrow();
-    await answer(me, room.id, 'A', 'pre', { q1: 4, q2: 2 });
+    await expect(answer(me, room.id, 'pre', { q1: 6, q2: 2 })).rejects.toThrow();
+    await answer(me, room.id, 'pre', { q1: 4, q2: 2 });
     // Q1은 원점수 그대로 저장한다 (역코딩은 분석할 때)
     const { rows } = await db.query('SELECT q1, q2, q3, q4, skipped FROM survey_responses WHERE match_id = $1', [room.id]);
     expect(rows[0]).toEqual({ q1: 4, q2: 2, q3: null, q4: null, skipped: false });
   });
 
   it('건너뛰면 점수 없이 skipped만 남고, 같은 단계는 매칭당 한 번만', async () => {
-    const me = await studyUser('설문수달', 'B');
+    const me = await newUser('설문수달');
     const room = await newRoom(me, HONG);
-    await expect(answer(me, room.id, 'B', 'post', { q1: 3 }, true)).rejects.toThrow();
-    await answer(me, room.id, 'B', 'post', {}, true);
-    await expect(answer(me, room.id, 'B', 'post', { q1: 3, q2: 3, q3: 3 })).rejects.toThrow(/survey_responses_user_id_match_id_phase_key|duplicate/);
+    await expect(answer(me, room.id, 'pre', { q1: 3 }, true)).rejects.toThrow();
+    await answer(me, room.id, 'pre', {}, true);
+    await expect(answer(me, room.id, 'pre', { q1: 3, q2: 3 })).rejects.toThrow(/survey_responses_user_id_match_id_phase_key|duplicate/);
   });
 
-  it('B그룹은 사전·후속 설문이 없고, 그룹은 응답자의 그룹과 같아야 한다', async () => {
-    const me = await studyUser('설문수달', 'B');
-    const room = await newRoom(me, HONG);
-    await expect(answer(me, room.id, 'B', 'pre', { q1: 3, q2: 3 })).rejects.toThrow();
-    await expect(answer(me, room.id, 'A', 'post', { q1: 3, q2: 3, q3: 3 })).rejects.toThrow(/not in this study group/);
-    const legacy = await newUser('예전가입자');
-    const room2 = await newRoom(legacy, YOUNGHEE);
-    await expect(answer(legacy, room2.id, 'A', 'post', { q1: 3, q2: 3, q3: 3 })).rejects.toThrow(/not in this study group/);
+  it('사전 설문은 실제 대화를 요청하기 전까지 (토키와 대화했든 안 했든)', async () => {
+    const me = await newUser('설문수달');
+    const toki = await newRoom(me, HONG);
+    await say(toki.id, me, '안녕하세요');
+    // 토키와 대화한 뒤, 요청 전이면 받는다 (B)
+    await answer(me, toki.id, 'pre', { q1: 2, q2: 4 });
+    const direct = await newRoom(me, YOUNGHEE);
+    await db.query('SELECT request_real_chat($1, $2)', [direct.id, me]);
+    await expect(answer(me, direct.id, 'pre', { q1: 2, q2: 4 })).rejects.toThrow(/before the real chat request/);
+  });
+
+  it('사후 설문은 응답자가 실제 대화에서 직접 메시지를 3개 보낸 뒤에만 (상대 메시지는 세지 않는다)', async () => {
+    const me = await newUser('설문수달');
+    const partner = await newUser('설문곰');
+    const room = await newRoom(me, partner);
+    await expect(answer(me, room.id, 'post', { q1: 3, q2: 3, q3: 3 })).rejects.toThrow(/3 real messages from the respondent/);
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await db.query('SELECT start_real_chat($1, $2)', [room.id, partner]);
+    // 상대가 아무리 많이 보내도 내 메시지가 아니면 세지 않는다
+    for (let i = 0; i < 5; i++) await say(room.id, partner, `상대 메시지 ${i + 1}`, 'real');
+    await say(room.id, me, '내 메시지 1', 'real');
+    await say(room.id, me, '내 메시지 2', 'real');
+    await expect(answer(me, room.id, 'post', { q1: 3, q2: 3, q3: 3 })).rejects.toThrow(/3 real messages from the respondent/);
+    await say(room.id, me, '내 메시지 3', 'real');
+    await answer(me, room.id, 'post', { q1: 3, q2: 3, q3: 3 });
+  });
+
+  it('가상 프로필은 설문 대상이 아니다', async () => {
+    const mock = (await db.query('SELECT id FROM users WHERE is_mock LIMIT 1')).rows[0].id;
+    const me = await newUser('설문수달');
+    const room = await newRoom(mock, me);
+    await expect(answer(mock, room.id, 'pre', {}, true)).rejects.toThrow(/mock profiles/);
   });
 
   it('매칭을 연 사람만 답하고, 처음 3번의 매칭에서만 받는다 (닫힌 방도 센다)', async () => {
-    const me = await studyUser('설문수달', 'B');
-    const partner = await studyUser('설문토끼', 'A');
+    const me = await newUser('설문수달');
+    const partner = await newUser('설문토끼');
     const first = await newRoom(partner, me);
-    await expect(answer(me, first.id, 'B', 'post', {}, true)).rejects.toThrow(/only the match initiator/);
+    await expect(answer(me, first.id, 'pre', {}, true)).rejects.toThrow(/only the match initiator/);
 
     const mocks = (await db.query('SELECT id FROM users WHERE is_mock ORDER BY id LIMIT 4')).rows.map((r) => r.id);
     const rooms = [];
@@ -616,44 +685,50 @@ describe('불확실성 감소 설문 (A/B 실험)', () => {
     }
     const idx = (await db.query('SELECT survey_match_index($1) AS i', [rooms[3].id])).rows[0].i;
     expect(idx).toBe(3);
-    await answer(me, rooms[2].id, 'B', 'post', {}, true);
-    await expect(answer(me, rooms[3].id, 'B', 'post', {}, true)).rejects.toThrow(/first 3 matches/);
+    await answer(me, rooms[2].id, 'pre', {}, true);
+    await expect(answer(me, rooms[3].id, 'pre', {}, true)).rejects.toThrow(/first 3 matches/);
   });
 
-  it('사전 설문은 토키 대화 전에만, 후속 설문은 실제 대화 메시지 10개 이상부터', async () => {
-    const me = await studyUser('설문수달', 'A');
-    const partner = await studyUser('설문곰', 'B');
+  it('후속 설문은 B 매칭(토키와 대화)에서, 실제 대화 메시지 10개 이상부터', async () => {
+    const me = await newUser('설문수달');
+    const partner = await newUser('설문곰');
     const room = await newRoom(me, partner);
     await say(room.id, me, '안녕하세요');
-    await expect(answer(me, room.id, 'A', 'pre', { q1: 2, q2: 4 })).rejects.toThrow(/before the toki chat/);
-
-    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
-    await db.query('SELECT start_real_chat($1, $2)', [room.id, partner]);
-    for (let i = 0; i < 9; i++) await say(room.id, i % 2 ? partner : me, `실제 메시지 ${i + 1}`, 'real');
-    await expect(answer(me, room.id, 'A', 'followup', { q4: 4 })).rejects.toThrow(/10 real messages/);
+    await realChat(room, me, partner, 9);
+    await expect(answer(me, room.id, 'followup', { q4: 4 })).rejects.toThrow(/10 real messages/);
     await say(room.id, partner, '실제 메시지 10', 'real');
-    await answer(me, room.id, 'A', 'followup', { q4: 4 });
-    await expect(answer(me, room.id, 'A', 'followup', { q4: 5 })).rejects.toThrow();
+    await answer(me, room.id, 'followup', { q4: 4 });
+    await expect(answer(me, room.id, 'followup', { q4: 5 })).rejects.toThrow();
+
+    // A 매칭(토키 없이 요청)은 토키 소재를 묻는 후속 설문이 없다
+    const other = await newUser('설문토끼');
+    const a = await newRoom(me, other);
+    await realChat(a, me, other, 10);
+    await expect(answer(me, a.id, 'followup', { q4: 4 })).rejects.toThrow(/talked with the toki/);
   });
 
-  it('match_id로 실제 대화 메시지 수를 조회한다 (시스템 안내·토키 대화는 따로 센다)', async () => {
-    const me = await studyUser('설문수달', 'A');
-    const partner = await studyUser('설문곰', 'B');
+  it('match_id로 실제 대화 메시지 수와 매칭 그룹을 조회한다 (시스템 안내·토키 대화는 따로 센다)', async () => {
+    const me = await newUser('설문수달');
+    const partner = await newUser('설문곰');
     const room = await newRoom(me, partner);
     await say(room.id, me, '토키에게 하는 말');
     await personaSays(room.id, '토키의 대답');
-    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
-    await db.query('SELECT start_real_chat($1, $2)', [room.id, partner]);
-    await say(room.id, me, '반가워요', 'real');
-    await say(room.id, partner, '저도요', 'real');
+    await realChat(room, me, partner, 2);
     const { rows } = await db.query('SELECT * FROM match_message_counts WHERE match_id = $1', [room.id]);
-    expect(rows[0]).toMatchObject({ group: 'A', mode: 'real', real_message_count: '2', persona_message_count: '1', persona_turns: 1 });
+    expect(rows[0]).toMatchObject({
+      group: 'B',
+      initiator_is_mock: false,
+      mode: 'real',
+      real_message_count: '2',
+      persona_message_count: '1',
+      persona_turns: 1,
+    });
   });
 
   it('사용자나 대화방을 지우면 설문 응답도 같이 지워진다', async () => {
-    const me = await studyUser('설문수달', 'B');
+    const me = await newUser('설문수달');
     const room = await newRoom(me, HONG);
-    await answer(me, room.id, 'B', 'post', { q1: 1, q2: 5, q3: 4 });
+    await answer(me, room.id, 'pre', { q1: 1, q2: 5 });
     await db.query('DELETE FROM users WHERE id = $1', [me]);
     const { rows } = await db.query('SELECT count(*)::int AS n FROM survey_responses');
     expect(rows[0].n).toBe(0);
