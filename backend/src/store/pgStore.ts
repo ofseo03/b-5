@@ -5,7 +5,7 @@ import { QUESTIONS } from '../domain/questions.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
 import { appendAllToCard, type CardAdditions, type CardSection, type Refinement } from '../domain/refine.js';
 import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
-import type { MatchMessageCount, StudyGroup, SurveyPhase, SurveyResponse } from '../domain/survey.js';
+import type { MatchMessageCount, SurveyPhase, SurveyResponse } from '../domain/survey.js';
 import type { OnboardingDraft, Store } from './store.js';
 
 /**
@@ -27,10 +27,10 @@ export class PgStore implements Store {
     }
   }
 
-  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender, group: StudyGroup | null = null) {
+  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender) {
     const { rows } = await this.q(
-      'INSERT INTO users (nickname, photo, password_hash, gender, "group") VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [nickname, photo, passwordHash, gender, group],
+      'INSERT INTO users (nickname, photo, password_hash, gender) VALUES ($1, $2, $3, $4) RETURNING *',
+      [nickname, photo, passwordHash, gender],
     );
     return toUser(rows[0]);
   }
@@ -61,7 +61,7 @@ export class PgStore implements Store {
     return rows[0] ? toUser(rows[0]) : null;
   }
 
-  // 탈퇴 규칙은 DB 함수 delete_account가 한 트랜잭션으로 처리한다 (마이그레이션 020)
+  // 탈퇴 규칙은 DB 함수 delete_account가 한 트랜잭션으로 처리한다 (마이그레이션 021)
   async deleteUser(id: string) {
     const { rows } = await this.q('SELECT * FROM delete_account($1)', [id]);
     return rows.map(toRoom);
@@ -294,12 +294,8 @@ export class PgStore implements Store {
     await this.q('DELETE FROM swipes WHERE swiper_id = $1 AND NOT liked', [userId]);
   }
 
-  async createRoom(initiatorId: string, partnerId: string, direct = false) {
-    const { rows } = await this.q('INSERT INTO chat_rooms (initiator_id, partner_id, direct) VALUES ($1, $2, $3) RETURNING *', [
-      initiatorId,
-      partnerId,
-      direct,
-    ]);
+  async createRoom(initiatorId: string, partnerId: string) {
+    const { rows } = await this.q('INSERT INTO chat_rooms (initiator_id, partner_id) VALUES ($1, $2) RETURNING *', [initiatorId, partnerId]);
     return toRoom(rows[0]);
   }
 
@@ -421,7 +417,15 @@ export class PgStore implements Store {
     return rows[0]?.i ?? 0;
   }
 
-  async realMessageCount(roomId: string) {
+  async realMessageCount(roomId: string, senderId?: string) {
+    if (senderId !== undefined) {
+      // 그 사람이 실제 대화에서 보낸 메시지만 (사후 설문 기준, DB 트리거와 같은 셈)
+      const { rows } = await this.q<{ n: number }>(
+        `SELECT count(*)::int AS n FROM messages WHERE room_id = $1 AND phase = 'real' AND sender_type = 'user' AND sender_user_id = $2`,
+        [roomId, senderId],
+      );
+      return rows[0]?.n ?? 0;
+    }
     const { rows } = await this.q<{ n: string }>('SELECT real_message_count AS n FROM match_message_counts WHERE match_id = $1', [roomId]);
     return Number(rows[0]?.n ?? 0);
   }
@@ -434,24 +438,26 @@ export class PgStore implements Store {
     return rows.map((r) => r.phase);
   }
 
-  async addSurveyResponse(r: Omit<SurveyResponse, 'createdAt'>) {
+  async addSurveyResponse(r: Omit<SurveyResponse, 'createdAt' | 'group'>) {
+    // 그룹은 저장하지 않는다: 사전 설문은 그룹이 정해지기 전에 받을 수 있으므로 매칭(chat_rooms.study_group)에서 가져온다
     await this.q(
-      `INSERT INTO survey_responses (user_id, match_id, "group", phase, q1, q2, q3, q4, skipped)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [r.userId, r.matchId, r.group, r.phase, r.q1, r.q2, r.q3, r.q4, r.skipped],
+      `INSERT INTO survey_responses (user_id, match_id, phase, q1, q2, q3, q4, skipped)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [r.userId, r.matchId, r.phase, r.q1, r.q2, r.q3, r.q4, r.skipped],
     );
   }
 
   async listSurveyResponses(since: Date | null) {
     const { rows } = await this.q(
-      'SELECT * FROM survey_responses WHERE $1::timestamptz IS NULL OR created_at >= $1 ORDER BY id',
+      `SELECT s.*, c.study_group AS "group" FROM survey_responses s JOIN chat_rooms c ON c.id = s.match_id
+       WHERE $1::timestamptz IS NULL OR s.created_at >= $1 ORDER BY s.id`,
       [since],
     );
     return rows.map(
       (r): SurveyResponse => ({
         userId: r.user_id,
         matchId: r.match_id,
-        group: r.group,
+        group: r.group ?? null,
         phase: r.phase,
         q1: r.q1,
         q2: r.q2,
@@ -466,13 +472,13 @@ export class PgStore implements Store {
   async listMatchMessageCounts(since: Date | null) {
     const { rows } = await this.q(
       `SELECT match_id, "group", mode, real_message_count, persona_turns, created_at FROM match_message_counts
-       WHERE "group" IS NOT NULL AND ($1::timestamptz IS NULL OR created_at >= $1)`,
+       WHERE NOT initiator_is_mock AND ($1::timestamptz IS NULL OR created_at >= $1)`,
       [since],
     );
     return rows.map(
       (r): MatchMessageCount => ({
         matchId: r.match_id,
-        group: r.group,
+        group: r.group ?? null,
         realStarted: r.mode === 'real',
         realMessageCount: Number(r.real_message_count),
         personaTurns: Number(r.persona_turns),
@@ -494,7 +500,6 @@ function toUser(r: any): User {
     animal: r.animal,
     gender: r.gender ?? null,
     photo: r.photo ?? null,
-    group: r.group ?? null,
     isMock: r.is_mock,
     sessionVersion: r.session_version ?? 0,
     createdAt: r.created_at,
@@ -507,9 +512,10 @@ function toRoom(r: any): Room {
     initiatorId: r.initiator_id,
     partnerId: r.partner_id,
     mode: r.mode,
-    direct: r.direct ?? false,
     personaTurns: r.persona_turns,
     realRequestedAt: r.real_requested_at ?? null,
+    // 매칭에서 한 행동으로 DB 트리거(set_study_group)가 정한다
+    studyGroup: r.study_group ?? null,
     realStartedAt: r.real_started_at,
     closedAt: r.closed_at,
     createdAt: r.created_at,

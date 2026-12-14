@@ -14,9 +14,8 @@ import { LoginLimiter } from './loginLimiter.js';
 import type { Moderator } from './moderation.js';
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './password.js';
 import {
-  SURVEY_MATCH_LIMIT,
-  assignStudyGroup,
   dueSurveyPhases,
+  isSurveyEligible,
   normalizeAnswers,
   rangeStart,
   summarizeSurvey,
@@ -132,23 +131,22 @@ export interface ServiceOptions {
   loginWindowMs?: number;
   /** 실제 대화 도배 방지: 10초 안에 보낼 수 있는 메시지 수 (기본 20). 0이면 제한 없음 */
   messageBurstMax?: number;
-  /** 설문 실험 그룹 배정 (테스트용). 없으면 50:50 무작위 */
-  assignGroup?: () => StudyGroup;
 }
 
 /** 설문 상태: 이 매칭에서 지금 띄울 단계 */
 export interface SurveyStatus {
+  /** 이 매칭에서 한 행동으로 정해진 그룹 (A = 대화 없이 바로 요청, B = 토키와 대화, null = 아직 미정) */
   group: StudyGroup | null;
-  /** 이 매칭이 설문 대상인지 (실험 그룹이 있고, 내가 연 처음 3번의 매칭) */
+  /** 이 매칭이 설문 대상인지 (가상 프로필이 아니고, 내가 연 처음 3번의 매칭) */
   eligible: boolean;
   /** 아직 저장하지 않았고 지금 띄울 수 있는 단계 */
   due: SurveyPhase[];
-  /** 실제 대화에서 오간 메시지 수 (후속 설문 기준: 10개) */
+  /** 실제 대화에서 오간 메시지 수 (두 사람 합, 후속 설문 기준: 10개) */
   realMessageCount: number;
+  /** 실제 대화에서 내가 보낸 메시지 수 (사후 설문 기준: 3개) */
+  myRealMessageCount: number;
 }
 
-/** B그룹(비교군) 방에 띄우는 안내: 토키 없이 바로 실제 대화를 요청했다 */
-const DIRECT_NOTICE = '프로필을 보고 바로 실제 대화를 요청했어요. 상대가 수락하면 이 방에서 대화가 시작돼요.';
 /**
  * 토키 대화방을 열 때 본인에게만 띄우는 안내.
  * 대화 내용은 요청 전까지 본인만 보지만, 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배운다 (토키 대화에서 배우기).
@@ -222,9 +220,8 @@ export class BFiveService {
     }
     const passwordHash = await hashPassword(password);
     try {
-      // 설문 실험: 새로 가입하는 사람을 A(토키 먼저)·B(바로 실제 대화)로 50:50 무작위 배정한다
-      const group = (this.options.assignGroup ?? assignStudyGroup)();
-      return await this.store.createUser(name, photo, passwordHash, gender as Gender, group);
+      // 설문 실험 그룹은 가입할 때 정하지 않는다: 매칭마다 토키와 대화했는지로 정해진다 (Room.studyGroup)
+      return await this.store.createUser(name, photo, passwordHash, gender as Gender);
     } catch (err) {
       // 가상 프로필이 쓰는 이름이거나, 같은 이름으로 동시에 가입한 경우 (닉네임 고유 제약)
       if (err instanceof RuleError && /users_nickname_unique|nickname already taken/.test(err.message)) {
@@ -670,11 +667,12 @@ export class BFiveService {
       await record();
       return existing;
     }
+    // 모두 같은 방(토키 단계)으로 시작한다. 토키와 대화할지, 바로 '대화하기'를 누를지는 본인이 정하고
+    // 그 행동으로 설문 실험 그룹이 정해진다 (A = 대화 없이 요청, B = 토키와 대화. Room.studyGroup)
     // 방을 먼저 만들고, 만들어진 뒤에 기록과 횟수를 남긴다 (방을 못 만들면 횟수만 줄고 프로필이 사라지는 일이 없게)
-    const direct = user.group === 'B';
     let room: Room;
     try {
-      room = await this.store.createRoom(user.id, target.id, direct);
+      room = await this.store.createRoom(user.id, target.id);
     } catch (err) {
       // 같은 순간에 상대도 나를 Yes 해서 방이 먼저 생겼거나(room_exists), 그사이 차단됐다(blocked)
       if (err instanceof RuleError && err.code === 'room_exists') throw unavailable();
@@ -682,11 +680,6 @@ export class BFiveService {
       throw err;
     }
     await record();
-    if (direct) {
-      // 설문 실험 B그룹(비교군): 토키 없이 프로필만 보고 같은 방에서 바로 실제 대화를 요청한다
-      await this.store.addMessage({ roomId: room.id, senderType: 'system', phase: 'persona', kind: 'notice', audienceId: user.id, body: DIRECT_NOTICE });
-      return (await this.requestRealChat(user, room.id)).room;
-    }
     await this.store.addMessage({
       roomId: room.id,
       senderType: 'system',
@@ -770,8 +763,6 @@ export class BFiveService {
       if (body.length > PERSONA_MESSAGE_MAX) {
         throw new HttpError(422, 'invalid_message', `AI 토키에게는 한 번에 ${PERSONA_MESSAGE_MAX}자까지 보낼 수 있어요.`);
       }
-      // 바로 요청한 방(B그룹, 비교군)은 토키 없이 실제 대화만 한다
-      if (room.direct || user.group === 'B') throw new HttpError(403, 'toki_unavailable', '상대가 수락하면 이 방에서 실제 대화를 시작할 수 있어요.');
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new HttpError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }
@@ -970,26 +961,33 @@ export class BFiveService {
   /** 이 매칭에서 지금 띄울 설문 단계 */
   async surveyStatus(user: User, roomId: string): Promise<SurveyStatus> {
     const room = await this.requireRoom(user, roomId);
-    const group = user.group ?? null;
     const isInitiator = room.initiatorId === user.id;
-    const [matchIndex, recorded, realMessageCount] = await Promise.all([
+    const [matchIndex, recorded, realMessageCount, myRealMessageCount] = await Promise.all([
       this.store.matchIndex(room.id),
       this.store.listSurveyPhases(user.id, room.id),
       this.store.realMessageCount(room.id),
+      this.store.realMessageCount(room.id, user.id),
     ]);
-    const eligible = Boolean(group) && isInitiator && matchIndex < SURVEY_MATCH_LIMIT;
+    const eligible = isSurveyEligible({ isMock: user.isMock, isInitiator, matchIndex });
     return {
-      group,
+      group: room.studyGroup,
       eligible,
-      due: dueSurveyPhases({ group, matchIndex, isInitiator, recorded, room, realMessageCount }),
+      due: dueSurveyPhases({
+        eligible,
+        recorded,
+        room: { mode: room.mode, studyGroup: room.studyGroup, requested: room.realRequestedAt !== null },
+        realMessageCount,
+        myRealMessageCount,
+      }),
       realMessageCount,
+      myRealMessageCount,
     };
   }
 
   /** 설문 응답(또는 건너뛰기) 저장. 지금 띄울 수 없는 단계면 409 */
   async submitSurvey(user: User, roomId: string, input: SurveyAnswerInput): Promise<SurveyStatus> {
     const status = await this.surveyStatus(user, roomId);
-    if (!status.group || !status.due.includes(input.phase)) {
+    if (!status.due.includes(input.phase)) {
       throw new HttpError(409, 'survey_not_due', '지금은 이 설문에 답할 수 없어요.');
     }
     const normalized = normalizeAnswers(input);
@@ -998,7 +996,6 @@ export class BFiveService {
       await this.store.addSurveyResponse({
         userId: user.id,
         matchId: roomId,
-        group: status.group,
         phase: input.phase,
         ...normalized.scores,
         skipped: input.skipped,
@@ -1086,8 +1083,8 @@ export class BFiveService {
           senderType: 'user',
           senderUserId: other.id,
           phase: 'real',
-          // B그룹(토키 없이 바로 대화)이 연 방이면 토키 이야기를 꺼내지 않는다
-          body: simulatePartnerReply(profile, text, count, room.direct),
+          // 토키와 한 번도 대화하지 않고 바로 요청한 방(A)이면 토키 이야기를 꺼내지 않는다
+          body: simulatePartnerReply(profile, text, count, room.initiatorId === sender.id && room.personaTurns === 0),
         });
         await this.broadcast(room, [m]);
       } catch (err) {

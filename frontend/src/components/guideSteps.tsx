@@ -209,33 +209,6 @@ export const CHAT_REQUEST_STEPS: TourStep[] = [
   },
 ];
 
-/** 토키 대화 없이 프로필만 보고 보낸 요청을 받은 대화방 (바로 요청한 방): 읽어 볼 토키 대화가 없다 */
-export const CHAT_DIRECT_REQUEST_STEPS: TourStep[] = CHAT_REQUEST_STEPS.map((step) =>
-  step.id === 'card'
-    ? {
-        ...step,
-        body: (
-          <p>
-            상대가 내 프로필을 보고 보낸 요청이에요. <b>오른쪽으로 밀면 수락</b>, <b>왼쪽으로 밀면 거절</b>이에요. 둘러보기의
-            Yes/No와 같은 방향이에요.
-          </p>
-        ),
-      }
-    : step,
-);
-
-/** 토키 대화 없이 바로 요청을 보내고 수락을 기다리는 대화방: AI 토키 이야기는 하지 않는다 */
-export const CHAT_DIRECT_WAITING_STEPS: TourStep[] = [
-  {
-    id: 'composer',
-    title: '수락을 기다리는 중이에요',
-    body: <p>프로필을 보고 바로 실제 대화를 요청했어요. 상대가 수락하면 여기에 써서 대화를 시작할 수 있어요.</p>,
-    target: 'chat-composer',
-    optional: true,
-  },
-  ...CHAT_PERSONA_STEPS.filter((step) => ['menu', 'help', 'close', 'back'].includes(step.id)),
-];
-
 /** 실제 상대와 대화하는 방 */
 export const CHAT_REAL_STEPS: TourStep[] = [
   {

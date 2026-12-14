@@ -9,8 +9,6 @@ export interface User {
   animal: AnimalId | null;
   /** 가입할 때 받은 성별. 가상 프로필·이전 가입자는 null */
   gender?: Gender | null;
-  /** 설문 실험 그룹 (가입할 때 50:50 무작위 배정). 이전 가입자·가상 프로필은 null → 실험에서 빼고 기존 흐름 */
-  group?: StudyGroup | null;
   /** 프로필 사진 (사람 캐릭터 이미지 경로, 예: /profiles/M01.webp). 가입할 때 고른다. 없으면(이전 가입자) 동물 캐릭터를 보여 준다 */
   photo?: string | null;
   isMock: boolean;
@@ -34,14 +32,17 @@ export interface Room {
   initiatorId: string;
   partnerId: string;
   mode: 'persona' | 'real';
-  /** 토키 대화 없이 프로필만 보고 바로 실제 대화를 요청한 방 (설문 실험 B그룹). 방을 만들 때 정해지고 바뀌지 않는다 */
-  direct: boolean;
   personaTurns: number;
   /** initiator가 실제 대화를 요청한 시각. partner가 수락하면 실제 대화가 시작된다 */
   realRequestedAt: Date | null;
   realStartedAt: Date | null;
   closedAt: Date | null;
   createdAt: Date;
+  /**
+   * 설문 실험 그룹: 이 매칭에서 한 행동으로 정해진다 (decideStudyGroup).
+   * A = 토키와 대화 없이 바로 실제 대화를 요청, B = 토키에게 먼저 말을 걺, null = 아직 미정 (성별과 무관하게 모두 같은 규칙)
+   */
+  studyGroup: StudyGroup | null;
 }
 
 export interface Message {

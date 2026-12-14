@@ -3,11 +3,9 @@ import { ComposerInput } from '../components/ComposerInput';
 import { ApiError, type Api, type RoomView } from '../api';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import { useSurvey } from '../components/SurveySheet';
-import { FOLLOWUP_MESSAGE_THRESHOLD } from '../lib/survey';
+import { FOLLOWUP_MESSAGE_THRESHOLD, POST_MESSAGE_THRESHOLD, type SurveyPhase } from '../lib/survey';
 import { GuideTour } from '../components/GuideTour';
 import {
-  CHAT_DIRECT_REQUEST_STEPS,
-  CHAT_DIRECT_WAITING_STEPS,
   CHAT_PERSONA_STEPS,
   CHAT_REAL_STEPS,
   CHAT_REQUEST_STEPS,
@@ -39,7 +37,6 @@ export function ChatRoomScreen({
   api,
   roomId,
   myNickname,
-  group = null,
   onBack,
   onClose,
   onLeave,
@@ -48,8 +45,6 @@ export function ChatRoomScreen({
   api: Api;
   roomId: string;
   myNickname: string;
-  /** 설문 실험 그룹. B(비교군)는 토키 없이 실제 대화만. A·없음은 기존 흐름 */
-  group?: 'A' | 'B' | null;
   /** ← 대화방 목록으로 */
   onBack: () => void;
   /** ✕ 대화방을 닫고 원래 화면(프로필 둘러보기)으로 */
@@ -84,10 +79,12 @@ export function ChatRoomScreen({
   const timers = useRef<number[]>([]);
   const isNearBottomRef = useRef(true);
   const forceScrollRef = useRef(true);
-  /** 설문: 사후 설문(실제 대화 요청 직전)과 후속 설문(실제 메시지 10개 이후) */
+  /** 설문: 사전 설문('대화하기' 직전), 사후 설문(내가 보낸 실제 메시지 3개 이후), 후속 설문(실제 메시지 10개 이후) */
   const survey = useSurvey(api);
-  /** 후속 설문을 이 화면에서 이미 물어봤는지 (서버도 매칭당 한 번만 받는다) */
-  const followupAskedRef = useRef(false);
+  /** 사후·후속 설문을 이 화면에서 이미 물어봤는지 (서버도 매칭당 한 번만 받는다) */
+  const askedRef = useRef<Set<SurveyPhase>>(new Set());
+  /** 설문 시트는 한 번에 하나만: 사후 → 후속 순서로 이어서 띄운다 */
+  const surveyQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const later = (fn: () => void, ms: number) => {
     timers.current.push(window.setTimeout(fn, ms));
@@ -197,15 +194,24 @@ export function ChatRoomScreen({
     }
   }, [all.length, pending, awaiting, room?.mode, room?.role]);
 
-  // 후속 설문 (A그룹): 실제 대화에서 메시지가 10개 이상 오가면 한 번 띄운다.
-  // 띄울지 여부(처음 3번의 매칭인지, 이미 답했는지)는 서버가 정한다
+  // 사후 설문: 실제 대화에서 내가 메시지를 3개 이상 보내면 한 번 띄운다 (A·B 모두, 상대 메시지는 세지 않는다).
+  // 후속 설문: 두 사람이 주고받은 메시지가 10개 이상이면 한 번 띄운다.
+  // 띄울지 여부(처음 3번의 매칭인지, 이미 답했는지, 후속은 토키와 대화한 B 매칭인지)는 서버가 정한다
   const realCount = all.filter((m) => m.phase === 'real' && (m.sender === 'me' || m.sender === 'partner')).length;
+  const myRealCount = all.filter((m) => m.phase === 'real' && m.sender === 'me').length;
   useEffect(() => {
-    if (group !== 'A' || room?.mode !== 'real' || room.role !== 'initiator') return;
-    if (followupAskedRef.current || realCount < FOLLOWUP_MESSAGE_THRESHOLD) return;
-    followupAskedRef.current = true;
-    void survey.ask(room.id, 'followup');
-  }, [group, room?.id, room?.mode, room?.role, realCount, survey]);
+    if (room?.mode !== 'real' || room.role !== 'initiator') return;
+    const roomId = room.id;
+    const reached: [SurveyPhase, boolean][] = [
+      ['post', myRealCount >= POST_MESSAGE_THRESHOLD],
+      ['followup', realCount >= FOLLOWUP_MESSAGE_THRESHOLD],
+    ];
+    for (const [phase, ok] of reached) {
+      if (askedRef.current.has(phase) || !ok) continue;
+      askedRef.current.add(phase);
+      surveyQueueRef.current = surveyQueueRef.current.then(() => survey.ask(roomId, phase));
+    }
+  }, [room?.id, room?.mode, room?.role, realCount, myRealCount, survey]);
 
   if (loadError) {
     return (
@@ -246,17 +252,12 @@ export function ChatRoomScreen({
   const requestSent = isPersona && isInitiator && !!room.realRequestedAt;
   /** 상대가 나에게 실제 대화를 요청했고 내 답을 기다리는 중 (partner는 요청받은 방만 볼 수 있고, 대화를 보고 정한다) */
   const requestReceived = isPersona && !isInitiator;
-  /**
-   * 토키 대화 없이 프로필만 보고 바로 요청한 방 (설문 실험 B그룹이 연 방).
-   * 보는 사람의 그룹이 아니라 방에 붙은 값으로 정한다: 요청을 받은 사람이 A그룹이어도 이 방에는 토키 대화가 없다
-   */
-  const isDirect = room.direct ?? (isInitiator && group === 'B');
-  /** 바로 요청을 보내고 상대의 수락을 기다리는 중: 토키와는 대화하지 않는다 */
-  const directWaiting = isPersona && isInitiator && isDirect;
   /** 실제 대화 상대가 테스트용 가상 프로필이면 '실제 상대'라고 부르지 않는다 */
   const realLabel = profile.isMock ? '가상 프로필 (테스트용)' : '실제 상대';
   // 보내는 동안에도 입력창은 잠그지 않는다 (잠그면 휴대폰 키보드가 닫히고, 컴퓨터에서는 입력창 선택이 풀린다)
-  const inputDisabled = (isPersona && !canPersona) || directWaiting || closed;
+  const inputDisabled = (isPersona && !canPersona) || closed;
+  /** 토키에게 한 번이라도 말을 걸었는지. 안 걸고 바로 '대화하기'를 누르면(설문 실험 A) 안내 문구에서 '토키 대화'를 말하지 않는다 */
+  const talkedWithToki = room.personaTurns > 0;
   const messages = all;
   const typing = pending || awaiting !== null;
 
@@ -297,8 +298,10 @@ export function ChatRoomScreen({
 
   const confirmSwitch = async () => {
     setSheet(null);
-    // 사후 설문 (A그룹): 실제 채팅으로 가기 전에. 처음 3번의 매칭이 아니거나 이미 답했으면 바로 간다
-    await survey.ask(room.id, 'post');
+    // 사전 설문: 실제 대화를 요청하기 직전에 모두에게 (토키와 대화했든 안 했든, 성별과 상관없이 같다).
+    // 처음 3번의 매칭이 아니거나 이미 답했으면 바로 간다.
+    // 토키와 한 번도 대화하지 않고 여기까지 오면 이 매칭은 A, 토키와 대화했으면 이미 B로 정해져 있다 (서버가 기록)
+    await survey.ask(room.id, 'pre');
     forceScrollRef.current = true;
     setUnreadBelow(0);
     setPending(true);
@@ -424,14 +427,10 @@ export function ChatRoomScreen({
         open={guideOpen !== null}
         steps={
           guideOpen === 'chat-request'
-            ? isDirect
-              ? CHAT_DIRECT_REQUEST_STEPS
-              : CHAT_REQUEST_STEPS
+            ? CHAT_REQUEST_STEPS
             : guideOpen === 'chat-real'
               ? CHAT_REAL_STEPS
-              : directWaiting
-                ? CHAT_DIRECT_WAITING_STEPS
-                : CHAT_PERSONA_STEPS
+              : CHAT_PERSONA_STEPS
         }
         label="대화방 사용법"
         onClose={() => {
@@ -447,7 +446,7 @@ export function ChatRoomScreen({
         <div className="chat__who">
           <strong>{profile.nickname}</strong>
           <span className="small muted">
-            {requestReceived ? '실제 대화 요청' : isPersona && !directWaiting ? '상대의 AI 토키' : realLabel}
+            {requestReceived ? '실제 대화 요청' : isPersona ? '상대의 AI 토키' : realLabel}
           </span>
         </div>
         <button
@@ -472,12 +471,7 @@ export function ChatRoomScreen({
       </header>
 
       {/* CLAUDE.md: 토키 대화 중 "AI 토키" 배지를 화면에 고정 노출 */}
-      {directWaiting && (
-        <div className="chat__status chat__status--real" role="status">
-          <span className="real-badge">실제 대화 요청 · 수락을 기다리는 중</span>
-        </div>
-      )}
-      {isPersona && !requestReceived && !directWaiting && (
+      {isPersona && !requestReceived && (
         <div className="chat__status chat__status--ai" role="status" data-tour="chat-badge">
           <span className="pill pill--ai">AI 토키</span>
           <span>
@@ -486,18 +480,12 @@ export function ChatRoomScreen({
           </span>
         </div>
       )}
-      {requestReceived &&
-        (isDirect ? (
-          // 바로 요청한 방에는 토키 대화가 없다: '내 AI 토키' 배지를 띄우지 않는다
-          <div className="chat__status chat__status--real" role="status">
-            <span className="real-badge">실제 대화 요청 · 프로필을 보고 보낸 요청이에요</span>
-          </div>
-        ) : (
-          <div className="chat__status chat__status--ai" role="status">
-            <span className="pill pill--ai">내 AI 토키</span>
-            <span>읽어 보고 정해 주세요</span>
-          </div>
-        ))}
+      {requestReceived && (
+        <div className="chat__status chat__status--ai" role="status">
+          <span className="pill pill--ai">내 AI 토키</span>
+          <span>읽어 보고 정해 주세요</span>
+        </div>
+      )}
       {!isPersona && (
         <div className="chat__status chat__status--real" role="status">
           <span className="real-badge">{profile.isMock ? '가상 프로필과 대화 중 · 테스트용 응답이에요' : '실제 상대와 대화 중'}</span>
@@ -548,10 +536,11 @@ export function ChatRoomScreen({
               </span>
             )}
             <div className="chat__list" ref={listRef}>
-              {isDirect ? (
+              {!talkedWithToki ? (
+                // 상대가 토키와 이야기하지 않고 바로 요청했다: '나눈 대화'라고 하지 않는다 (보이는 것은 내 토키의 첫마디뿐)
                 <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
-                  {profile.nickname} 님이 내 프로필을 보고 바로 대화를 요청했어요. 내 AI 토키와 나눈 대화는 없어요.
-                  수락하면 <b>이 채팅방</b>에서 실제 대화가 시작돼요.
+                  {profile.nickname} 님이 내 <b>AI 토키</b>와 이야기하지 않고 바로 대화를 요청했어요. 아래는 내 토키가 건넨
+                  첫마디예요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 시작돼요.
                 </Notice>
               ) : (
                 <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
@@ -629,7 +618,6 @@ export function ChatRoomScreen({
         {closedNotice}
         {syncNotice}
         {isPersona &&
-          !directWaiting &&
           !closed &&
           (requestSent ? (
             <button className="btn btn--talk btn--block" data-tour="chat-talk" onClick={() => setSheet('requested')}>
@@ -669,8 +657,6 @@ export function ChatRoomScreen({
             placeholder={
               closed
                 ? '닫힌 대화방이에요'
-                : directWaiting
-                ? '상대가 수락하면 대화를 시작할 수 있어요'
                 : isPersona
                 ? canPersona
                   ? `AI 토키에게 말 걸기 (남은 ${room.maxPersonaTurns - room.personaTurns}회)`
@@ -697,7 +683,7 @@ export function ChatRoomScreen({
           )}
           {!closed && (
             <>
-              <p className="request-bar__hint">{isDirect ? '옆으로 밀어서 정해 주세요' : '대화를 읽어 보고, 옆으로 밀어서 정해 주세요'}</p>
+              <p className="request-bar__hint">{talkedWithToki ? '대화를 읽어 보고, 옆으로 밀어서 정해 주세요' : '옆으로 밀어서 정해 주세요'}</p>
               <div className="request-bar" data-tour="request-bar">
                 <button className="btn btn--ghost request-bar__btn" onClick={() => openDecision('decline')} disabled={pending}>
                   ← 거절
@@ -748,9 +734,19 @@ export function ChatRoomScreen({
       <Sheet open={sheet === 'switch'} title={`${profile.nickname} 님에게 실제 대화를 요청할까요?`} centerTitle onClose={() => setSheet(null)}>
         {/* CLAUDE.md: AI 토키는 실제 상대와 다를 수 있음 안내 + 실제 대화 전환 시 오프라인 안전 수칙 */}
         <ul className="plain-list">
-          <li>지금까지는 AI 토키와의 대화였어요. 실제 상대는 토키와 다를 수 있어요.</li>
-          <li>새 방이 아닌 이 채팅방에서 이어지며, 지금까지의 토키 대화가 상대에게도 보여요.</li>
-          <li>{profile.nickname} 님이 이 대화를 읽어 보고 수락해야 실제 대화가 시작돼요. 수락 전에는 실제 대화로 넘어가지 않아요.</li>
+          {talkedWithToki ? (
+            <>
+              <li>지금까지는 AI 토키와의 대화였어요. 실제 상대는 토키와 다를 수 있어요.</li>
+              <li>새 방이 아닌 이 채팅방에서 이어지며, 지금까지의 토키 대화가 상대에게도 보여요.</li>
+              <li>{profile.nickname} 님이 이 대화를 읽어 보고 수락해야 실제 대화가 시작돼요. 수락 전에는 실제 대화로 넘어가지 않아요.</li>
+            </>
+          ) : (
+            <>
+              <li>토키와 이야기하지 않고 바로 요청해요. 실제 상대는 AI 토키와 다를 수 있어요.</li>
+              <li>새 방이 아닌 이 채팅방에서 이어져요.</li>
+              <li>{profile.nickname} 님이 수락해야 실제 대화가 시작돼요. 수락 전에는 실제 대화로 넘어가지 않아요.</li>
+            </>
+          )}
         </ul>
         <Notice tone="safe" title="만남 전 안전 수칙">
           <SafetyTipList />
@@ -760,14 +756,18 @@ export function ChatRoomScreen({
             확인했어요, 실제 대화 요청하기
           </button>
           <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
-            아직은 토키와 더 이야기할래요
+            {talkedWithToki ? '아직은 토키와 더 이야기할래요' : '먼저 토키와 이야기해 볼래요'}
           </button>
         </div>
       </Sheet>
 
       <Sheet open={sheet === 'requested'} title="실제 대화를 요청했어요" onClose={() => setSheet(null)}>
         <ul className="plain-list">
-          <li>{profile.nickname} 님이 지금까지의 토키 대화를 읽어 보고 수락할지 정해요.</li>
+          <li>
+            {talkedWithToki
+              ? `${profile.nickname} 님이 지금까지의 토키 대화를 읽어 보고 수락할지 정해요.`
+              : `${profile.nickname} 님이 요청을 보고 수락할지 정해요.`}
+          </li>
           <li>수락하면 이 채팅방에서 실제 대화가 시작돼요.</li>
           <li>기다리는 동안에도 AI 토키와 남은 모의 대화를 이어갈 수 있고, 그 대화도 상대에게 보여요.</li>
           <li>상대가 이번엔 거절하면 이 방은 닫혀요.</li>
@@ -781,14 +781,8 @@ export function ChatRoomScreen({
       <Sheet open={sheet === 'accept'} title="실제 대화를 시작할까요?" centerTitle onClose={() => setSheet(null)}>
         {/* CLAUDE.md: 전환 알림 + 실제 대화 전환 시 오프라인 안전 수칙 */}
         <ul className="plain-list">
-          {isDirect ? (
-            <li>수락하면 새 방이 아닌 이 채팅방에서 {profile.nickname} 님과 실제 대화가 시작돼요.</li>
-          ) : (
-            <>
-              <li>수락하면 새 방이 아닌 이 채팅방에서 {profile.nickname} 님과 실제 대화가 이어져요.</li>
-              <li>지금까지는 내 AI 토키가 대신 이야기했어요. 토키의 말은 실제 나와 다를 수 있어요.</li>
-            </>
-          )}
+          <li>수락하면 새 방이 아닌 이 채팅방에서 {profile.nickname} 님과 실제 대화가 이어져요.</li>
+          <li>지금까지는 내 AI 토키가 대신 이야기했어요. 토키의 말은 실제 나와 다를 수 있어요.</li>
         </ul>
         <Notice tone="safe" title="만남 전 안전 수칙">
           <SafetyTipList />
@@ -799,7 +793,7 @@ export function ChatRoomScreen({
             수락하고 대화 시작
           </button>
           <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
-            {isDirect ? '조금 더 생각해 볼게요' : '조금 더 읽어 볼게요'}
+            조금 더 읽어 볼게요
           </button>
         </div>
       </Sheet>

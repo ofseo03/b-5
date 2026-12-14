@@ -1,7 +1,7 @@
 import type { Answer, Message, NewMessage, NewModerationFlag, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
 import type { CardAdditions, CardSection, Refinement } from '../domain/refine.js';
 import type { Gender, PersonaCard } from '../domain/types.js';
-import type { MatchMessageCount, StudyGroup, SurveyPhase, SurveyResponse } from '../domain/survey.js';
+import type { MatchMessageCount, SurveyPhase, SurveyResponse } from '../domain/survey.js';
 
 /**
  * 저장소 인터페이스.
@@ -21,9 +21,9 @@ export interface OnboardingDraft {
 }
 
 export interface Store {
-  /** 비밀번호 해시를 받아 사용자를 만든다. 닉네임은 고유해야 한다. group은 설문 실험 그룹 (없으면 실험 제외) */
+  /** 비밀번호 해시를 받아 사용자를 만든다. 닉네임은 고유해야 한다 */
   /** 새 가입자: 사람 캐릭터 사진을 고르고 동물 캐릭터는 비워 둔다 */
-  createUser(nickname: string, photo: string, passwordHash: string, gender: Gender, group?: StudyGroup | null): Promise<User>;
+  createUser(nickname: string, photo: string, passwordHash: string, gender: Gender): Promise<User>;
   /** 닉네임(ID)으로 자격 증명 조회. 없으면 null */
   getUserByNickname(nickname: string): Promise<{ user: User; passwordHash: string } | null>;
   getUser(id: string): Promise<User | null>;
@@ -78,8 +78,7 @@ export interface Store {
   /** 넘긴(No) 기록을 지워 다시 볼 수 있게 한다 */
   resetPassed(userId: string): Promise<void>;
 
-  /** direct: 토키 대화 없이 프로필만 보고 바로 요청하는 방 (설문 실험 B그룹) */
-  createRoom(initiatorId: string, partnerId: string, direct?: boolean): Promise<Room>;
+  createRoom(initiatorId: string, partnerId: string): Promise<Room>;
   findOpenRoom(a: string, b: string): Promise<Room | null>;
   getRoom(id: string): Promise<Room | null>;
   listRooms(userId: string): Promise<Room[]>;
@@ -117,17 +116,19 @@ export interface Store {
   /** 이 매칭(대화방)이 initiator가 연 몇 번째 매칭인지 (0부터, 닫힌 방도 센다) */
   matchIndex(roomId: string): Promise<number>;
   /** 실제 대화에서 두 사람이 주고받은 메시지 수 (시스템 안내 제외) */
-  realMessageCount(roomId: string): Promise<number>;
+  /** 실제 대화 메시지 수 (사용자가 보낸 것만). senderId를 주면 그 사람이 보낸 것만 센다 */
+  realMessageCount(roomId: string, senderId?: string): Promise<number>;
   /** 이 사람이 이 매칭에서 이미 저장한(답했거나 건너뛴) 단계 */
   listSurveyPhases(userId: string, matchId: string): Promise<SurveyPhase[]>;
   /**
-   * 설문 응답 저장. 단계당 한 번만 (이미 있으면 survey_duplicate).
-   * DB 트리거와 같은 규칙: initiator만, 처음 3번의 매칭만, 사전은 토키 대화 전, 후속은 실제 메시지 10개 이상.
+   * 설문 응답 저장. 단계당 한 번만 (이미 있으면 survey_duplicate). 그룹은 저장하지 않는다 (매칭의 studyGroup을 쓴다).
+   * DB 트리거와 같은 규칙: initiator만(가상 프로필 제외), 처음 3번의 매칭만, 사전은 실제 대화 요청 전,
+   * 사후는 내가 보낸 실제 메시지 3개 이상, 후속은 B 매칭(토키와 대화)에서 실제 메시지 10개 이상.
    */
-  addSurveyResponse(response: Omit<SurveyResponse, 'createdAt'>): Promise<void>;
-  /** 관리자 통계: since 이후 응답 (null이면 전체) */
+  addSurveyResponse(response: Omit<SurveyResponse, 'createdAt' | 'group'>): Promise<void>;
+  /** 관리자 통계: since 이후 응답 (null이면 전체). group은 그 매칭의 지금 그룹 */
   listSurveyResponses(since: Date | null): Promise<SurveyResponse[]>;
-  /** 관리자 통계: since 이후 만들어진 매칭의 실제 대화 메시지 수 (실험 그룹이 있는 사람이 연 매칭만) */
+  /** 관리자 통계: since 이후 만들어진 매칭의 실제 대화 메시지 수와 그룹 (가상 프로필이 연 매칭은 뺀다) */
   listMatchMessageCounts(since: Date | null): Promise<MatchMessageCount[]>;
 
   close(): Promise<void>;
@@ -136,5 +137,3 @@ export interface Store {
 /** 실제 대화 전환 알림 (DB 함수 start_real_chat과 같은 문구) */
 export const TRANSITION_TEXT =
   '🔔 지금부터 실제 상대와의 대화예요. 위의 AI 토키 대화는 이제 두 사람 모두 볼 수 있어요.';
-/** 토키 대화 없이 바로 요청한 방(direct)의 전환 알림 */
-export const DIRECT_TRANSITION_TEXT = '🔔 지금부터 실제 상대와의 대화예요. 서로 프로필만 보고 시작하는 대화예요.';

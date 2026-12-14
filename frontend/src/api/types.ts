@@ -11,8 +11,6 @@ export interface Me {
   /** 가입할 때 고른 사람 캐릭터 사진 (예: /profiles/F12.webp). 사진이 없는 이전 가입자는 null */
   photo?: string | null;
   gender?: Gender | null;
-  /** 설문 실험 그룹. A: 토키와 먼저 대화, B: 바로 실제 대화. null: 실험 제외(이전 가입자) → A와 같은 흐름 */
-  group?: 'A' | 'B' | null;
 }
 
 export interface PublicProfile {
@@ -60,11 +58,6 @@ export interface RoomView {
   realRequestedAt?: number | null;
   realStartedAt: number | null;
   lastMessage?: ChatMessage | null;
-  /**
-   * 토키 대화 없이 프로필만 보고 바로 실제 대화를 요청한 방 (설문 실험 B그룹이 연 방).
-   * 보는 사람의 그룹이 아니라 방에 붙는 값이라, 요청을 받은 사람 화면도 이 값으로 안내를 고른다
-   */
-  direct?: boolean;
 }
 
 export interface Session {

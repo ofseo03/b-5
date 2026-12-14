@@ -55,7 +55,7 @@ export function ChatList({
     />
   );
 
-  // 마지막 메시지 시각 순. 메시지가 없는 받은 요청(바로 요청한 방)은 요청 시각으로 둔다
+  // 마지막 메시지 시각 순. 보이는 메시지가 없는 받은 요청은 요청 시각으로 둔다
   const activityAt = (r: RoomView) => r.lastMessage?.createdAt ?? r.realRequestedAt ?? r.createdAt;
   const sorted = [...rooms].sort((a, b) => activityAt(b) - activityAt(a));
   const orderKey = sorted.map((r) => r.id).join(',');
@@ -314,7 +314,7 @@ export function ChatList({
           {sorted.map((r, index) => {
             const p = r.partner;
             const last = r.lastMessage;
-            // 받은 요청: 바로 요청한 방처럼 보이는 메시지가 하나도 없어도 요청 시각으로 안 읽음을 띄운다
+            // 받은 요청: 보이는 메시지가 하나도 없어도 요청 시각으로 안 읽음을 띄운다
             const requestAt = r.mode === 'persona' && r.role === 'partner' ? (r.realRequestedAt ?? r.createdAt) : 0;
             const unread =
               Boolean(last && last.sender !== 'me' && last.createdAt > getLastRead(r.id)) ||

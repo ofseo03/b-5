@@ -80,11 +80,11 @@ src/
 | `POST /api/me/refine/question` | 다음 추가 질문 → 진행 상태. 질문은 카드 작성기(LLM)가 지금 카드를 보고 정한다. 답하지 않은 질문이 있으면 그 질문을 다시 준다. 5회를 모두 썼으면 409 `refine_limit` |
 | `POST /api/me/refine/answer` | `{ text }` → 진행 상태. 답변에서 새로 드러난 내용만 카드에 덧붙인다(기존 내용은 그대로). 응답에 카드는 없다. 질문 없이 답하면 409 `refine_no_question` |
 | `GET /api/recommendations` | 키워드 일치도 순 `{ items: [{ profile, score, scoreNote }], daily: { limit, used, remaining } \| null }`. 하루 제한이 있으면 남은 수만큼만. `profile.photo`는 사람 캐릭터 사진 경로(예: `/profiles/M01.webp`), 사진이 없는 이전 가입자는 `null`(동물 캐릭터를 보여 준다) |
-| `POST /api/swipes` | `{ targetId, liked }`. Yes면 토키 대화방 `{ room }` 생성. 방에는 본인 전용 안내와, 상대의 AI 토키가 건네는 첫마디(상대가 써 둔 말, 없으면 기본 인사)가 먼저 들어간다. 오늘 한도를 다 쓰면 429 `daily_limit`. 한 사람의 스와이프는 들어온 순서대로 하나씩 처리한다. 이미 Yes를 누른 프로필에 다시 Yes를 보내면 열려 있는 그 방을 그대로 돌려주고(한도를 다시 쓰지 않음), 그 방이 닫혔으면 409 `already_swiped`. 탈퇴했거나 차단 관계인 프로필은 409 `not_available`. B그룹이 연 방은 `room.direct: true`(토키 대화 없이 바로 요청한 방)이고 첫마디가 들어가지 않는다 |
+| `POST /api/swipes` | `{ targetId, liked }`. Yes면 토키 대화방 `{ room }` 생성. 방에는 본인 전용 안내와, 상대의 AI 토키가 건네는 첫마디(상대가 써 둔 말, 없으면 기본 인사)가 먼저 들어간다. 오늘 한도를 다 쓰면 429 `daily_limit`. 한 사람의 스와이프는 들어온 순서대로 하나씩 처리한다. 이미 Yes를 누른 프로필에 다시 Yes를 보내면 열려 있는 그 방을 그대로 돌려주고(한도를 다시 쓰지 않음), 그 방이 닫혔으면 409 `already_swiped`. 탈퇴했거나 차단 관계인 프로필은 409 `not_available` |
 | `DELETE /api/swipes/passed` | 넘긴(No) 프로필 다시 보기 |
-| `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화를 요청받았거나 시작된 방만 보임). 방의 `partner.isMock`은 상대가 테스트용 가상 프로필인지, `direct`는 토키 대화 없이 바로 요청한 방인지 |
+| `GET /api/rooms` | 내 대화방 목록 (상대는 실제 대화를 요청받았거나 시작된 방만 보임). 방의 `partner.isMock`은 상대가 테스트용 가상 프로필인지 |
 | `GET /api/rooms/:id` | `{ room, messages }` — 공개 규칙을 적용한 메시지 |
-| `POST /api/rooms/:id/messages` | `{ text, phase? }` → 201 `{ room, messages }` (새로 생긴 메시지들). `phase`(`persona`/`real`)는 보내는 화면이 알고 있던 단계로, 그사이 방의 단계가 바뀌었으면(토키에게 쓴 글이 실제 상대에게 가지 않게) 409 `phase_changed`. 모의 대화 8회 초과 409 `persona_turn_limit`. 바로 요청한 방(`direct`)·B그룹은 토키에게 보낼 수 없다(403 `toki_unavailable`). 한 사람이 10초에 20개 넘게 보내면 429 `too_fast`. 길이: AI 토키에게는 1~100자, 실제 대화는 1~300자 (넘으면 422 `invalid_message`). 내용으로 메시지를 막지 않는다 |
+| `POST /api/rooms/:id/messages` | `{ text, phase? }` → 201 `{ room, messages }` (새로 생긴 메시지들). `phase`(`persona`/`real`)는 보내는 화면이 알고 있던 단계로, 그사이 방의 단계가 바뀌었으면(토키에게 쓴 글이 실제 상대에게 가지 않게) 409 `phase_changed`. 모의 대화 8회 초과 409 `persona_turn_limit`. 한 사람이 10초에 20개 넘게 보내면 429 `too_fast`. 길이: AI 토키에게는 1~100자, 실제 대화는 1~300자 (넘으면 422 `invalid_message`). 내용으로 메시지를 막지 않는다 |
 | `POST /api/rooms/:id/switch` | '대화하기' = 실제 대화 **요청** (initiator만) → `{ room, messages, safetyTips }`. `room.realRequestedAt`이 채워지고, 상대 목록에 요청이 나타나며, 상대도 지금까지의 토키 대화를 볼 수 있다. 이 응답의 `room.mode`는 아직 `'persona'`이며, 상대가 수락해야 `'real'`이 된다. 가상 프로필도 바로 넘어가지 않고 잠시 뒤(`mockAcceptDelayMs`, 기본 `mockReplyDelayMs`×2) 수락하며, 그 전에 방을 나가면 수락하지 않는다 |
 | `POST /api/rooms/:id/accept` | 요청을 받은 사람(partner)이 수락 → 같은 방에서 실제 대화 시작 `{ room, messages, safetyTips }`. 요청이 없으면 409 `real_not_requested` |
 | `POST /api/rooms/:id/decline` | partner가 거절 → 204, 방이 닫힌다 (요청한 쪽에는 나간 방과 같게 410) |
@@ -93,9 +93,9 @@ src/
 | `GET /api/blocks` | 내가 차단한 사람 `{ items: [{ profile, blockedAt }] }` (최근 순) |
 | `DELETE /api/blocks/:targetId` | 차단 풀기 → 204. 다시 추천에 나올 수 있다 (상대도 나를 차단했다면 그대로). 닫힌 대화방은 다시 열리지 않는다 |
 | `POST /api/reports` | `{ targetId, roomId?, reason, detail? }` → `{ blocked: true }`. 사유는 `/api/meta`의 `reportReasons`. 신고하면 차단도 된다 |
-| `GET /api/rooms/:id/survey` | 이 방(매치)의 설문 상태 `{ group, matchIndex, due: ['pre'\|'post'\|'followup'], recorded, realMessageCount }`. `due`가 지금 띄울 설문 |
+| `GET /api/rooms/:id/survey` | 이 방(매치)의 설문 상태 `{ group, eligible, due: ['pre'\|'post'\|'followup'], realMessageCount, myRealMessageCount }`. `group`은 이 매칭에서 한 행동으로 정해진 그룹(미정이면 null), `due`가 지금 띄울 설문 |
 | `POST /api/rooms/:id/survey` | `{ phase, skipped?, q1?, q2?, q3?, q4? }` (1~5 정수) → 201 설문 상태. 단계에 없는 문항은 null로 저장. 지금 띄울 단계가 아니면 409 `survey_not_due`, 이미 답했으면 409 `survey_duplicate`, 문항이 빠지거나 남으면 422 `invalid_survey` |
-| `GET /api/admin/survey/summary?range=7d\|30d\|all` | 관리자 모드: 로그인 + `X-Admin-Password`. 집계만 돌려준다: `prePost`, `postByGroup`, `followupQ4`, `messages`(그룹별 평균 실제 대화 메시지 수), `responses`(단계별 응답·건너뛰기 비율), `turnsEffect`(A그룹 post를 토키 대화 횟수 0~8회로 묶은 평균 `buckets`와, 대화 횟수와 세 문항 평균의 피어슨 상관계수 `trend: { r, n }`). 로그인하지 않으면 401, 비밀번호가 틀리면 403 `wrong_admin_password`, 한 사람 15분에 5번(서버 전체 30번) 틀리면 429 `too_many_attempts` |
+| `GET /api/admin/survey/summary?range=7d\|30d\|all` | 관리자 모드: 로그인 + `X-Admin-Password`. 집계만 돌려준다: `choice`(매칭 수: A · B · 미정), `prePost`(그룹별 pre·post), `postByGroup`, `followupQ4`, `messages`(그룹별 평균 실제 대화 메시지 수), `responses`(단계별 응답·건너뛰기 비율), `turnsEffect`(post를 토키 대화 횟수로 묶은 평균 `buckets` — 0회 = A, 1~8회 = B — 와, 대화 횟수와 세 문항 평균의 피어슨 상관계수 `trend: { r, n }`). 로그인하지 않으면 401, 비밀번호가 틀리면 403 `wrong_admin_password`, 한 사람 15분에 5번(서버 전체 30번) 틀리면 429 `too_many_attempts` |
 | `WS /ws?token=` | 서버 → 클라이언트 이벤트: `message`, `room`. 비밀번호를 바꾸거나 탈퇴하면 그 계정의 연결을 4401로 닫는다. 연결이 끊긴 동안의 이벤트는 다시 보내지 않으므로, 클라이언트는 다시 연결되면 목록·대화방을 새로 불러온다 |
 
 메시지 형식: `{ id, roomId, sender: 'me'|'partner'|'persona'|'system', text, phase: 'persona'|'real', kind?, ownerOnly, createdAt }` (보는 사람 기준).
@@ -108,8 +108,8 @@ src/
 - **실제 대화 요청(상대 동의):** '대화하기'는 요청을 보내고, 상대가 수락해야만 같은 방에서 실제 대화가 시작됩니다. 수락 전에 보낸 메시지는 실제 상대가 아니라 토키에게 갑니다. 가상 프로필도 같은 절차(요청 → 잠시 뒤 수락)를 거칩니다. 요청을 받은 상대에게는 방이 목록에 보이고, 수락하기 전에도 지금까지의 토키 대화를 읽을 수 있습니다 (대화를 보고 수락·거절).
 - **처리 순서:** 한 방의 메시지 보내기와 실제 대화 시작, 한 사람의 스와이프는 들어온 순서대로 하나씩 처리합니다 (서버 한 대 기준). AI 토키의 답장을 기다리는 중에 '대화하기'가 들어오면, 그 답장을 저장한 뒤에 넘어갑니다.
 - **공개 규칙:** 실제 대화 요청 전에는 상대에게 방의 존재도, 메시지도 보이지 않습니다. 요청한 뒤에는 같은 방의 토키 대화가 상대에게도 보입니다. 본인 전용 안내는 계속 비공개입니다. REST 응답과 WebSocket 모두 같은 규칙(`domain/visibility.ts`)을 따릅니다.
-- **설문 A/B 실험:** 가입할 때 `group`(A/B)을 50:50으로 정한다 (`/api/me`·가입·로그인 응답의 `user.group`). B그룹은 Yes를 누르면 토키 첫마디 없이 바로 실제 대화를 요청한다 (가상 프로필도 A그룹과 같은 동의 절차로 잠시 뒤 수락). 이 방은 `chat_rooms.direct`로 표시하고, 요청을 받은 사람에게도 '프로필만 보고 요청한 대화'로 안내한다 (전환 알림 문구도 다름 — `store/store.ts`의 `DIRECT_TRANSITION_TEXT`, DB `start_real_chat()`, 프론트 `lib/chatRoom.ts`가 같다). 설문은 initiator만, 첫 3번의 매치에서만, 매치·단계마다 한 번 (`domain/survey.ts`, DB `enforce_survey_rules` 트리거와 같은 규칙).
-- **탈퇴:** 계정 행을 지우지 않고 '삭제됨'으로 표시합니다 (DB `delete_account()`, 마이그레이션 `020`). 상대의 대화 기록·신고·설문 자료가 탈퇴 때문에 사라지지 않게 하기 위해서입니다. 탈퇴한 사람은 추천·차단 목록에 나오지 않습니다.
+- **설문 A/B 실험:** 가입할 때 그룹을 정하지 않는다 (사용자 응답에 `group` 없음). 모두 같은 흐름(토키 방)으로 시작하고, 매칭마다 한 행동으로 `Room.studyGroup`이 정해진다: 토키와 대화 없이 '대화하기'(`/switch`)를 누르면 A(AI 대화 없음), 토키에게 먼저 말을 걸면 B(AI 대화 있음) (`decideStudyGroup`, DB `set_study_group` 트리거). 성별과 상관없이 같은 규칙. pre는 실제 대화 요청 전('대화하기'를 누를 때), post는 실제 대화에서 내가 보낸 메시지 3개 이상(`POST_MESSAGE_THRESHOLD`, 상대 메시지 제외 — 응답의 `myRealMessageCount`), followup은 B 매칭에서 실제 대화 메시지(두 사람 합) 10개 이상. `GET /api/rooms/:id/survey`의 `group`은 그 매칭의 그룹(미정이면 null). 설문은 initiator만(가상 프로필 제외), 첫 3번의 매치에서만, 매치·단계마다 한 번 (`domain/survey.ts`, DB `enforce_survey_rules` 트리거와 같은 규칙).
+- **탈퇴:** 계정 행을 지우지 않고 '삭제됨'으로 표시합니다 (DB `delete_account()`, 마이그레이션 `021`). 상대의 대화 기록·신고·설문 자료가 탈퇴 때문에 사라지지 않게 하기 위해서입니다. 탈퇴한 사람은 추천·차단 목록에 나오지 않습니다.
 - **1:1 전용:** 초대·그룹·위치·공유 API는 없습니다.
 
 ### 토키 카드 작성

@@ -9,7 +9,6 @@ import { deferProfile, orderWithDeferred } from './lib/queue';
 import { clearReadRooms } from './lib/unread';
 import { AdminSurvey } from './screens/AdminSurvey';
 import { Explore } from './screens/Explore';
-import { useSurvey } from './components/SurveySheet';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
 import { PersonaCreate } from './screens/PersonaCreate';
@@ -82,9 +81,6 @@ export default function App() {
   /** '조금 더 고민할게요'로 미룬 프로필 (미룬 순서). 목록을 새로 받아도 맨 뒤에 둔다 */
   const deferredIds = useRef<string[]>([]);
   /** 설문 (불확실성 감소 이론 A/B 실험): 띄울 단계면 바텀시트를 띄우고 끝나면 다음 화면으로 */
-  const survey = useSurvey(api);
-  /** 설문 실험 그룹. A·없음: 토키와 먼저 대화, B: 바로 실제 대화 */
-  const group = session?.user.group ?? null;
 
   /** 계정이 바뀌거나 사라질 때 이전 계정의 목록이 남아 보이지 않게 비운다 */
   const clearLists = () => {
@@ -253,13 +249,8 @@ export default function App() {
       refreshSeq.current++;
       if (!liked) setHasPassed(true);
       setDaily((d) => (d ? { ...d, used: d.used + 1, remaining: Math.max(0, d.remaining - 1) } : d));
-      if (room) {
-        // A그룹: 토키 채팅이 열리기 전에 사전 설문 / B그룹: 실제 채팅방으로 가기 전에 사후 설문
-        // (처음 3번의 매칭이 아니거나 이미 답했으면 띄우지 않고 바로 간다)
-        // 설문을 확인하고 답하는 동안에는 이 카드를 목록에 그대로 둔다: 먼저 빼면 다음 카드가 살아나 그 사이에 또 넘길 수 있다
-        await survey.ask(room.id, group === 'B' ? 'post' : 'pre');
-        setView({ name: 'chat', roomId: room.id });
-      }
+      // 설문은 대화방에서 띄운다 (사전: '대화하기'를 누를 때, 사후·후속: 실제 대화 중)
+      if (room) setView({ name: 'chat', roomId: room.id });
       setQueue((q) => q.filter((x) => x.profile.id !== profileId));
       return true;
     } catch (err) {
@@ -366,7 +357,6 @@ export default function App() {
           api={api}
           roomId={view.roomId}
           myNickname={session.user.nickname}
-          group={group}
           onBack={() => setView({ name: 'main', tab: 'chats' })}
           onClose={() => setView({ name: 'main', tab: 'explore' })}
           onLeave={async () => {
@@ -409,7 +399,6 @@ export default function App() {
               queue={queue}
               rooms={rooms}
               me={session ? { nickname: session.user.nickname, animal: session.user.animal, photo: session.user.photo } : null}
-              group={group}
               onSwipe={handleSwipe}
               onDefer={handleDefer}
               hasPassed={hasPassed}
@@ -487,7 +476,6 @@ export default function App() {
       <ScreenTransition changeKey={view.name} dirOf={viewDirOf}>
         {content}
       </ScreenTransition>
-      {survey.sheet}
     </div>
   );
 }

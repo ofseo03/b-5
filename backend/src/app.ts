@@ -12,7 +12,7 @@ import { REPORT_REASONS } from './domain/report.js';
 import { SAFETY_TIPS } from './domain/safety.js';
 import type { Question } from './domain/types.js';
 import { SCALE_MAX, SCALE_MIN, SURVEY_PHASES, SURVEY_QUESTIONS, SURVEY_RANGES, PHASE_ITEMS, type SurveyRange } from './domain/survey.js';
-import { meDto, messageDto, recommendationDto, roomDto } from './serialize.js';
+import { messageDto, recommendationDto, roomDto, userDto } from './serialize.js';
 import { HttpError, OPENER_MAX, type BFiveService } from './service.js';
 
 type Authed = Request & { user: User };
@@ -172,8 +172,7 @@ export function createApp(
         .object({ nickname: z.string(), photo: z.string().optional(), password: z.string(), gender: z.string().optional() })
         .parse(req.body);
       const user = await service.createUser(body.nickname, body.photo ?? '', body.password, body.gender ?? '');
-      // 가입 응답에는 설문 실험 그룹도 담는다 (meDto)
-      res.status(201).json({ user: meDto(user), token: signer.sign(user.id, user.sessionVersion) });
+      res.status(201).json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
 
@@ -182,7 +181,7 @@ export function createApp(
     wrap(async (req, res) => {
       const body = z.object({ nickname: z.string(), password: z.string() }).parse(req.body);
       const user = await service.login(body.nickname, body.password, req.ip ?? '');
-      res.json({ user: meDto(user), token: signer.sign(user.id, user.sessionVersion) });
+      res.json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
 
@@ -193,7 +192,7 @@ export function createApp(
     wrap(async (req, res) => {
       // 카드 내용은 본인에게 돌려주지 않는다. 만들었는지, 첫마디를 썼는지만 알린다
       const persona = await service.store.getPersona(req.user.id);
-      res.json({ user: meDto(req.user), hasPersona: Boolean(persona), hasOpener: Boolean(persona?.opener) });
+      res.json({ user: userDto(req.user), hasPersona: Boolean(persona), hasOpener: Boolean(persona?.opener) });
     }),
   );
 
