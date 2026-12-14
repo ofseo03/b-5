@@ -173,7 +173,10 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
   },
 ];
 
-/** 실제 대화 요청을 받은 대화방 */
+/**
+ * 실제 대화 요청을 받은 대화방. 화면이 둘이다: 대화를 읽어 보는 화면(밀기·버튼 세 개)과,
+ * 'AI 토키와 대화하기'로 넘어간 화면(요청한 사람의 토키와 대화). 그 화면에 없는 단계는 건너뛴다 (optional)
+ */
 export const CHAT_REQUEST_STEPS: TourStep[] = [
   {
     id: 'card',
@@ -186,25 +189,43 @@ export const CHAT_REQUEST_STEPS: TourStep[] = [
     ),
     target: 'request-card',
     gesture: 'right',
-  },
-  {
-    id: 'buttons',
-    title: '버튼으로도 정할 수 있어요',
-    body: <p>밀기 어렵다면 아래 &lsquo;← 거절&rsquo;, &lsquo;수락 →&rsquo; 버튼을 눌러도 돼요.</p>,
-    target: 'request-bar',
     optional: true,
   },
   {
     id: 'toki',
-    title: '상대의 AI 토키와 이야기해 봐요',
+    title: '상대의 AI 토키와 먼저 이야기해 봐요',
     body: (
       <p>
-        정하기 전에 요청한 상대의 <b>AI 토키</b>에게 말을 걸어 볼 수 있어요. 최대 8번, 한 번에 100자까지예요. 이 대화는 수락하기
-        전까지 상대에게 보이지 않아요. AI 토키는 실제 상대와 다를 수 있고, 내가 쓴 말에서 드러난 내 이야기는 내 토키가
-        배워요.
+        정하기 전에 &lsquo;AI 토키와 대화하기&rsquo;를 누르면 요청한 상대의 <b>AI 토키</b>와 이야기해 볼 수 있어요. 최대 8번, 한
+        번에 100자까지예요. 이 대화는 수락하기 전까지 상대에게 보이지 않아요. AI 토키는 실제 상대와 다를 수 있고, 내가 쓴
+        말에서 드러난 내 이야기는 내 토키가 배워요.
+      </p>
+    ),
+    target: 'request-toki',
+    optional: true,
+  },
+  {
+    id: 'toki-chat',
+    title: '상대의 AI 토키에게 말 걸기',
+    body: (
+      <p>
+        요청한 상대의 <b>AI 토키</b>에게 말을 걸어 보세요. 최대 8번, 한 번에 100자까지예요. 이 대화는 수락하기 전까지
+        상대에게 보이지 않아요. AI 토키는 실제 상대와 다를 수 있고, 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배워요.
       </p>
     ),
     target: 'chat-composer',
+    optional: true,
+  },
+  {
+    id: 'buttons',
+    title: '거절하거나 실제 대화로',
+    body: (
+      <p>
+        &lsquo;거절&rsquo;을 누르면 이 방이 닫혀요. &lsquo;실제 상대와 대화하기&rsquo;를 누르면 수락해서 <b>이 채팅방</b>에서
+        실제 대화가 시작돼요. AI 토키와 이야기하지 않고 바로 눌러도 돼요.
+      </p>
+    ),
+    target: 'request-bar',
     optional: true,
   },
   {

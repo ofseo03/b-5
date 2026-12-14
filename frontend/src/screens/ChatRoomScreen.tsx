@@ -68,6 +68,11 @@ export function ChatRoomScreen({
   /** 메시지를 보내고 답을 기다리는 중 (수락·거절 등 다른 요청과 구분한다) */
   const [sending, setSending] = useState(false);
   const [awaiting, setAwaiting] = useState<null | 'persona' | 'partner'>(null);
+  /**
+   * 요청받은 방에서 'AI 토키와 대화하기'를 눌러 요청한 사람의 토키와 대화하는 화면으로 넘어왔는지.
+   * 이미 토키에게 말을 건 방은 다시 들어와도 그 화면에서 시작한다 (tokiChatting)
+   */
+  const [tokiOpen, setTokiOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<
     null | 'switch' | 'leave' | 'menu' | 'requested' | 'accept' | 'decline' | 'report' | 'block'
@@ -83,8 +88,8 @@ export function ChatRoomScreen({
   const isNearBottomRef = useRef(true);
   const forceScrollRef = useRef(true);
   /**
-   * 새로 온 메시지가 대화 맨 아래에 붙는지. 요청받은 방에서 상대가 내 토키와 이어 가는 대화는
-   * 위쪽 묶음에 들어가므로 '새 메시지' 알림과 답장 대기 표시에 넣지 않는다
+   * 새로 온 메시지가 대화 맨 아래에 붙는지. 요청받은 방에서 요청한 사람의 토키와 대화하는 화면이면,
+   * 상대가 내 토키와 이어 가는 대화는 위쪽 묶음에 들어가므로 '새 메시지' 알림과 답장 대기 표시에 넣지 않는다
    */
   const arrivesBelowRef = useRef<(m: ChatMessage) => boolean>(() => true);
   /** 설문: 사전 설문('대화하기' 직전), 사후 설문(내가 보낸 실제 메시지 3개 이후), 후속 설문(실제 메시지 10개 이후) */
@@ -149,6 +154,7 @@ export function ChatRoomScreen({
       loadedRef.current = false;
       setClosed(false);
       setSyncError(null);
+      setTokiOpen(false);
     };
   }, [roomId]);
 
@@ -193,8 +199,8 @@ export function ChatRoomScreen({
     const el = listRef.current;
     if (!el) return;
     // 받은 요청은 대화를 처음부터 읽어 보도록 맨 위에서 시작한다.
-    // 요청한 사람의 토키에게 말을 건 뒤에는 보통 대화방처럼 새 메시지를 따라 내려간다
-    if (room?.mode === 'persona' && room.role === 'partner' && !room.partnerPersonaTurns && !sending) return;
+    // 요청한 사람의 토키와 대화하는 화면으로 넘어간 뒤에는 보통 대화방처럼 새 메시지를 따라 내려간다
+    if (room?.mode === 'persona' && room.role === 'partner' && !room.partnerPersonaTurns && !tokiOpen && !sending) return;
     if (forceScrollRef.current || isNearBottomRef.current) {
       forceScrollRef.current = false;
       el.scrollTo({
@@ -202,7 +208,7 @@ export function ChatRoomScreen({
         behavior: prefersReducedMotion() ? 'auto' : 'smooth',
       });
     }
-  }, [all.length, pending, sending, awaiting, room?.mode, room?.role, room?.partnerPersonaTurns]);
+  }, [all.length, pending, sending, awaiting, tokiOpen, room?.mode, room?.role, room?.partnerPersonaTurns]);
 
   // 사후 설문: 실제 대화에서 내가 메시지를 3개 이상 보내면 한 번 띄운다 (A·B 모두, 상대 메시지는 세지 않는다).
   // 후속 설문: 두 사람이 주고받은 메시지가 10개 이상이면 한 번 띄운다.
@@ -272,8 +278,17 @@ export function ChatRoomScreen({
    * 정하기 전에 요청한 사람의 AI 토키와 대화해 볼 수 있다
    */
   const requestReceived = isPersona && !isInitiator;
+  /**
+   * 요청받은 방의 두 화면:
+   *  - requestReview: 요청한 사람이 내 토키와 나눈 대화를 읽어 보는 화면 ('AI 토키와 대화하기'·'거절'·'실제 상대와 대화하기')
+   *  - tokiChatting : 'AI 토키와 대화하기'로 넘어온, 요청한 사람의 토키와 대화하는 화면 ('거절'·'실제 상대와 대화하기')
+   */
+  const tokiChatting = requestReceived && (tokiOpen || myTurns > 0);
+  const requestReview = requestReceived && !tokiChatting;
   /** 실제 대화 상대가 테스트용 가상 프로필이면 '실제 상대'라고 부르지 않는다 */
   const realLabel = profile.isMock ? '가상 프로필 (테스트용)' : '실제 상대';
+  /** 요청받은 방에서 수락으로 가는 버튼 (요청한 사람의 '대화하기'와 같은 뜻) */
+  const realTalkLabel = profile.isMock ? '가상 프로필과 대화하기' : '실제 상대와 대화하기';
   // 보내는 동안에도 입력창은 잠그지 않는다 (잠그면 휴대폰 키보드가 닫히고, 컴퓨터에서는 입력창 선택이 풀린다)
   const inputDisabled = (isPersona && !canPersona) || closed;
   /** 말을 건 사람이 토키에게 한 번이라도 말을 걸었는지. 안 걸고 바로 '대화하기'를 누르면(설문 실험 A) 안내 문구에서 '토키 대화'를 말하지 않는다 */
@@ -304,7 +319,7 @@ export function ChatRoomScreen({
       : theirTalk.some((m) => m.sender === 'partner')
         ? `${profile.nickname} 님이 내 AI 토키와 나눈 대화`
         : `내 AI 토키가 ${profile.nickname} 님에게 건넨 첫마디`;
-  arrivesBelowRef.current = (m) => !requestReceived || tokiSideOf(m, role) !== 'theirs';
+  arrivesBelowRef.current = (m) => !tokiChatting || tokiSideOf(m, role) !== 'theirs';
   const bubble = (m: ChatMessage) => (
     <MessageBubble key={m.id} m={m} partnerName={profile.nickname} myName={myNickname} myToki={isMyToki(m, role)} />
   );
@@ -484,6 +499,14 @@ export function ChatRoomScreen({
     setSheet(kind);
   };
 
+  /** 'AI 토키와 대화하기': 같은 방에서 요청한 사람의 AI 토키와 대화하는 화면으로 넘어간다 (보통 대화방처럼 맨 아래에서 시작) */
+  const openToki = () => {
+    forceScrollRef.current = true;
+    isNearBottomRef.current = true;
+    setUnreadBelow(0);
+    setTokiOpen(true);
+  };
+
   // 요청받은 대화 밀기: 가로로 움직일 때만 잡고, 세로 움직임은 대화 스크롤에 맡긴다
   const endDrag = (decide: boolean) => {
     const d = drag.current;
@@ -590,7 +613,7 @@ export function ChatRoomScreen({
         <div className="chat__who">
           <strong>{profile.nickname}</strong>
           <span className="small muted">
-            {requestReceived ? '실제 대화 요청' : isPersona ? '상대의 AI 토키' : realLabel}
+            {requestReview ? '실제 대화 요청' : isPersona ? '상대의 AI 토키' : realLabel}
           </span>
         </div>
         <button
@@ -615,7 +638,13 @@ export function ChatRoomScreen({
       </header>
 
       {/* CLAUDE.md: 토키 대화 중 "AI 토키" 배지를 화면에 고정 노출 */}
-      {isPersona && (
+      {requestReview && (
+        <div className="chat__status chat__status--ai" role="status">
+          <span className="pill pill--ai">내 AI 토키</span>
+          <span>읽어 보고 정해 주세요</span>
+        </div>
+      )}
+      {isPersona && !requestReview && (
         <div className="chat__status chat__status--ai" role="status" data-tour="chat-badge">
           <span className="pill pill--ai">AI 토키</span>
           <span>
@@ -629,7 +658,7 @@ export function ChatRoomScreen({
           <span className="real-badge">{profile.isMock ? '가상 프로필과 대화 중 · 테스트용 응답이에요' : '실제 상대와 대화 중'}</span>
         </div>
       )}
-      {requestReceived && (
+      {requestReview && (
         <div className="chat__body">
           {/* 대화를 보고 정한다: 오른쪽으로 밀면 수락, 왼쪽으로 밀면 거절 (둘러보기의 Yes/No와 같은 방향) */}
           <div
@@ -686,24 +715,25 @@ export function ChatRoomScreen({
                 // 상대가 토키와 이야기하지 않고 바로 요청했다: '나눈 대화'라고 하지 않는다 (보이는 것은 내 토키의 첫마디뿐)
                 <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
                   {profile.nickname} 님이 내 <b>AI 토키</b>와 이야기하지 않고 바로 대화를 요청했어요. 아래는 내 토키가 건넨
-                  첫마디예요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 시작돼요. 정하기 전에 {profile.nickname} 님의{' '}
-                  <b>AI 토키</b>와 이야기해 볼 수도 있어요.
+                  첫마디예요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 시작돼요. 정하기 전에 아래{' '}
+                  <b>AI 토키와 대화하기</b>로 {profile.nickname} 님의 AI 토키와 먼저 이야기해 볼 수도 있어요.
                 </Notice>
               ) : (
                 <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
                   {profile.nickname} 님이 나의 <b>AI 토키</b>와 나눈 대화예요. AI 토키의 말은 실제 내 생각과 다를
-                  수 있어요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 이어져요. 정하기 전에 {profile.nickname} 님의{' '}
-                  <b>AI 토키</b>와 이야기해 볼 수도 있어요.
+                  수 있어요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 이어져요. 정하기 전에 아래{' '}
+                  <b>AI 토키와 대화하기</b>로 {profile.nickname} 님의 AI 토키와 먼저 이야기해 볼 수도 있어요.
                 </Notice>
               )}
-              {messageList}
+              {/* 이 화면에서는 읽어 볼 대화(상대가 내 토키와 나눈 대화)만 보여 준다. 요청한 사람의 토키와 나눈 대화는 다음 화면에서 */}
+              {theirTalk.map(bubble)}
             </div>
           </div>
           {jumpButton}
         </div>
       )}
 
-      {!requestReceived && (
+      {!requestReview && (
       <div className="chat__body">
         <div
           className="chat__list"
@@ -722,13 +752,23 @@ export function ChatRoomScreen({
 
       )}
 
-      {!requestReceived && (
+      {!requestReview && (
       <footer className="chat__footer">
         {closedNotice}
         {syncNotice}
         {isPersona &&
           !closed &&
-          (requestSent ? (
+          (requestReceived ? (
+            // 요청한 사람의 AI 토키와 대화하는 화면: 여기서도 언제든 거절하거나 실제 대화로 넘어갈 수 있다
+            <div className="request-bar" data-tour="request-bar">
+              <button className="btn btn--ghost request-bar__btn" onClick={() => openDecision('decline')} disabled={pending}>
+                거절
+              </button>
+              <button className="btn btn--talk request-bar__btn request-bar__btn--wide" onClick={() => openDecision('accept')} disabled={pending}>
+                {realTalkLabel}
+              </button>
+            </div>
+          ) : requestSent ? (
             <button className="btn btn--talk btn--block" data-tour="chat-talk" onClick={() => setSheet('requested')}>
               요청 보냄 · 상대의 수락을 기다리는 중
             </button>
@@ -746,19 +786,23 @@ export function ChatRoomScreen({
       </footer>
       )}
 
-      {requestReceived && (
+      {requestReview && (
         <footer className="chat__footer">
           {closedNotice}
           {syncNotice}
           {!closed && (
             <>
-              <p className="request-bar__hint">{talkedWithToki ? '대화를 읽어 보고, 옆으로 밀어서 정해 주세요' : '옆으로 밀어서 정해 주세요'}</p>
+              <p className="request-bar__hint">{talkedWithToki ? '대화를 읽어 보고, 옆으로 밀거나 버튼으로 정해 주세요' : '옆으로 밀거나 버튼으로 정해 주세요'}</p>
+              {/* 정하기 전에 요청한 사람의 AI 토키와 이야기해 볼 수 있다 (최대 8회, 수락 전까지 나만 본다). 하지 않고 바로 정해도 된다 */}
+              <button className="btn btn--primary btn--block" data-tour="request-toki" onClick={openToki} disabled={pending}>
+                AI 토키와 대화하기
+              </button>
               <div className="request-bar" data-tour="request-bar">
                 <button className="btn btn--ghost request-bar__btn" onClick={() => openDecision('decline')} disabled={pending}>
                   ← 거절
                 </button>
-                <button className="btn btn--primary request-bar__btn" onClick={() => openDecision('accept')} disabled={pending}>
-                  수락 →
+                <button className="btn btn--talk request-bar__btn request-bar__btn--wide" onClick={() => openDecision('accept')} disabled={pending}>
+                  {realTalkLabel} →
                 </button>
               </div>
             </>
@@ -768,8 +812,6 @@ export function ChatRoomScreen({
               {error}
             </p>
           )}
-          {/* 정하기 전에 요청한 사람의 AI 토키와 이야기해 볼 수 있다 (최대 8회, 수락 전까지 나만 본다) */}
-          {composer}
         </footer>
       )}
 

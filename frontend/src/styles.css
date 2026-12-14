@@ -2914,6 +2914,10 @@ html:not([data-appearance='light']) .theme-toggle__icon--moon {
   flex: 1;
   min-height: 48px;
 }
+/* 글이 긴 '실제 상대와 대화하기'는 '거절'보다 넓게 */
+.request-bar__btn--wide {
+  flex: 2.2;
+}
 .request-bar__hint {
   margin: 0;
   text-align: center;
