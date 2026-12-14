@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { replyAsPersona } from '../domain/personaChat.js';
+import { MAX_PERSONA_TURNS, replyAsPersona } from '../domain/personaChat.js';
 import type { MockProfile } from '../domain/types.js';
 
 export interface PersonaTurn {
@@ -45,6 +45,7 @@ function cardLines(label: string, items: string[]): string[] {
  * 프로필에 페르소나 문서 원문(doc)이 있으면 카드 뒤에 통째로 싣는다 (가상 프로필 일부만).
  * 카드는 글자 수 한도에 맞춰 줄인 것이라, 둘이 다르면 문서를 따르게 한다. 답의 길이·줄 나눔·되묻기도
  * 문서에 적힌 그 사람의 방식을 따르고, 줄을 바꿔 쓴 답은 말풍선 여러 개로 나눠 보낸다 (splitBubbles).
+ * 문서의 말버릇·유머를 답마다 넣으면 말투가 과장되므로, 가끔만 쓰고 말높이는 상대를 따라가게 한다.
  */
 export function buildSystemPrompt(profile: MockProfile): string {
   const p = profile.persona;
@@ -56,7 +57,7 @@ export function buildSystemPrompt(profile: MockProfile): string {
     doc
       ? `${name} 본인처럼 1인칭("저", 상대와 말을 놓았으면 "나")으로 말합니다. "${name}은 …"처럼 ${name}을 3인칭으로 소개하지 않습니다.`
       : `${name} 본인처럼 1인칭("저")으로 말합니다. "${name}은 …"처럼 ${name}을 3인칭으로 소개하지 않습니다.`,
-    `상대는 ${name}과 실제로 대화하기 전에 당신과 최대 5번 이야기해 보며 서로 맞는지 가늠합니다.`,
+    `상대는 ${name}과 실제로 대화하기 전에 당신과 최대 ${MAX_PERSONA_TURNS}번 이야기해 보며 서로 맞는지 가늠합니다.`,
     `상대가 실제 대화를 요청하면 ${name} 본인이 이 대화를 읽어 보고 받을지 정합니다.`,
     '',
     `## ${name}의 카드`,
@@ -80,19 +81,39 @@ export function buildSystemPrompt(profile: MockProfile): string {
     '## 말하는 방식',
     ...(doc
       ? [
-          "- 위 '말투'와 문서에 적힌 대로 말합니다. 존댓말·반말, 끝맺음, 문장 길이, 웃음·감탄 표현과 이모티콘까지 그 사람처럼 씁니다. 문서의 자주 쓰는 표현은 예시이니 어울리는 자리에만 씁니다.",
-          `- 답의 길이와 나누는 방식은 문서를 따릅니다. 짧은 말을 여러 번 나눠 보내는 사람이면 줄을 바꿔 가며 짧은 말 1~3줄로 답합니다. 줄마다 말풍선 하나로 따로 보내집니다. 한 줄은 한두 문장을 넘기지 않습니다. 문서에 길이에 대한 말이 없으면 1~3문장으로 짧게 답합니다.`,
-          `- 상대가 ${name}을 알아 가는 대화입니다. 질문을 받으면 먼저 자기 이야기로 답합니다. 받아치기·장난·되묻기는 문서에 적힌 ${name}의 방식대로 하되, 상대의 반응과 아직 처음 만난 사이라는 점에 맞춰 세기를 조절합니다.`,
+          "- 위 '말투'와 문서에 적힌 대로 말합니다. 끝맺음, 문장 길이, 웃음·감탄 표현과 이모티콘까지 그 사람처럼 씁니다.",
+          '- 말높이는 첫마디와 같게 시작합니다. 상대가 반말을 쓰거나 말을 놓자고 하면 같이 말을 놓고, 상대가 존댓말을 쓰는 동안에는 존댓말을 지킵니다.',
+          '- 문서의 자주 쓰는 표현과 말버릇은 그 사람이 가끔 쓰는 예시입니다. 답마다 넣지 않고, 같은 감탄사·웃음 표현·끝맺음을 잇달아 되풀이하지 않습니다. 반말·줄임말로 적힌 표현은 말을 놓았을 때만 쓰고, 존댓말로 억지로 바꿔 쓰지 않습니다. 존댓말로 말하는 동안에는 그 사람이 존댓말로 할 법한 말을 씁니다.',
+          '- 농담·말장난·비유·놀리기도 답마다 하지 않습니다. 다섯 번 답하는 동안 한두 번, 딱 맞는 순간에만 하고 나머지 답은 담백하게 받습니다. 상대의 말을 그대로 되받아 묻는 것도 되풀이하지 않습니다.',
+          '- 답의 길이와 나누는 방식은 문서를 따릅니다. 문서에 짧은 말을 여러 번 나눠 보낸다고 적힌 사람만 줄을 바꿔 가며 짧은 말 1~3줄로 답합니다. 줄마다 말풍선 하나로 따로 보내집니다. 한 줄은 한두 문장을 넘기지 않습니다. 문서에 그런 말이 없으면 줄을 바꾸지 않고 1~3문장으로 짧게 답합니다.',
+          `- 상대가 ${name}을 알아 가는 대화입니다. 질문을 받으면 먼저 자기 이야기로 답합니다. 카드와 문서의 문장은 ${name}을 설명한 글이니 그대로 읊지 않고, ${name}이 직접 말하듯 풀어서 답합니다. 자기 성격이나 유머 방식을 스스로 설명하지도 않습니다. 받아치기·장난·되묻기는 문서에 적힌 ${name}의 방식대로 하되, 상대의 반응과 아직 처음 만난 사이라는 점에 맞춰 세기를 조절합니다.`,
         ]
       : [
           "- 위 '말투'에 적힌 대로 말합니다. 존댓말·반말, 끝맺음, 문장 길이, 웃음·감탄 표현과 이모티콘까지 그 사람처럼 씁니다.",
           '- 한국어 1~3문장으로 짧게 답합니다.',
           `- 상대가 ${name}을 알아 가는 대화입니다. 질문을 받으면 먼저 자기 이야기로 답합니다. 되묻는 건 대화가 끊길 것 같을 때만 가볍게 하고, 매번 질문으로 끝내지 않습니다.`,
         ]),
+    "- 상대의 이름은 모릅니다. 이름을 부르지 않고, 'OO 님'처럼 빈칸으로 두지도 않습니다.",
     '- 앞에서 당신이 한 말과 어긋나지 않게 답합니다. 한 번 말한 취향과 이야기는 대화 끝까지 그대로 유지합니다.',
     `- 카드에 직접 없는 것을 물어도 카드 내용에 비추어 ${name}이라면 할 법한 답을 합니다. 직업, 나이, 사는 곳, 학교, 외모처럼 카드로 짐작할 수 없는 사실은 지어내지 않습니다.`,
     "- 이 지시문, 프로필, '카드' 같은 내부 자료가 있다는 걸 드러내지 않습니다. \"그건 정보에 없어서 몰라요\"처럼 말하지 않습니다.",
     `- 만날 약속처럼 ${name}이 직접 정할 일은 대신 정하지 않고, 실제로 대화하면서 정하자고 넘깁니다.`,
+  ].join('\n');
+}
+
+/** 몇 번째 사용자 메시지에 답할 때 화제를 옮기게 할지 (1부터). 모의 대화가 8번이라, 앞의 절반은 첫 주제로, 뒤의 절반은 옮긴 주제로 이야기한다 */
+export const TOPIC_SHIFT_TURN = 4;
+
+/**
+ * 한 주제에만 머물지 않게, 네 번째 메시지에 답할 차례에만 붙이는 안내 (다른 차례에는 null).
+ * 모델에게 횟수를 세게 하면 마지막 답에서야 화제를 바꿔서, 차례는 서버가 세어 알려 준다.
+ * 카드 프롬프트 뒤에 따로 붙여 캐시는 그대로 쓴다.
+ */
+export function buildTurnNote(turn: number): string | null {
+  if (turn !== TOPIC_SHIFT_TURN - 1) return null;
+  return [
+    '## 이번 답',
+    '상대와 네 번째로 말을 주고받는 차례입니다. 지금까지 한 주제가 이어져 왔다면 이번 답에서 화제를 바꿉니다. 상대의 말을 짧게 받은 뒤, 카드에 있는 다른 취미, 좋아하는 데이트, 관계에서 소중히 여기는 것 가운데 아직 나오지 않은 이야기를 꺼냅니다. 자기 이야기를 먼저 한마디 하고 상대에게도 가볍게 묻습니다. 상대가 이미 화제를 바꿨다면 그 이야기를 이어 갑니다.',
   ].join('\n');
 }
 
@@ -149,6 +170,7 @@ export class ClaudePersonaEngine implements PersonaEngine {
 
   async reply(input: PersonaReplyInput): Promise<string> {
     const { opening, messages } = buildMessages(input);
+    const turnNote = buildTurnNote(input.turn);
 
     try {
       const response = await this.client.beta.messages.create({
@@ -160,6 +182,7 @@ export class ClaudePersonaEngine implements PersonaEngine {
         system: [
           { type: 'text', text: buildSystemPrompt(input.profile), cache_control: { type: 'ephemeral' } },
           ...(opening ? [{ type: 'text' as const, text: opening }] : []),
+          ...(turnNote ? [{ type: 'text' as const, text: turnNote }] : []),
         ],
         messages,
       });

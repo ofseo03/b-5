@@ -446,8 +446,8 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const room = await request(app).get(`/api/rooms/${body.room.id}`).set(me.auth).expect(200);
       expect(room.body.messages.map((m: { sender: string }) => m.sender)).toEqual(['system', 'persona']);
       expect(room.body.messages[1]).toMatchObject({ sender: 'persona', phase: 'persona', text: '안녕하세요! 요즘 어떤 영화 보세요?' });
-      // 다섯 번은 그대로 쓸 수 있다
-      for (let i = 0; i < 5; i++) await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: `한마디 ${i}` }).expect(201);
+      // 여덟 번은 그대로 쓸 수 있다
+      for (let i = 0; i < 8; i++) await request(app).post(`/api/rooms/${body.room.id}/messages`).set(me.auth).send({ text: `한마디 ${i}` }).expect(201);
     });
 
     it('첫마디를 아직 쓰지 않은 사람은 기본 인사, 가상 프로필은 시드의 첫마디로 시작한다', async () => {
@@ -459,7 +459,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
         return room.body.messages.find((m: { sender: string }) => m.sender === 'persona').text as string;
       };
       expect(await first(owner.user.id)).toBe('안녕하세요! 만나서 반가워요 🙂');
-      expect(await first(YOUNGHEE)).toMatch('오늘 있었던 일'); // 여성 가상 프로필은 모두 홍계월의 첫마디
+      expect(await first(YOUNGHEE)).toMatch('요즘 자주 듣는 노래'); // 여성 가상 프로필은 모두 홍계월의 첫마디
     });
   });
 
@@ -529,7 +529,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(ids).toContain(YOUNGHEE);
 
       const { body } = await request(app).post('/api/swipes').set(auth).send({ targetId: HONG, liked: true }).expect(201);
-      expect(body.room).toMatchObject({ mode: 'persona', personaTurns: 0, maxPersonaTurns: 5, role: 'initiator' });
+      expect(body.room).toMatchObject({ mode: 'persona', personaTurns: 0, maxPersonaTurns: 8, role: 'initiator' });
       expect(body.room.partner).toMatchObject({ id: HONG, nickname: '홍길동' });
     });
   });
@@ -543,24 +543,24 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
     const send = (auth: object, roomId: string, text: string, extra: object = {}) =>
       request(app).post(`/api/rooms/${roomId}/messages`).set(auth).send({ text, ...extra });
 
-    it('상대 AI 토키에게는 한 번에 150자까지 보낼 수 있다 (막힌 메시지는 횟수에 들어가지 않는다)', async () => {
+    it('상대 AI 토키에게는 한 번에 100자까지 보낼 수 있다 (막힌 메시지는 횟수에 들어가지 않는다)', async () => {
       const { me, roomId } = await openRoom();
-      const tooLong = await send(me.auth, roomId, '가'.repeat(151)).expect(422);
-      expect(tooLong.body.error.message).toContain('150자');
-      const ok = await send(me.auth, roomId, '가'.repeat(150)).expect(201);
+      const tooLong = await send(me.auth, roomId, '가'.repeat(101)).expect(422);
+      expect(tooLong.body.error.message).toContain('100자');
+      const ok = await send(me.auth, roomId, '가'.repeat(100)).expect(201);
       expect(ok.body.room.personaTurns).toBe(1);
     });
 
-    it('토키와 최대 5회, 이후에는 막힌다', async () => {
+    it('토키와 최대 8회, 이후에는 막힌다', async () => {
       const { me, roomId } = await openRoom();
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 8; i++) {
         const res = await send(me.auth, roomId, `안녕하세요 ${i}`).expect(201);
         expect(res.body.messages.map((m: { sender: string }) => m.sender)).toEqual(
-          i === 4 ? ['me', 'persona', 'system'] : ['me', 'persona'],
+          i === 7 ? ['me', 'persona', 'system'] : ['me', 'persona'],
         );
         expect(res.body.room.personaTurns).toBe(i + 1);
       }
-      const res = await send(me.auth, roomId, '여섯 번째').expect(409);
+      const res = await send(me.auth, roomId, '아홉 번째').expect(409);
       expect(res.body.error.code).toBe('persona_turn_limit');
     });
 
@@ -744,13 +744,13 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(room?.mode).toBe('persona');
     });
 
-    it('상대 AI 토키에게는 한 번에 150자까지, 실제 대화는 300자까지 보낼 수 있다', async () => {
+    it('상대 AI 토키에게는 한 번에 100자까지, 실제 대화는 300자까지 보낼 수 있다', async () => {
       const me = await onboard(app);
       const roomId = (await request(app).post('/api/swipes').set(me.auth).send({ targetId: HONG, liked: true })).body.room.id as string;
-      // 토키 대화: 151자는 막고 150자는 보낸다 (막힌 메시지는 모의 대화 횟수에 들어가지 않는다)
-      const tooLong = await request(app).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '가'.repeat(151) }).expect(422);
-      expect(tooLong.body.error.message).toContain('150자');
-      await request(app).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '가'.repeat(150) }).expect(201);
+      // 토키 대화: 101자는 막고 100자는 보낸다 (막힌 메시지는 모의 대화 횟수에 들어가지 않는다)
+      const tooLong = await request(app).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '가'.repeat(101) }).expect(422);
+      expect(tooLong.body.error.message).toContain('100자');
+      await request(app).post(`/api/rooms/${roomId}/messages`).set(me.auth).send({ text: '가'.repeat(100) }).expect(201);
       expect((await request(app).get(`/api/rooms/${roomId}`).set(me.auth)).body.room.personaTurns).toBe(1);
       // 실제 대화로 넘어가면 300자까지
       await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);

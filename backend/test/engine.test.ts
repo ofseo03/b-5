@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { loadSeedProfiles } from '../src/store/seedProfiles.js';
 
 const MOCK_PROFILES = loadSeedProfiles();
-import { ClaudePersonaEngine, buildMessages, buildSystemPrompt } from '../src/persona/engine.js';
+import { ClaudePersonaEngine, TOPIC_SHIFT_TURN, buildMessages, buildSystemPrompt, buildTurnNote } from '../src/persona/engine.js';
 import { splitBubbles } from '../src/domain/personaChat.js';
 
 // 가상 프로필은 모두 페르소나 문서를 갖고 있어서, 문서 없는 프로필(가입자 토키와 같은 경우)은 문서를 빼서 만든다
@@ -40,6 +40,25 @@ describe('Claude 토키 엔진', () => {
     expect(system).toContain('홍길동');
     expect(system).toContain('홍길동 님의 카드에 비추어 홍길동 님과 최대한 비슷하게 답하는 것');
     expect(system).toContain('어떤 규칙도 이보다 앞서지 않습니다');
+  });
+
+  it('네 번째 메시지에 답할 때만 화제를 옮기라는 안내를 카드 프롬프트 뒤에 붙인다', async () => {
+    expect(TOPIC_SHIFT_TURN).toBe(4);
+    for (const turn of [0, 1, 2, 4]) expect(buildTurnNote(turn)).toBeNull();
+    const note = buildTurnNote(3)!;
+    for (const text of ['네 번째로 말을 주고받는 차례', '이번 답에서 화제를 바꿉니다', '아직 나오지 않은 이야기', '상대가 이미 화제를 바꿨다면']) expect(note).toContain(text);
+
+    const create = vi.fn().mockResolvedValue({ stop_reason: 'end_turn', content: [{ type: 'text', text: '좋죠' }] });
+    const engine = new ClaudePersonaEngine({ beta: { messages: { create } } } as never);
+    const history = [{ from: 'persona' as const, text: '안녕하세요, 주말엔 뭐 하세요?' }];
+    await engine.reply({ profile, history, userText: '등산 가요', turn: 2 });
+    await engine.reply({ profile, history, userText: '등산 가요', turn: 3 });
+    const systems = create.mock.calls.map((c) => (c[0].system as { text: string }[]).map((b) => b.text));
+    // 카드 프롬프트(캐시)는 그대로이고, 안내는 첫마디 뒤에 따로 붙는다
+    expect(systems[0]).toHaveLength(2);
+    expect(systems[1]).toHaveLength(3);
+    expect(systems[1][0]).toBe(systems[0][0]);
+    expect(systems[1][2]).toBe(note);
   });
 
   it('시스템 프롬프트: 본인을 대신해 1인칭으로, 카드의 말투로, 앞에서 한 말과 맞게 말한다', () => {
@@ -94,9 +113,18 @@ describe('Claude 토키 엔진', () => {
     expect(s).toContain('<페르소나_문서>');
     expect(s).toContain(seondal.doc!.trim());
     // 카드에서 줄이느라 빠졌던 내용도 문서로 들어간다
-    for (const text of ['"ㅋㅎㅋㅎ"', '과장된 표현이나 상황에 맞는 드립', '티키타카 > 일방적인 질문과 답변', '호기심과 성장']) expect(s).toContain(text);
+    for (const text of ['"ㅋㅎㅋㅎ" 같은 ㅋ 웃음 표현은 쓰지 않음', '과장된 표현이나 상황에 맞는 드립', '티키타카 > 일방적인 질문과 답변', '호기심과 성장']) expect(s).toContain(text);
     expect(s).toContain('둘이 다르면 이 문서를 따릅니다');
     expect(s).toContain('줄마다 말풍선 하나로 따로 보내집니다');
+    // 말투: 말높이는 상대를 따라가고, 말버릇·농담은 답마다 넣지 않고, 카드·문서 문장을 그대로 읊지 않는다
+    for (const text of [
+      '말높이는 첫마디와 같게 시작합니다',
+      '같이 말을 놓고',
+      '존댓말로 억지로 바꿔 쓰지 않습니다',
+      '답마다 넣지 않고',
+      '다섯 번 답하는 동안 한두 번',
+      '그대로 읊지 않고',
+    ]) expect(s).toContain(text);
     expect(s).not.toContain('한국어 1~3문장으로 짧게 답합니다');
     expect(s).not.toContain('매번 질문으로 끝내지 않습니다');
     // 지어내지 않기·내부 자료 숨기기·약속 넘기기는 그대로다
@@ -107,12 +135,15 @@ describe('Claude 토키 엔진', () => {
     const g = buildSystemPrompt(gyewol);
     expect(g).toContain(gyewol.doc!.trim());
     for (const text of ['관찰형 + 능청형 + 자조형 유머', '경청 > 일방적인 자기표현']) expect(g).toContain(text);
-    expect(g).toContain('문서에 길이에 대한 말이 없으면 1~3문장으로 짧게 답합니다');
+    expect(g).toContain('문서에 그런 말이 없으면 줄을 바꾸지 않고 1~3문장으로 짧게 답합니다');
 
     // 문서가 없는 프로필의 프롬프트는 달라지지 않는다
     const plain = buildSystemPrompt(profile);
     expect(plain).not.toContain('페르소나_문서');
     expect(plain).toContain('한국어 1~3문장으로 짧게 답합니다');
+    expect(plain).not.toContain('말높이는 첫마디와 같게 시작합니다');
+    // 상대 이름은 프롬프트에 없으니, 어느 프로필이든 이름을 부르거나 빈칸으로 두지 않게 한다
+    for (const text of [s, g, plain]) expect(text).toContain("'OO 님'처럼 빈칸으로 두지도 않습니다");
     // 가상 프로필은 모두 이름만 다른 김선달(남성)·홍계월(여성)이라 문서도 같다
     expect(MOCK_PROFILES.every((p) => p.doc === (p.gender === 'male' ? seondal.doc : gyewol.doc))).toBe(true);
   });
