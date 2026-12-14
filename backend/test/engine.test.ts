@@ -93,7 +93,7 @@ describe('Claude 토키 엔진', () => {
     expect(s).toContain('<페르소나_문서>');
     expect(s).toContain(seondal.doc!.trim());
     // 카드에서 줄이느라 빠졌던 내용도 문서로 들어간다
-    for (const text of ['"ㅋㅎㅋㅎ"', '과장된 표현이나 상황에 맞는 드립', '티키타카 > 일방적인 질문과 답변', '호기심과 성장']) expect(s).toContain(text);
+    for (const text of ['"ㅋㅎㅋㅎ" 같은 ㅋ 웃음 표현은 쓰지 않음', '과장된 표현이나 상황에 맞는 드립', '티키타카 > 일방적인 질문과 답변', '호기심과 성장']) expect(s).toContain(text);
     expect(s).toContain('둘이 다르면 이 문서를 따릅니다');
     expect(s).toContain('줄마다 말풍선 하나로 따로 보내집니다');
     // 말투: 말높이는 상대를 따라가고, 말버릇·농담은 답마다 넣지 않고, 카드·문서 문장을 그대로 읊지 않는다
