@@ -112,8 +112,8 @@ export interface Store {
   listSurveyPhases(userId: string, matchId: string): Promise<SurveyPhase[]>;
   /**
    * 설문 응답 저장. 단계당 한 번만 (이미 있으면 survey_duplicate). 그룹은 저장하지 않는다 (매칭의 studyGroup을 쓴다).
-   * DB 트리거와 같은 규칙: initiator만(가상 프로필 제외), 처음 3번의 매칭만, 사전은 그룹이 정해지기 전,
-   * 후속은 A 매칭에서 실제 메시지 10개 이상.
+   * DB 트리거와 같은 규칙: initiator만(가상 프로필 제외), 처음 3번의 매칭만, 사전은 실제 대화 요청 전,
+   * 사후는 실제 메시지 3개 이상, 후속은 B 매칭(토키와 대화)에서 실제 메시지 10개 이상.
    */
   addSurveyResponse(response: Omit<SurveyResponse, 'createdAt' | 'group'>): Promise<void>;
   /** 관리자 통계: since 이후 응답 (null이면 전체). group은 그 매칭의 지금 그룹 */

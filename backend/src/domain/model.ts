@@ -40,7 +40,7 @@ export interface Room {
   createdAt: Date;
   /**
    * 설문 실험 그룹: 이 매칭에서 한 행동으로 정해진다 (decideStudyGroup).
-   * A = 토키에게 먼저 말을 걺, B = 토키와 대화 없이 바로 실제 대화를 요청, null = 아직 미정
+   * A = 토키와 대화 없이 바로 실제 대화를 요청, B = 토키에게 먼저 말을 걺, null = 아직 미정 (성별과 무관하게 모두 같은 규칙)
    */
   studyGroup: StudyGroup | null;
 }

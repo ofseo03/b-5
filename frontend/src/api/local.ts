@@ -414,7 +414,7 @@ export class LocalApi implements Api {
       return this.view(existing);
     }
     // 설문: 내가 연 몇 번째 매칭인지 기록한다 (처음 3번만 설문)
-    // 설문 실험 그룹은 아직 미정: 토키에게 말을 걸면 A, 대화 없이 '대화하기'를 누르면 B (서버 Room.studyGroup과 같다)
+    // 설문 실험 그룹은 아직 미정: 토키에게 말을 걸면 B, 대화 없이 '대화하기'를 누르면 A (서버 Room.studyGroup과 같다)
     const opened: ChatRoom = { ...createRoom(targetId), matchIndex: this.state.matchesOpened, studyGroup: null };
     // 누구나 같은 방으로 시작한다: 안내를 띄우고, 상대의 AI 토키가 상대가 써 둔 첫마디로 먼저 말을 건다 (횟수에 들어가지 않는다)
     const room = addMessages(
@@ -456,7 +456,7 @@ export class LocalApi implements Api {
       }
       const turn = room.personaTurns;
       const created: ChatMessage[] = [makeMessage('me', body, 'persona')];
-      // 토키에게 먼저 말을 걸면 이 매칭은 A (이미 B로 정해졌으면 그대로)
+      // 토키에게 먼저 말을 걸면 이 매칭은 B (이미 A로 정해졌으면 그대로)
       const updated = this.updateRoom(room.id, (r) => withStudyGroup({ ...addMessages(r, ...created), personaTurns: r.personaTurns + 1 }));
       // 토키 대화에서 배우기: 내가 쓴 메시지에서 드러난 내 이야기를 내 토키 카드에 덧붙인다 (보여 주지 않는다)
       const me = this.state.user;
@@ -501,7 +501,7 @@ export class LocalApi implements Api {
     if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '실제 대화 요청은 상대에게 관심을 보낸 사람만 할 수 있어요.');
     // 요청만 남긴다. 상대(가상 프로필)가 수락해야 실제 대화가 시작된다 (서버와 같은 동의 절차)
     const first = !room.realRequestedAt;
-    // 토키와 한 번도 대화하지 않고 요청하면 이 매칭은 B (이미 A로 정해졌으면 그대로)
+    // 토키와 한 번도 대화하지 않고 요청하면 이 매칭은 A (이미 B로 정해졌으면 그대로)
     const updated = this.updateRoom(roomId, (r) => withStudyGroup(requestRealChat(r)));
     if (first) this.emit({ type: 'room', roomId });
     this.later(() => this.mockAccept(roomId), this.delays.accept ?? this.delays.partner * 2);
@@ -564,7 +564,7 @@ export class LocalApi implements Api {
       const line =
         room.role === 'partner' && count === 0
           ? '수락해 주셔서 고마워요! 토키랑 이야기해 보니 실제로도 궁금했어요 🙂'
-          : // 토키와 한 번도 대화하지 않고 바로 요청한 방(B)이면 토키 이야기를 꺼내지 않는다 (서버와 같다)
+          : // 토키와 한 번도 대화하지 않고 바로 요청한 방(A)이면 토키 이야기를 꺼내지 않는다 (서버와 같다)
             simulatePartnerReply(profile, text, room.role === 'partner' ? Math.max(1, count) : count, room.role !== 'partner' && room.personaTurns === 0);
       const m = makeMessage('partner', line, 'real');
       this.updateRoom(roomId, (r) => addMessages(r, m));
@@ -666,7 +666,7 @@ export class LocalApi implements Api {
     return {
       group,
       eligible,
-      due: dueSurveyPhases({ eligible, recorded, room: { mode: room.mode, studyGroup: group }, realMessageCount: count }),
+      due: dueSurveyPhases({ eligible, recorded, room: { mode: room.mode, studyGroup: group, requested: !!room.realRequestedAt }, realMessageCount: count }),
       realMessageCount: count,
     };
   }
@@ -677,7 +677,7 @@ export class LocalApi implements Api {
     if (!status.due.includes(answer.phase)) throw new ApiError(409, 'survey_not_due', '지금은 이 설문에 답할 수 없어요.');
     const scores = normalizeAnswers(answer);
     if (!scores) throw new ApiError(422, 'invalid_survey', '모든 문항에 1~5 중 하나를 골라 주세요.');
-    // 그룹은 응답에 저장하지 않는다 (사전 설문은 그룹이 정해지기 전에 받는다). 집계할 때 매칭에서 가져온다
+    // 그룹은 응답에 저장하지 않는다 (사전 설문은 그룹이 정해지기 전에 받을 수 있다). 집계할 때 매칭에서 가져온다
     const row = { userId: user.id, matchId: roomId, group: null, phase: answer.phase, ...scores, skipped: answer.skipped, createdAt: Date.now() };
     this.commit({ ...this.state, surveys: [...this.state.surveys, row] });
     return this.getSurvey(roomId);

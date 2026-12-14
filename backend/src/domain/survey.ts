@@ -7,14 +7,15 @@ import { MAX_PERSONA_TURNS } from './personaChat.js';
  *
  * 그룹은 가입할 때 정하지 않는다. 모두 같은 흐름(상대의 AI 토키와 먼저 대화할 수 있음)을 쓰고,
  * 매칭(대화방)마다 그 사람이 실제로 한 행동으로 정해진다 (Room.studyGroup):
- * - A: 토키에게 먼저 말을 걸었다 (모의 대화 1회 이상)
- * - B: 토키와 한 번도 대화하지 않고 '대화하기'로 바로 실제 대화를 요청했다
+ * - A: 토키와 한 번도 대화하지 않고 '대화하기'로 바로 실제 대화를 요청했다 (AI 대화 없음)
+ * - B: 토키에게 먼저 말을 걸었다 (모의 대화 1회 이상, AI 대화 있음)
  * - null: 아직 둘 다 하지 않았다 (미정). 한 번 정해지면 바뀌지 않는다
+ * 성별 등 다른 조건으로 나누지 않는다: 그룹·설문 규칙은 모든 사용자에게 똑같다.
  *
- * 설문 단계
- * - 사전(pre): 그룹이 정해지기 전에 모두에게 (Yes를 누른 직후, 토키 대화 전) → 설문 후에 그룹이 나뉜다
- * - 사후(post): 실제 대화를 요청할 때 모두에게
- * - 후속(followup): A 매칭만 (Q4가 '토키 대화에서 얻은 소재'를 묻는다)
+ * 설문 단계 (모두 같은 위치에서)
+ * - 사전(pre): '대화하기'로 실제 대화를 요청할 때 (토키 대화를 했든 안 했든, 요청 직전)
+ * - 사후(post): 실제 대화에서 메시지가 3개 이상 오간 뒤 (2~3번 주고받은 뒤)
+ * - 후속(followup): B 매칭만, 실제 대화 메시지 10개 이상 (Q4가 '토키 대화에서 얻은 소재'를 묻는다)
  * 가상 프로필이 연 매칭은 실험에 넣지 않는다.
  */
 export type StudyGroup = 'A' | 'B';
@@ -27,6 +28,8 @@ export type SurveyItem = 'q1' | 'q2' | 'q3' | 'q4';
 
 /** 사용자당 설문을 띄우는 매칭 수 (처음 3번) */
 export const SURVEY_MATCH_LIMIT = 3;
+/** 사후 설문을 띄우는 실제 대화 메시지 수 (두 사람 합, 2~3번 주고받은 뒤) */
+export const POST_MESSAGE_THRESHOLD = 3;
 /** 후속 설문을 띄우는 실제 대화 메시지 수 (두 사람 합) */
 export const FOLLOWUP_MESSAGE_THRESHOLD = 10;
 /** 5점 척도 */
@@ -40,10 +43,10 @@ export const PHASE_ITEMS: Record<SurveyPhase, readonly SurveyItem[]> = {
   followup: ['q4'],
 };
 
-/** 그룹별로 받는 단계 (사전 설문은 그룹이 정해지기 전에 받지만, 분석할 때는 그 매칭의 그룹으로 묶는다) */
+/** 그룹별로 받는 단계 (후속 설문 Q4는 토키와 대화한 B만) */
 export const GROUP_PHASES: Record<StudyGroup, readonly SurveyPhase[]> = {
-  A: ['pre', 'post', 'followup'],
-  B: ['pre', 'post'],
+  A: ['pre', 'post'],
+  B: ['pre', 'post', 'followup'],
 };
 
 /** 문항 (Q1은 역문항: 분석할 때 6 - 점수로 역코딩한다) */
@@ -60,8 +63,9 @@ export const SURVEY_QUESTIONS: Record<SurveyItem, { text: string; reverse?: bool
  */
 export function decideStudyGroup(room: { studyGroup: StudyGroup | null; personaTurns: number; realRequestedAt: Date | null }): StudyGroup | null {
   if (room.studyGroup) return room.studyGroup;
-  if (room.personaTurns > 0) return 'A';
-  if (room.realRequestedAt) return 'B';
+  // 토키에게 먼저 말을 걸면 B (AI 대화 있음), 대화 없이 실제 대화를 요청하면 A (AI 대화 없음)
+  if (room.personaTurns > 0) return 'B';
+  if (room.realRequestedAt) return 'A';
   return null;
 }
 
@@ -104,20 +108,20 @@ export function dueSurveyPhases(s: {
   eligible: boolean;
   /** 이미 저장한(답했거나 건너뛴) 단계 */
   recorded: readonly SurveyPhase[];
-  room: { mode: 'persona' | 'real'; studyGroup: StudyGroup | null };
+  /** requested: 실제 대화를 이미 요청했는지 (realRequestedAt) */
+  room: { mode: 'persona' | 'real'; studyGroup: StudyGroup | null; requested: boolean };
   realMessageCount: number;
 }): SurveyPhase[] {
   if (!s.eligible) return [];
   return SURVEY_PHASES.filter((phase) => {
     if (s.recorded.includes(phase)) return false;
-    // 사전 설문은 그룹이 정해지기 전에만 (토키에게 말을 걸지도, 실제 대화를 요청하지도 않았을 때)
-    if (phase === 'pre') return s.room.mode === 'persona' && s.room.studyGroup === null;
-    // 후속 설문은 토키와 대화한 A 매칭에서, 실제 대화 메시지가 10개 이상 오간 뒤에
-    if (phase === 'followup') {
-      return s.room.studyGroup === 'A' && s.room.mode === 'real' && s.realMessageCount >= FOLLOWUP_MESSAGE_THRESHOLD;
-    }
-    // 사후 설문은 '대화하기'를 누를 때 (아직 안 했으면 언제든)
-    return true;
+    // 사전 설문은 '대화하기'로 실제 대화를 요청하기 직전 (토키 단계이고 아직 요청 전)
+    if (phase === 'pre') return s.room.mode === 'persona' && !s.room.requested;
+    if (s.room.mode !== 'real') return false;
+    // 사후 설문은 실제 대화에서 메시지가 3개 이상 오간 뒤
+    if (phase === 'post') return s.realMessageCount >= POST_MESSAGE_THRESHOLD;
+    // 후속 설문은 토키와 대화한 B 매칭에서, 실제 대화 메시지가 10개 이상 오간 뒤
+    return s.room.studyGroup === 'B' && s.realMessageCount >= FOLLOWUP_MESSAGE_THRESHOLD;
   });
 }
 
@@ -127,7 +131,7 @@ export function dueSurveyPhases(s: {
 export interface SurveyResponse {
   userId: string;
   matchId: string;
-  /** 그 매칭의 그룹 (응답에 저장하지 않고 매칭에서 가져온다). 사전 설문만 하고 나간 매칭은 null */
+  /** 그 매칭의 그룹 (응답에 저장하지 않고 매칭에서 가져온다). 아직 그룹이 정해지지 않은 매칭은 null */
   group: StudyGroup | null;
   phase: SurveyPhase;
   q1: number | null;
@@ -192,12 +196,12 @@ export function pearson(xs: readonly number[], ys: readonly number[]): number | 
 
 /**
  * 추천 1순위 통계: post 응답을 그 매치의 토키 대화 횟수(0~5)로 묶는다.
- * B 매치(토키 없이 바로 요청)는 0회 묶음에 들어간다 — 요청한 뒤 수락을 기다리며 토키와 이야기했더라도
- * 사후 설문은 요청 직전에 받았으므로 0회로 본다. A 매치는 1~5회.
+ * A 매치(토키 없이 바로 요청)는 0회 묶음에 들어간다 — 요청한 뒤 수락을 기다리며 토키와 이야기했더라도
+ * 요청할 때는 토키 대화가 없었으므로 0회로 본다. B 매치는 1~5회.
  * 매치 정보(matches)에 없는 응답(기간 밖에서 열린 매치)은 뺀다. 건너뛴 응답은 처음부터 빠져 있다.
  */
 function turnsEffectOf(answered: readonly SurveyResponse[], matches: readonly MatchMessageCount[]): SurveySummary['turnsEffect'] {
-  const turnsOf = new Map(matches.map((m) => [m.matchId, m.group === 'B' ? 0 : m.personaTurns]));
+  const turnsOf = new Map(matches.map((m) => [m.matchId, m.group === 'A' ? 0 : m.personaTurns]));
   const posts = answered
     .filter((r) => r.group !== null && r.phase === 'post' && turnsOf.has(r.matchId))
     .map((r) => ({ turns: turnsOf.get(r.matchId)!, q1r: r.q1 === null ? null : reverseScore(r.q1), q2: r.q2, q3: r.q3 }));
@@ -215,7 +219,7 @@ function turnsEffectOf(answered: readonly SurveyResponse[], matches: readonly Ma
   return { buckets, trend: { r, n: full.length } };
 }
 
-/** 토키 대화 횟수 한 묶음: 그 횟수로 대화한 매치의 post 평균 (0회 = B 매치) */
+/** 토키 대화 횟수 한 묶음: 그 횟수로 대화한 매치의 post 평균 (0회 = A 매치) */
 export interface TurnsBucket {
   /** 토키 모의 대화 횟수 (0~5, 첫마디는 세지 않음) */
   turns: number;
@@ -227,20 +231,20 @@ export interface TurnsBucket {
 export interface SurveySummary {
   range: SurveyRange;
   since: number | null;
-  /** 매칭 수: 토키와 대화한(A) / 대화 없이 바로 요청한(B) / 아직 미정 */
+  /** 매칭 수: 대화 없이 바로 요청한(A) / 토키와 대화한(B) / 아직 미정 */
   choice: { A: number; B: number; undecided: number };
-  /** 그룹별 사전 vs 사후 (Q1은 역코딩 후). 사전 설문도 그 매칭이 나중에 어느 그룹이 됐는지로 묶는다 */
+  /** 그룹별 사전(요청 직전) vs 사후(실제 대화 3메시지 뒤) (Q1은 역코딩 후) */
   prePost: Record<StudyGroup, { pre: { q1r: Mean; q2: Mean }; post: { q1r: Mean; q2: Mean } }>;
   /** 사후 설문 A vs B (Q1은 역코딩 후) */
   postByGroup: Record<StudyGroup, { q1r: Mean; q2: Mean; q3: Mean }>;
-  /** A 매칭의 후속 설문 Q4 */
+  /** B 매칭(토키와 대화)의 후속 설문 Q4 */
   followupQ4: Mean;
   /** 그룹별 실제 대화 평균 메시지 수 (실제 대화를 시작한 매칭 기준) */
   messages: Record<StudyGroup, { matches: number; mean: number | null }>;
   /** 단계·그룹별 응답 수와 건너뛰기 비율 */
   responses: { group: StudyGroup; phase: SurveyPhase; total: number; skipped: number; skipRate: number | null }[];
   /**
-   * 토키 대화 횟수별 post 평균 (0회 = B, 1~5회 = A). 대화를 많이 할수록 불확실성이 줄어드는지 본다.
+   * 토키 대화 횟수별 post 평균 (0회 = A, 1~5회 = B). 대화를 많이 할수록 불확실성이 줄어드는지 본다.
    * trend.r: 대화 횟수와 세 문항 평균(Q1 역코딩·Q2·Q3)의 피어슨 상관계수 (-1~1, 응답 3개 미만이면 null)
    */
   turnsEffect: { buckets: TurnsBucket[]; trend: { r: number | null; n: number } };
@@ -286,7 +290,7 @@ export function summarizeSurvey(
     },
     prePost: { A: prePostOf('A'), B: prePostOf('B') },
     postByGroup: { A: postOf('A'), B: postOf('B') },
-    followupQ4: pick('A', 'followup', 'q4'),
+    followupQ4: pick('B', 'followup', 'q4'),
     messages: { A: messagesOf('A'), B: messagesOf('B') },
     responses,
     turnsEffect: turnsEffectOf(answered, matches),

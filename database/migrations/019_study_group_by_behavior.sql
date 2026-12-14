@@ -4,15 +4,18 @@
 --  * 이전(017): 가입할 때 users."group"을 50:50 무작위로 정하고, B그룹은 토키 없이 바로 실제 대화를 요청하게 했다.
 --    → 토키와 대화해 보고 싶은 사람도 B면 토키를 쓸 수 없었다.
 --  * 이제: 모두 같은 흐름(상대의 AI 토키와 먼저 대화할 수 있음)을 쓰고, 그룹은 그 매칭에서 한 행동으로 정해진다.
---    - A: 토키에게 첫 메시지를 보냈다 (persona_turns 0 → 1)
---    - B: 토키와 한 번도 대화하지 않고 '대화하기'로 바로 실제 대화를 요청했다 (persona_turns = 0인 채로 real_requested_at)
+--    - A: 토키와 한 번도 대화하지 않고 '대화하기'로 바로 실제 대화를 요청했다 (AI 대화 없음: persona_turns = 0인 채로 real_requested_at)
+--    - B: 토키에게 첫 메시지를 보냈다 (AI 대화 있음: persona_turns 0 → 1)
 --    - NULL: 아직 둘 다 하지 않았다 (미정). 한 번 정해지면 바뀌지 않는다
---      (B로 정해진 뒤 수락을 기다리며 토키와 이야기해도 B로 남는다 — 실제 대화를 '토키 없이' 요청했기 때문)
+--      (A로 정해진 뒤 수락을 기다리며 토키와 이야기해도 A로 남는다 — 실제 대화를 '토키 없이' 요청했기 때문)
+--  * 성별 등 다른 조건으로 나누지 않는다: 그룹과 설문 규칙은 모든 사용자에게 같다.
 --  * 그룹은 사용자가 아니라 매칭(chat_rooms.study_group)에 붙는다: 같은 사람도 매칭마다 A일 수도 B일 수도 있다.
---  * 사전 설문(pre)은 그룹이 정해지기 전에 모두에게 받는다 → "설문 후에 그룹을 구분"한다.
---    사후 설문(post)은 실제 대화를 요청할 때 모두에게, 후속 설문(followup, 토키 소재 활용 Q4)은 A 매칭에만.
+--  * 설문 위치 (모두에게 같다)
+--    - 사전(pre)     : '대화하기'로 실제 대화를 요청하기 직전 (토키 대화를 했든 안 했든)
+--    - 사후(post)    : 실제 대화에서 메시지가 3개 이상 오간 뒤 (2~3번 주고받은 뒤)
+--    - 후속(followup): B 매칭(토키와 대화)에서 실제 대화 메시지 10개 이상 (Q4가 토키 대화 소재 활용을 묻는다)
 --  * 설문 응답의 그룹은 따로 저장하지 않고 매칭의 study_group을 조인해서 본다
---    (사전 설문에 답할 때는 아직 그룹이 없으므로).
+--    (토키와 대화하지 않은 사람은 사전 설문에 답한 뒤 요청할 때 그룹이 정해지므로).
 --
 -- 같은 규칙이 백엔드(backend/src/domain/survey.ts, store/memoryStore.ts)와 프론트 데모(frontend/src/lib/survey.ts)에도 있다.
 
@@ -21,10 +24,10 @@
 -- ---------------------------------------------------------------------------
 ALTER TABLE chat_rooms ADD COLUMN study_group text CHECK (study_group IN ('A', 'B'));
 
--- 이미 있는 방은 지금까지의 행동으로 채운다 (토키와 대화했으면 A, 대화 없이 요청했으면 B, 나머지는 미정)
+-- 이미 있는 방은 지금까지의 행동으로 채운다 (토키와 대화했으면 B, 대화 없이 요청했으면 A, 나머지는 미정)
 UPDATE chat_rooms SET study_group = CASE
-  WHEN persona_turns > 0 THEN 'A'
-  WHEN real_requested_at IS NOT NULL THEN 'B'
+  WHEN persona_turns > 0 THEN 'B'
+  WHEN real_requested_at IS NOT NULL THEN 'A'
 END;
 
 -- 행동이 일어나는 순간(모의 대화 횟수가 오르거나 실제 대화를 요청할 때) 그룹을 정하고, 정해진 뒤에는 바꾸지 못하게 한다.
@@ -37,9 +40,9 @@ BEGIN
   END IF;
   IF NEW.study_group IS NULL THEN
     IF NEW.persona_turns > 0 THEN
-      NEW.study_group := 'A';
+      NEW.study_group := 'B';  -- AI 대화 있음
     ELSIF NEW.real_requested_at IS NOT NULL THEN
-      NEW.study_group := 'B';
+      NEW.study_group := 'A';  -- AI 대화 없이 바로 요청
     END IF;
   END IF;
   RETURN NEW;
@@ -82,8 +85,9 @@ GROUP BY r.id, u.is_mock;
 -- 설문 규칙 (017을 대신한다)
 --  * 응답자는 그 매칭을 연 사람(initiator)이고, 가상 프로필이 아니어야 한다.
 --  * 처음 3번의 매칭에서만 받는다.
---  * 사전 설문은 그룹이 정해지기 전에만 (토키 단계이고, 토키와 대화하지도 실제 대화를 요청하지도 않았을 때).
---  * 후속 설문은 A 매칭에서, 실제 대화 메시지가 10개 이상 오간 뒤에만.
+--  * 사전 설문은 실제 대화를 요청하기 전에만 (토키 단계이고 real_requested_at이 없을 때).
+--  * 사후 설문은 실제 대화에서 메시지가 3개 이상 오간 뒤에만.
+--  * 후속 설문은 B 매칭(토키와 대화)에서, 실제 대화 메시지가 10개 이상 오간 뒤에만.
 CREATE OR REPLACE FUNCTION enforce_survey_rules() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   r chat_rooms%ROWTYPE;
@@ -101,14 +105,19 @@ BEGIN
   IF survey_match_index(NEW.match_id) >= 3 THEN
     RAISE EXCEPTION 'survey: only the first 3 matches are surveyed' USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.phase = 'pre' AND (r.mode <> 'persona' OR r.study_group IS NOT NULL) THEN
-    RAISE EXCEPTION 'survey: pre survey must come before the group is decided' USING ERRCODE = 'check_violation';
+  IF NEW.phase = 'pre' AND (r.mode <> 'persona' OR r.real_requested_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'survey: pre survey must come before the real chat request' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.phase IN ('post', 'followup') THEN
+    SELECT real_message_count INTO real_count FROM match_message_counts WHERE match_id = NEW.match_id;
+  END IF;
+  IF NEW.phase = 'post' AND (r.mode <> 'real' OR real_count < 3) THEN
+    RAISE EXCEPTION 'survey: post survey needs 3 real messages' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.phase = 'followup' THEN
-    IF r.study_group IS DISTINCT FROM 'A' THEN
+    IF r.study_group IS DISTINCT FROM 'B' THEN
       RAISE EXCEPTION 'survey: follow-up is only for matches that talked with the toki' USING ERRCODE = 'check_violation';
     END IF;
-    SELECT real_message_count INTO real_count FROM match_message_counts WHERE match_id = NEW.match_id;
     IF r.mode <> 'real' OR real_count < 10 THEN
       RAISE EXCEPTION 'survey: follow-up needs 10 real messages' USING ERRCODE = 'check_violation';
     END IF;

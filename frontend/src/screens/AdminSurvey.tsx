@@ -21,7 +21,7 @@ import {
  * 집계만 보여 주고 개별 응답이나 사용자 정보는 보이지 않는다.
  */
 
-const PHASE_LABEL: Record<SurveyPhase, string> = { pre: '대화 전 (pre)', post: '실제 대화 전 (post)', followup: '후속 (followup)' };
+const PHASE_LABEL: Record<SurveyPhase, string> = { pre: '대화 신청 전 (pre)', post: '실제 대화 3개 후 (post)', followup: '후속 (followup)' };
 /** 막대 길이의 기준: 0 ~ 5점 (막대는 항상 0에서 시작한다) */
 const AXIS_MAX = 5;
 
@@ -109,7 +109,7 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
         <div>
           <p className="admin__eyebrow">관리자 모드 · 연구용 설문</p>
           <h1 className="admin__title">설문 결과</h1>
-          <p className="admin__lead">불확실성 감소 이론 A/B 실험. A는 토키와 먼저 대화, B는 프로필만 보고 바로 실제 대화.</p>
+          <p className="admin__lead">불확실성 감소 이론 A/B 실험. A는 토키 대화 없이 바로 실제 대화, B는 토키와 먼저 대화. 성별과 상관없이 같은 기준.</p>
         </div>
         <button className="btn btn--ghost btn--sm" onClick={onExit}>
           닫기
@@ -203,8 +203,8 @@ function SummaryView({ s }: { s: SurveySummary }) {
 
       {/* 그룹은 가입할 때 나누지 않고, 매칭에서 한 행동으로 정해진다 (사전 설문 뒤) */}
       <section className="admin-tiles" aria-label="그룹이 나뉜 매칭 수">
-        <Tile label="A · 토키와 대화" value={String(s.choice.A)} unit="건" note="토키에게 먼저 말을 건 매칭" />
-        <Tile label="B · 바로 대화하기" value={String(s.choice.B)} unit="건" note="토키 대화 없이 요청한 매칭" />
+        <Tile label="A · 바로 대화하기" value={String(s.choice.A)} unit="건" note="토키 대화 없이 요청한 매칭" />
+        <Tile label="B · 토키와 대화" value={String(s.choice.B)} unit="건" note="토키에게 먼저 말을 건 매칭" />
         <Tile label="아직 미정" value={String(s.choice.undecided)} unit="건" note="사전 설문 뒤 아직 고르지 않음" />
       </section>
 
@@ -213,7 +213,7 @@ function SummaryView({ s }: { s: SurveySummary }) {
           그룹별 · 사전(pre)과 사후(post)
         </h2>
         <p className="admin-card__sub">
-          사전 설문은 그룹이 정해지기 전에 받고, 그 매칭이 나중에 A·B 중 어디가 됐는지로 묶어요. 높을수록 상대를 더 잘 안다고 느낌.
+          사전 설문은 '대화하기'를 누를 때, 사후 설문은 실제 대화 메시지가 3개 이상 오간 뒤에 받아요. 높을수록 상대를 더 잘 안다고 느낌.
         </p>
         <Legend items={[{ key: 'pre', label: '사전 (pre)' }, { key: 'a', label: 'A 사후' }, { key: 'b', label: 'B 사후' }]} />
         <BarGroup label="Q1 (역코딩) 상대가 어떤 사람인지 안다" bars={prePostBars('q1r')} />
@@ -222,10 +222,10 @@ function SummaryView({ s }: { s: SurveySummary }) {
 
       <section className="admin-card" aria-labelledby="chart-ab">
         <h2 className="admin-card__title" id="chart-ab">
-          A와 B · 실제 대화 직전 (post)
+          A와 B · 실제 대화 3개 후 (post)
         </h2>
-        <p className="admin-card__sub">토키와 대화한 A와 토키 대화 없이 바로 요청한 B의 post 평균 비교.</p>
-        <Legend items={[{ key: 'a', label: 'A (토키와 대화)' }, { key: 'b', label: 'B (바로 대화하기)' }]} />
+        <p className="admin-card__sub">토키 대화 없이 바로 요청한 A와 토키와 대화한 B의 post 평균 비교.</p>
+        <Legend items={[{ key: 'a', label: 'A (바로 대화하기)' }, { key: 'b', label: 'B (토키와 대화)' }]} />
         <BarGroup label="Q1 (역코딩) 상대가 어떤 사람인지 안다" bars={[{ key: 'a', name: 'A', m: s.postByGroup.A.q1r }, { key: 'b', name: 'B', m: s.postByGroup.B.q1r }]} />
         <BarGroup label="Q2 관심사와 성향을 파악했다" bars={[{ key: 'a', name: 'A', m: s.postByGroup.A.q2 }, { key: 'b', name: 'B', m: s.postByGroup.B.q2 }]} />
         <BarGroup label="Q3 무엇을 이야기할지 알 것 같다" bars={[{ key: 'a', name: 'A', m: s.postByGroup.A.q3 }, { key: 'b', name: 'B', m: s.postByGroup.B.q3 }]} />
@@ -234,7 +234,7 @@ function SummaryView({ s }: { s: SurveySummary }) {
       <TurnsEffectCard effect={s.turnsEffect} />
 
       <section className="admin-tiles" aria-label="주요 지표">
-        <Tile label="A Q4 평균" value={fmt(s.followupQ4.mean)} unit="/ 5" note={`토키 대화 소재 활용 · 응답 ${s.followupQ4.n}`} />
+        <Tile label="B Q4 평균" value={fmt(s.followupQ4.mean)} unit="/ 5" note={`토키 대화 소재 활용 · 응답 ${s.followupQ4.n}`} />
         <Tile label="A 실제 대화 메시지" value={fmt(s.messages.A.mean)} unit="개" note={`평균 · 대화 시작 ${s.messages.A.matches}건`} />
         <Tile label="B 실제 대화 메시지" value={fmt(s.messages.B.mean)} unit="개" note={`평균 · 대화 시작 ${s.messages.B.matches}건`} />
       </section>
@@ -346,7 +346,7 @@ function trendText(r: number | null, n: number): string {
 }
 
 /**
- * 추천 1순위 통계: 토키 대화 횟수(0~5회)별 post 점수. 0회는 B(토키 대화 없이 바로 요청), 1~5회는 A.
+ * 추천 1순위 통계: 토키 대화 횟수(0~5회)별 post 점수. 0회는 A(토키 대화 없이 바로 요청), 1~5회는 B.
  * 막대 = 세 문항 평균(Q1 역코딩·Q2·Q3, 0~5점), 막대 위 = 평균, 아래 = 횟수와 응답 수.
  * 아래 표에 문항별 평균을 함께 둔다 (그래프를 읽기 어려운 경우를 위한 표 보기).
  */
@@ -357,7 +357,7 @@ function TurnsEffectCard({ effect }: { effect: SurveySummary['turnsEffect'] }) {
         토키 대화 횟수별 점수
       </h2>
       <p className="admin-card__sub">
-        실제 대화 직전(post) 세 문항 평균. 0회는 B, 1~5회는 A. 토키와 많이 대화할수록 상대를 더 잘 안다고 느끼는지 봐요.
+        실제 대화 3개 후(post) 세 문항 평균. 0회는 A, 1~5회는 B. 토키와 많이 대화할수록 상대를 더 잘 안다고 느끼는지 봐요.
       </p>
       <div className="admin-turns" role="img" aria-label={`토키 대화 횟수별 세 문항 평균. ${trendText(effect.trend.r, effect.trend.n)}`}>
         {effect.buckets.map((b) => {

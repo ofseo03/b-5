@@ -126,7 +126,7 @@ export interface ServiceOptions {
 
 /** 설문 상태: 이 매칭에서 지금 띄울 단계 */
 export interface SurveyStatus {
-  /** 이 매칭에서 한 행동으로 정해진 그룹 (A = 토키와 대화, B = 대화 없이 바로 요청, null = 아직 미정) */
+  /** 이 매칭에서 한 행동으로 정해진 그룹 (A = 대화 없이 바로 요청, B = 토키와 대화, null = 아직 미정) */
   group: StudyGroup | null;
   /** 이 매칭이 설문 대상인지 (가상 프로필이 아니고, 내가 연 처음 3번의 매칭) */
   eligible: boolean;
@@ -587,7 +587,7 @@ export class BFiveService {
     const existing = await this.store.findOpenRoom(user.id, target.id);
     if (existing) return existing;
     // 모두 같은 방(토키 단계)으로 시작한다. 토키와 대화할지, 바로 '대화하기'를 누를지는 본인이 정하고
-    // 그 행동으로 설문 실험 그룹(A/B)이 정해진다 (Room.studyGroup)
+    // 그 행동으로 설문 실험 그룹이 정해진다 (A = 대화 없이 요청, B = 토키와 대화. Room.studyGroup)
     const room = await this.store.createRoom(user.id, target.id);
     await this.store.addMessage({
       roomId: room.id,
@@ -854,7 +854,12 @@ export class BFiveService {
     return {
       group: room.studyGroup,
       eligible,
-      due: dueSurveyPhases({ eligible, recorded, room, realMessageCount }),
+      due: dueSurveyPhases({
+        eligible,
+        recorded,
+        room: { mode: room.mode, studyGroup: room.studyGroup, requested: room.realRequestedAt !== null },
+        realMessageCount,
+      }),
       realMessageCount,
     };
   }
@@ -957,7 +962,7 @@ export class BFiveService {
           senderType: 'user',
           senderUserId: other.id,
           phase: 'real',
-          // 토키와 한 번도 대화하지 않고 바로 요청한 방(B)이면 토키 이야기를 꺼내지 않는다
+          // 토키와 한 번도 대화하지 않고 바로 요청한 방(A)이면 토키 이야기를 꺼내지 않는다
           body: simulatePartnerReply(profile, text, count, room.initiatorId === sender.id && room.personaTurns === 0),
         });
         await this.broadcast(room, [m]);

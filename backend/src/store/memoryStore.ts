@@ -19,6 +19,7 @@ import { MAX_REFINE_TURNS, appendAllToCard, type CardAdditions, type CardSection
 import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
 import {
   FOLLOWUP_MESSAGE_THRESHOLD,
+  POST_MESSAGE_THRESHOLD,
   SURVEY_MATCH_LIMIT,
   decideStudyGroup,
   type MatchMessageCount,
@@ -288,7 +289,7 @@ export class MemoryStore implements Store {
         if (senderUserId !== r.initiatorId) throw new RuleError('not_initiator', 'only the initiator talks to the persona');
         if (r.personaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', 'persona chat is limited to 5 turns');
         r.personaTurns += 1;
-        // DB 트리거 set_study_group과 같다: 토키에게 먼저 말을 걸면 A (이미 정해졌으면 그대로)
+        // DB 트리거 set_study_group과 같다: 토키에게 먼저 말을 걸면 B (이미 정해졌으면 그대로)
         r.studyGroup = decideStudyGroup(r);
       }
     } else {
@@ -323,7 +324,7 @@ export class MemoryStore implements Store {
     if (r.initiatorId !== userId) throw new RuleError('not_initiator', 'only the initiator requests real chat');
     if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
     r.realRequestedAt ??= new Date();
-    // 토키와 한 번도 대화하지 않고 요청했으면 B (이미 A로 정해졌으면 그대로)
+    // 토키와 한 번도 대화하지 않고 요청했으면 A (이미 B로 정해졌으면 그대로)
     r.studyGroup = decideStudyGroup(r);
     return { ...r };
   }
@@ -411,10 +412,13 @@ export class MemoryStore implements Store {
     if (r.initiatorId !== input.userId) throw new RuleError('invalid', 'survey: only the match initiator answers');
     if (this.users.get(input.userId)?.isMock) throw new RuleError('invalid', 'survey: mock profiles are not surveyed');
     if ((await this.matchIndex(r.id)) >= SURVEY_MATCH_LIMIT) throw new RuleError('invalid', 'survey: only the first 3 matches are surveyed');
-    if (input.phase === 'pre' && (r.mode !== 'persona' || r.studyGroup !== null)) {
-      throw new RuleError('invalid', 'survey: pre survey must come before the group is decided');
+    if (input.phase === 'pre' && (r.mode !== 'persona' || r.realRequestedAt !== null)) {
+      throw new RuleError('invalid', 'survey: pre survey must come before the real chat request');
     }
-    if (input.phase === 'followup' && r.studyGroup !== 'A') {
+    if (input.phase === 'post' && (r.mode !== 'real' || (await this.realMessageCount(r.id)) < POST_MESSAGE_THRESHOLD)) {
+      throw new RuleError('invalid', 'survey: post survey needs 3 real messages');
+    }
+    if (input.phase === 'followup' && r.studyGroup !== 'B') {
       throw new RuleError('invalid', 'survey: follow-up is only for matches that talked with the toki');
     }
     if (input.phase === 'followup' && (r.mode !== 'real' || (await this.realMessageCount(r.id)) < FOLLOWUP_MESSAGE_THRESHOLD)) {

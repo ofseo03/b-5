@@ -3,7 +3,7 @@ import { ComposerInput } from '../components/ComposerInput';
 import { ApiError, type Api, type RoomView } from '../api';
 import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import { useSurvey } from '../components/SurveySheet';
-import { FOLLOWUP_MESSAGE_THRESHOLD } from '../lib/survey';
+import { FOLLOWUP_MESSAGE_THRESHOLD, POST_MESSAGE_THRESHOLD, type SurveyPhase } from '../lib/survey';
 import { GuideTour } from '../components/GuideTour';
 import { CHAT_PERSONA_STEPS, CHAT_REAL_STEPS, CHAT_REQUEST_STEPS } from '../components/guideSteps';
 import { ProfileAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
@@ -61,10 +61,12 @@ export function ChatRoomScreen({
   const timers = useRef<number[]>([]);
   const isNearBottomRef = useRef(true);
   const forceScrollRef = useRef(true);
-  /** 설문: 사후 설문(실제 대화 요청 직전)과 후속 설문(실제 메시지 10개 이후) */
+  /** 설문: 사전 설문('대화하기' 직전), 사후 설문(실제 메시지 3개 이후), 후속 설문(실제 메시지 10개 이후) */
   const survey = useSurvey(api);
-  /** 후속 설문을 이 화면에서 이미 물어봤는지 (서버도 매칭당 한 번만 받는다) */
-  const followupAskedRef = useRef(false);
+  /** 사후·후속 설문을 이 화면에서 이미 물어봤는지 (서버도 매칭당 한 번만 받는다) */
+  const askedRef = useRef<Set<SurveyPhase>>(new Set());
+  /** 설문 시트는 한 번에 하나만: 사후 → 후속 순서로 이어서 띄운다 */
+  const surveyQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const later = (fn: () => void, ms: number) => {
     timers.current.push(window.setTimeout(fn, ms));
@@ -145,14 +147,22 @@ export function ChatRoomScreen({
     }
   }, [all.length, pending, awaiting, room?.mode, room?.role]);
 
-  // 후속 설문: 실제 대화에서 메시지가 10개 이상 오가면 한 번 띄운다.
-  // 띄울지 여부(토키와 대화한 A 매칭인지, 처음 3번의 매칭인지, 이미 답했는지)는 서버가 정한다
+  // 사후 설문: 실제 대화에서 메시지가 3개 이상 오가면(2~3번 주고받으면) 한 번 띄운다 (A·B 모두).
+  // 후속 설문: 메시지가 10개 이상 오가면 한 번 띄운다.
+  // 띄울지 여부(처음 3번의 매칭인지, 이미 답했는지, 후속은 토키와 대화한 B 매칭인지)는 서버가 정한다
   const realCount = all.filter((m) => m.phase === 'real' && (m.sender === 'me' || m.sender === 'partner')).length;
   useEffect(() => {
     if (room?.mode !== 'real' || room.role !== 'initiator') return;
-    if (followupAskedRef.current || realCount < FOLLOWUP_MESSAGE_THRESHOLD) return;
-    followupAskedRef.current = true;
-    void survey.ask(room.id, 'followup');
+    const roomId = room.id;
+    const thresholds: [SurveyPhase, number][] = [
+      ['post', POST_MESSAGE_THRESHOLD],
+      ['followup', FOLLOWUP_MESSAGE_THRESHOLD],
+    ];
+    for (const [phase, threshold] of thresholds) {
+      if (askedRef.current.has(phase) || realCount < threshold) continue;
+      askedRef.current.add(phase);
+      surveyQueueRef.current = surveyQueueRef.current.then(() => survey.ask(roomId, phase));
+    }
   }, [room?.id, room?.mode, room?.role, realCount, survey]);
 
   if (loadError) {
@@ -182,7 +192,7 @@ export function ChatRoomScreen({
   /** 상대가 나에게 실제 대화를 요청했고 내 답을 기다리는 중 (partner는 요청받은 방만 볼 수 있고, 대화를 보고 정한다) */
   const requestReceived = isPersona && !isInitiator;
   const inputDisabled = (isPersona && !canPersona) || pending;
-  /** 토키에게 한 번이라도 말을 걸었는지. 안 걸고 바로 '대화하기'를 누르면(설문 실험 B) 안내 문구에서 '토키 대화'를 말하지 않는다 */
+  /** 토키에게 한 번이라도 말을 걸었는지. 안 걸고 바로 '대화하기'를 누르면(설문 실험 A) 안내 문구에서 '토키 대화'를 말하지 않는다 */
   const talkedWithToki = room.personaTurns > 0;
   const messages = all;
   const typing = pending || awaiting !== null;
@@ -213,9 +223,10 @@ export function ChatRoomScreen({
 
   const confirmSwitch = async () => {
     setSheet(null);
-    // 사후 설문: 실제 대화를 요청하기 직전에 모두에게. 처음 3번의 매칭이 아니거나 이미 답했으면 바로 간다.
-    // 토키와 한 번도 대화하지 않고 여기까지 오면 이 매칭은 B, 토키와 대화했으면 A로 정해진다 (서버가 기록)
-    await survey.ask(room.id, 'post');
+    // 사전 설문: 실제 대화를 요청하기 직전에 모두에게 (토키와 대화했든 안 했든, 성별과 상관없이 같다).
+    // 처음 3번의 매칭이 아니거나 이미 답했으면 바로 간다.
+    // 토키와 한 번도 대화하지 않고 여기까지 오면 이 매칭은 A, 토키와 대화했으면 이미 B로 정해져 있다 (서버가 기록)
+    await survey.ask(room.id, 'pre');
     forceScrollRef.current = true;
     setUnreadBelow(0);
     setPending(true);

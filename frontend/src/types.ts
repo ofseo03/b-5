@@ -121,7 +121,7 @@ export interface ChatRoom {
   matchIndex?: number;
   /**
    * 설문 실험 그룹: 이 매칭에서 한 행동으로 정해진다 (decideStudyGroup, 백엔드 Room.studyGroup과 같다).
-   * A = 토키에게 먼저 말을 걺, B = 토키와 대화 없이 바로 '대화하기', 없음 = 아직 미정
+   * A = 토키와 대화 없이 바로 '대화하기'(AI 대화 없음), B = 토키에게 먼저 말을 걺(AI 대화 있음), 없음 = 아직 미정. 성별과 무관
    */
   studyGroup?: 'A' | 'B' | null;
 }

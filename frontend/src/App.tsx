@@ -9,7 +9,6 @@ import { deferProfile, orderWithDeferred } from './lib/queue';
 import { clearReadRooms } from './lib/unread';
 import { AdminSurvey } from './screens/AdminSurvey';
 import { Explore } from './screens/Explore';
-import { useSurvey } from './components/SurveySheet';
 import { MyPage } from './screens/MyPage';
 import { Onboarding } from './screens/Onboarding';
 import { PersonaCreate } from './screens/PersonaCreate';
@@ -78,7 +77,6 @@ export default function App() {
   /** '조금 더 고민할게요'로 미룬 프로필 (미룬 순서). 목록을 새로 받아도 맨 뒤에 둔다 */
   const deferredIds = useRef<string[]>([]);
   /** 설문 (불확실성 감소 이론 A/B 실험): 띄울 단계면 바텀시트를 띄우고 끝나면 다음 화면으로 */
-  const survey = useSurvey(api);
 
   const fail = (err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -180,12 +178,8 @@ export default function App() {
       if (!liked) setHasPassed(true);
       setQueue((q) => q.filter((x) => x.profile.id !== profileId));
       setDaily((d) => (d ? { ...d, used: d.used + 1, remaining: Math.max(0, d.remaining - 1) } : d));
-      if (room) {
-        // 사전 설문: 토키와 대화할지 바로 '대화하기'를 누를지 정하기 전에 모두에게 받는다.
-        // A/B 그룹은 이 설문 뒤, 방에서 한 행동으로 정해진다 (처음 3번의 매칭이 아니거나 이미 답했으면 바로 간다)
-        await survey.ask(room.id, 'pre');
-        setView({ name: 'chat', roomId: room.id });
-      }
+      // 설문은 대화방에서 띄운다 (사전: '대화하기'를 누를 때, 사후·후속: 실제 대화 중)
+      if (room) setView({ name: 'chat', roomId: room.id });
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.code === 'daily_limit') {
@@ -389,7 +383,6 @@ export default function App() {
       <ScreenTransition changeKey={view.name} dirOf={viewDirOf}>
         {content}
       </ScreenTransition>
-      {survey.sheet}
     </div>
   );
 }

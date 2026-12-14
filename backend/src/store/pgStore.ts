@@ -422,7 +422,7 @@ export class PgStore implements Store {
   }
 
   async addSurveyResponse(r: Omit<SurveyResponse, 'createdAt' | 'group'>) {
-    // 그룹은 저장하지 않는다: 사전 설문은 그룹이 정해지기 전에 받으므로 매칭(chat_rooms.study_group)에서 가져온다
+    // 그룹은 저장하지 않는다: 사전 설문은 그룹이 정해지기 전에 받을 수 있으므로 매칭(chat_rooms.study_group)에서 가져온다
     await this.q(
       `INSERT INTO survey_responses (user_id, match_id, phase, q1, q2, q3, q4, skipped)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
