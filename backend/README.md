@@ -66,7 +66,7 @@ src/
 | `GET /api/health` | `{ ok: true }` |
 | `GET /api/meta` | `animals`(사진이 없는 이전 가입자용), `photoCount`(성별마다 고를 수 있는 사진 수, 30), `questions`(자유 서술 6개), `maxPersonaTurns`, `maxOpenerLength`, `safetyTips`, `reportReasons` |
 | `POST /api/users` | `{ nickname, photo, password, gender }` → 201 `{ user, token }`. 닉네임 2~10자·고유(로그인 ID). `gender`는 `male`/`female`(없거나 다른 값이면 422 `invalid_gender`)이고, 추천은 반대 성별만 보여 준다. `photo`는 고른 성별의 사람 캐릭터 사진 경로(남성 `/profiles/M01.webp`~`M30`, 여성 `F01`~`F30`, 아니면 422 `invalid_photo`). 동물 캐릭터는 받지 않고 `user.animal`은 `null`이다. 비밀번호는 숫자 6~64자 (`invalid_password`), 중복 닉네임은 409 `nickname_taken` |
-| `POST /api/auth/login` | `{ nickname, password }` → `{ user, token }`. 틀리면 401 `invalid_credentials`. 같은 닉네임·같은 접속한 곳(IP)에서 15분 안에 5번 틀리면 429 `too_many_attempts` (`details.retryAfterSeconds`). 다른 사람이 남의 닉네임으로 일부러 틀려서 그 사람의 로그인을 막지 못하게 접속한 곳을 같이 본다. 접속한 곳을 바꿔 가며 틀리는 경우는 닉네임마다 50번에서 막는다. 횟수는 서버 메모리에만 있어 서버를 다시 켜면 지워진다. 탈퇴한 계정은 401 |
+| `POST /api/auth/login` | `{ nickname, password }` → `{ user, token }`. 틀리면 401 `invalid_credentials`. 같은 닉네임·같은 접속한 곳(IP)에서 15분 안에 5번 틀리면 429 `too_many_attempts` (`details.retryAfterSeconds`). 실패는 닉네임과 접속한 곳을 함께 보고 세고(다른 곳에서의 실패가 내 로그인에 영향을 주지 않게), 닉네임 하나의 전체 실패는 50번에서 막는다. 횟수는 서버 메모리에만 있어 서버를 다시 켜면 지워진다. 탈퇴한 계정은 401 |
 | `PUT /api/me/password` | `{ currentPassword, newPassword }` → `{ token }` (지금 기기용 새 토큰, 다른 기기는 로그아웃 — 이후 401 `session_expired`). 지금 비밀번호가 틀리면 403 `wrong_password`(로그아웃되지 않게 401 대신), 정책 위반 422 `invalid_password`, 같은 비밀번호 422 `same_password` |
 | `GET /api/me` | `{ user, hasPersona, hasOpener }`. 토키 카드 내용은 본인에게 돌려주지 않고, 만들었는지만 알린다 |
 | `GET /api/me/intro` | 내 상태 메시지 `{ intro, saved }`. 저장된 글이 없으면 카드의 취미 문장을 주고 `saved: false`. 카드가 없으면 409 `persona_required` |

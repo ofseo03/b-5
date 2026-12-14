@@ -236,9 +236,8 @@ export class BFiveService {
 
   /**
    * 닉네임(ID) + 비밀번호 로그인.
-   * client: 접속한 곳(IP). 실패는 닉네임 + 접속한 곳으로 센다. 닉네임만으로 세면 누구나 남의 닉네임으로
-   * 몇 번 틀려서 그 사람의 로그인을 막을 수 있다. 접속한 곳을 바꿔 가며 맞혀 보는 경우에 대비해
-   * 닉네임 기준으로도 세되 한도를 훨씬 높게 둔다.
+   * client: 접속한 곳(IP). 실패는 닉네임 + 접속한 곳으로 센다 (다른 곳에서의 실패가 내 로그인에
+   * 영향을 주지 않게). 닉네임 기준으로도 세되 한도를 훨씬 높게 둔다.
    */
   async login(nickname: string, password: string, client = ''): Promise<User> {
     const name = (nickname ?? '').trim();

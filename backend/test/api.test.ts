@@ -1133,7 +1133,7 @@ describe('로그인 시도 제한 (시간)', () => {
     now = new Date('2026-12-01T00:15:01Z');
     await login(app, '시간수달', '123456').expect(200);
   });
-  it('다른 곳에서 틀린 횟수로는 잠기지 않는다 (남의 닉네임을 일부러 틀려 주인을 잠글 수 없다)', async () => {
+  it('다른 곳에서 틀린 횟수로는 잠기지 않는다 (실패는 닉네임 + 접속한 곳으로 센다)', async () => {
     const app = createApp(new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), GROUP_A), new TokenSigner('t'), {
       trustProxy: 1,
     });
