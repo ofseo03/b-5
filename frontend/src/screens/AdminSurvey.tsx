@@ -186,30 +186,46 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
   );
 }
 
-/** 집계 본문: 차트 2개 → 지표 타일 → 응답 표 */
+/** 집계 본문: 그룹이 나뉜 방식 → 차트 2개 → 지표 타일 → 응답 표 */
 function SummaryView({ s }: { s: SurveySummary }) {
-  const { pre, post } = s.prePost;
+  const { A, B } = s.prePost;
   const totalResponses = s.responses.reduce((a, r) => a + r.total, 0);
+  /** 그룹별 pre → post 막대 4개 (pre는 같은 색, post는 그룹 색) */
+  const prePostBars = (item: 'q1r' | 'q2') => [
+    { key: 'pre' as const, id: 'a-pre', name: 'A 전', m: A.pre[item] },
+    { key: 'a' as const, id: 'a-post', name: 'A 후', m: A.post[item] },
+    { key: 'pre' as const, id: 'b-pre', name: 'B 전', m: B.pre[item] },
+    { key: 'b' as const, id: 'b-post', name: 'B 후', m: B.post[item] },
+  ];
   return (
     <div className="admin__body">
       {totalResponses === 0 && <p className="admin__empty">이 기간에는 설문 응답이 아직 없어요.</p>}
 
+      {/* 그룹은 가입할 때 나누지 않고, 매칭에서 한 행동으로 정해진다 (사전 설문 뒤) */}
+      <section className="admin-tiles" aria-label="그룹이 나뉜 매칭 수">
+        <Tile label="A · 토키와 대화" value={String(s.choice.A)} unit="건" note="토키에게 먼저 말을 건 매칭" />
+        <Tile label="B · 바로 대화하기" value={String(s.choice.B)} unit="건" note="토키 대화 없이 요청한 매칭" />
+        <Tile label="아직 미정" value={String(s.choice.undecided)} unit="건" note="사전 설문 뒤 아직 고르지 않음" />
+      </section>
+
       <section className="admin-card" aria-labelledby="chart-prepost">
         <h2 className="admin-card__title" id="chart-prepost">
-          A그룹 · 토키 대화 전과 후
+          그룹별 · 사전(pre)과 사후(post)
         </h2>
-        <p className="admin-card__sub">같은 A그룹의 pre와 post 평균. 높을수록 상대를 더 잘 안다고 느낌.</p>
-        <Legend items={[{ key: 'pre', label: '대화 전 (pre)' }, { key: 'a', label: '대화 후 (post)' }]} />
-        <BarGroup label="Q1 (역코딩) 상대가 어떤 사람인지 안다" bars={[{ key: 'pre', name: 'pre', m: pre.q1r }, { key: 'a', name: 'post', m: post.q1r }]} />
-        <BarGroup label="Q2 관심사와 성향을 파악했다" bars={[{ key: 'pre', name: 'pre', m: pre.q2 }, { key: 'a', name: 'post', m: post.q2 }]} />
+        <p className="admin-card__sub">
+          사전 설문은 그룹이 정해지기 전에 받고, 그 매칭이 나중에 A·B 중 어디가 됐는지로 묶어요. 높을수록 상대를 더 잘 안다고 느낌.
+        </p>
+        <Legend items={[{ key: 'pre', label: '사전 (pre)' }, { key: 'a', label: 'A 사후' }, { key: 'b', label: 'B 사후' }]} />
+        <BarGroup label="Q1 (역코딩) 상대가 어떤 사람인지 안다" bars={prePostBars('q1r')} />
+        <BarGroup label="Q2 관심사와 성향을 파악했다" bars={prePostBars('q2')} />
       </section>
 
       <section className="admin-card" aria-labelledby="chart-ab">
         <h2 className="admin-card__title" id="chart-ab">
-          A그룹과 B그룹 · 실제 대화 직전 (post)
+          A와 B · 실제 대화 직전 (post)
         </h2>
-        <p className="admin-card__sub">토키와 대화한 A와 프로필만 본 B의 post 평균 비교.</p>
-        <Legend items={[{ key: 'a', label: 'A그룹 (토키 대화)' }, { key: 'b', label: 'B그룹 (바로 대화)' }]} />
+        <p className="admin-card__sub">토키와 대화한 A와 토키 대화 없이 바로 요청한 B의 post 평균 비교.</p>
+        <Legend items={[{ key: 'a', label: 'A (토키와 대화)' }, { key: 'b', label: 'B (바로 대화하기)' }]} />
         <BarGroup label="Q1 (역코딩) 상대가 어떤 사람인지 안다" bars={[{ key: 'a', name: 'A', m: s.postByGroup.A.q1r }, { key: 'b', name: 'B', m: s.postByGroup.B.q1r }]} />
         <BarGroup label="Q2 관심사와 성향을 파악했다" bars={[{ key: 'a', name: 'A', m: s.postByGroup.A.q2 }, { key: 'b', name: 'B', m: s.postByGroup.B.q2 }]} />
         <BarGroup label="Q3 무엇을 이야기할지 알 것 같다" bars={[{ key: 'a', name: 'A', m: s.postByGroup.A.q3 }, { key: 'b', name: 'B', m: s.postByGroup.B.q3 }]} />
@@ -218,9 +234,9 @@ function SummaryView({ s }: { s: SurveySummary }) {
       <TurnsEffectCard effect={s.turnsEffect} />
 
       <section className="admin-tiles" aria-label="주요 지표">
-        <Tile label="A그룹 Q4 평균" value={fmt(s.followupQ4.mean)} unit="/ 5" note={`토키 대화 소재 활용 · 응답 ${s.followupQ4.n}`} />
-        <Tile label="A그룹 실제 대화 메시지" value={fmt(s.messages.A.mean)} unit="개" note={`평균 · 대화 시작 ${s.messages.A.matches}건`} />
-        <Tile label="B그룹 실제 대화 메시지" value={fmt(s.messages.B.mean)} unit="개" note={`평균 · 대화 시작 ${s.messages.B.matches}건`} />
+        <Tile label="A Q4 평균" value={fmt(s.followupQ4.mean)} unit="/ 5" note={`토키 대화 소재 활용 · 응답 ${s.followupQ4.n}`} />
+        <Tile label="A 실제 대화 메시지" value={fmt(s.messages.A.mean)} unit="개" note={`평균 · 대화 시작 ${s.messages.A.matches}건`} />
+        <Tile label="B 실제 대화 메시지" value={fmt(s.messages.B.mean)} unit="개" note={`평균 · 대화 시작 ${s.messages.B.matches}건`} />
       </section>
 
       <section className="admin-card" aria-labelledby="table-resp">
@@ -271,7 +287,7 @@ function Legend({ items }: { items: { key: SeriesKey; label: string }[] }) {
 }
 
 /** 한 문항의 가로 막대 묶음. 0~5 축, 막대 끝에 평균과 응답 수를 직접 적는다 */
-function BarGroup({ label, bars }: { label: string; bars: { key: SeriesKey; name: string; m: Mean }[] }) {
+function BarGroup({ label, bars }: { label: string; bars: { key: SeriesKey; id?: string; name: string; m: Mean }[] }) {
   return (
     <figure className="admin-bars">
       <figcaption className="admin-bars__label">{label}</figcaption>
@@ -279,7 +295,7 @@ function BarGroup({ label, bars }: { label: string; bars: { key: SeriesKey; name
         const width = b.m.mean === null ? 0 : (b.m.mean / AXIS_MAX) * 100;
         const tip = b.m.mean === null ? `${b.name}: 응답 없음` : `${b.name}: 평균 ${fmt(b.m.mean)} (응답 ${b.m.n})`;
         return (
-          <div className="admin-bars__row" key={b.key} title={tip}>
+          <div className="admin-bars__row" key={b.id ?? b.key} title={tip}>
             <span className="admin-bars__name">{b.name}</span>
             <div className="admin-bars__track" role="img" aria-label={tip}>
               {b.m.mean !== null && <div className={`admin-bars__fill admin-bars__fill--${b.key}`} style={{ width: `${width}%` }} />}
@@ -330,7 +346,7 @@ function trendText(r: number | null, n: number): string {
 }
 
 /**
- * 추천 1순위 통계: 토키 대화 횟수(0~5회)별 A그룹 post 점수.
+ * 추천 1순위 통계: 토키 대화 횟수(0~5회)별 post 점수. 0회는 B(토키 대화 없이 바로 요청), 1~5회는 A.
  * 막대 = 세 문항 평균(Q1 역코딩·Q2·Q3, 0~5점), 막대 위 = 평균, 아래 = 횟수와 응답 수.
  * 아래 표에 문항별 평균을 함께 둔다 (그래프를 읽기 어려운 경우를 위한 표 보기).
  */
@@ -338,9 +354,11 @@ function TurnsEffectCard({ effect }: { effect: SurveySummary['turnsEffect'] }) {
   return (
     <section className="admin-card" aria-labelledby="chart-turns">
       <h2 className="admin-card__title" id="chart-turns">
-        A그룹 · 토키 대화 횟수별 점수
+        토키 대화 횟수별 점수
       </h2>
-      <p className="admin-card__sub">실제 대화 직전(post) 세 문항 평균. 토키와 많이 대화할수록 상대를 더 잘 안다고 느끼는지 봐요.</p>
+      <p className="admin-card__sub">
+        실제 대화 직전(post) 세 문항 평균. 0회는 B, 1~5회는 A. 토키와 많이 대화할수록 상대를 더 잘 안다고 느끼는지 봐요.
+      </p>
       <div className="admin-turns" role="img" aria-label={`토키 대화 횟수별 세 문항 평균. ${trendText(effect.trend.r, effect.trend.n)}`}>
         {effect.buckets.map((b) => {
           const m = compositeOf(b);

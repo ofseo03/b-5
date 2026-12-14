@@ -79,8 +79,6 @@ export default function App() {
   const deferredIds = useRef<string[]>([]);
   /** 설문 (불확실성 감소 이론 A/B 실험): 띄울 단계면 바텀시트를 띄우고 끝나면 다음 화면으로 */
   const survey = useSurvey(api);
-  /** 설문 실험 그룹. A·없음: 토키와 먼저 대화, B: 바로 실제 대화 */
-  const group = session?.user.group ?? null;
 
   const fail = (err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -183,9 +181,9 @@ export default function App() {
       setQueue((q) => q.filter((x) => x.profile.id !== profileId));
       setDaily((d) => (d ? { ...d, used: d.used + 1, remaining: Math.max(0, d.remaining - 1) } : d));
       if (room) {
-        // A그룹: 토키 채팅이 열리기 전에 사전 설문 / B그룹: 실제 채팅방으로 가기 전에 사후 설문
-        // (처음 3번의 매칭이 아니거나 이미 답했으면 띄우지 않고 바로 간다)
-        await survey.ask(room.id, group === 'B' ? 'post' : 'pre');
+        // 사전 설문: 토키와 대화할지 바로 '대화하기'를 누를지 정하기 전에 모두에게 받는다.
+        // A/B 그룹은 이 설문 뒤, 방에서 한 행동으로 정해진다 (처음 3번의 매칭이 아니거나 이미 답했으면 바로 간다)
+        await survey.ask(room.id, 'pre');
         setView({ name: 'chat', roomId: room.id });
       }
       return true;
@@ -278,7 +276,6 @@ export default function App() {
           api={api}
           roomId={view.roomId}
           myNickname={session.user.nickname}
-          group={group}
           onBack={() => setView({ name: 'main', tab: 'chats' })}
           onClose={() => setView({ name: 'main', tab: 'explore' })}
           onLeave={async () => {
@@ -316,7 +313,6 @@ export default function App() {
               queue={queue}
               rooms={rooms}
               me={session ? { nickname: session.user.nickname, animal: session.user.animal, photo: session.user.photo } : null}
-              group={group}
               onSwipe={handleSwipe}
               onDefer={handleDefer}
               hasPassed={hasPassed}

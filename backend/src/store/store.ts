@@ -1,7 +1,7 @@
 import type { Answer, Message, NewMessage, NewModerationFlag, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
 import type { CardAdditions, CardSection, Refinement } from '../domain/refine.js';
 import type { Gender, PersonaCard } from '../domain/types.js';
-import type { MatchMessageCount, StudyGroup, SurveyPhase, SurveyResponse } from '../domain/survey.js';
+import type { MatchMessageCount, SurveyPhase, SurveyResponse } from '../domain/survey.js';
 
 /**
  * 저장소 인터페이스.
@@ -21,9 +21,9 @@ export interface OnboardingDraft {
 }
 
 export interface Store {
-  /** 비밀번호 해시를 받아 사용자를 만든다. 닉네임은 고유해야 한다. group은 설문 실험 그룹 (없으면 실험 제외) */
+  /** 비밀번호 해시를 받아 사용자를 만든다. 닉네임은 고유해야 한다 */
   /** 새 가입자: 사람 캐릭터 사진을 고르고 동물 캐릭터는 비워 둔다 */
-  createUser(nickname: string, photo: string, passwordHash: string, gender: Gender, group?: StudyGroup | null): Promise<User>;
+  createUser(nickname: string, photo: string, passwordHash: string, gender: Gender): Promise<User>;
   /** 닉네임(ID)으로 자격 증명 조회. 없으면 null */
   getUserByNickname(nickname: string): Promise<{ user: User; passwordHash: string } | null>;
   getUser(id: string): Promise<User | null>;
@@ -111,13 +111,14 @@ export interface Store {
   /** 이 사람이 이 매칭에서 이미 저장한(답했거나 건너뛴) 단계 */
   listSurveyPhases(userId: string, matchId: string): Promise<SurveyPhase[]>;
   /**
-   * 설문 응답 저장. 단계당 한 번만 (이미 있으면 survey_duplicate).
-   * DB 트리거와 같은 규칙: initiator만, 처음 3번의 매칭만, 사전은 토키 대화 전, 후속은 실제 메시지 10개 이상.
+   * 설문 응답 저장. 단계당 한 번만 (이미 있으면 survey_duplicate). 그룹은 저장하지 않는다 (매칭의 studyGroup을 쓴다).
+   * DB 트리거와 같은 규칙: initiator만(가상 프로필 제외), 처음 3번의 매칭만, 사전은 그룹이 정해지기 전,
+   * 후속은 A 매칭에서 실제 메시지 10개 이상.
    */
-  addSurveyResponse(response: Omit<SurveyResponse, 'createdAt'>): Promise<void>;
-  /** 관리자 통계: since 이후 응답 (null이면 전체) */
+  addSurveyResponse(response: Omit<SurveyResponse, 'createdAt' | 'group'>): Promise<void>;
+  /** 관리자 통계: since 이후 응답 (null이면 전체). group은 그 매칭의 지금 그룹 */
   listSurveyResponses(since: Date | null): Promise<SurveyResponse[]>;
-  /** 관리자 통계: since 이후 만들어진 매칭의 실제 대화 메시지 수 (실험 그룹이 있는 사람이 연 매칭만) */
+  /** 관리자 통계: since 이후 만들어진 매칭의 실제 대화 메시지 수와 그룹 (가상 프로필이 연 매칭은 뺀다) */
   listMatchMessageCounts(since: Date | null): Promise<MatchMessageCount[]>;
 
   close(): Promise<void>;

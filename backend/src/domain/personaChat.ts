@@ -98,7 +98,7 @@ export function replyAsPersona(profile: MockProfile, userText: string, turn: num
 
 /**
  * 실제 대화 단계에서 상대 응답 시뮬레이션 (데모 전용)
- * direct: 설문 실험 B그룹처럼 토키 대화 없이 프로필만 보고 바로 시작한 방. 토키 이야기를 꺼내지 않는다.
+ * direct: 토키와 한 번도 대화하지 않고 프로필만 보고 바로 실제 대화를 요청한 방 (설문 실험 B 매칭). 토키 이야기를 꺼내지 않는다.
  */
 export function simulatePartnerReply(profile: MockProfile, _userText: string, count: number, direct = false): string {
   if (count === 0) {

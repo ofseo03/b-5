@@ -1,13 +1,21 @@
-import { randomInt } from 'node:crypto';
 import { MAX_PERSONA_TURNS } from './personaChat.js';
 
 /**
  * '불확실성 감소 이론' 기반 설문 (A/B 실험).
- * 같은 규칙이 DB(database/migrations/017_uncertainty_survey.sql)와 프론트 데모(frontend/src/lib/survey.ts)에도 있다.
+ * 같은 규칙이 DB(database/migrations/017_uncertainty_survey.sql, 019_study_group_by_behavior.sql)와
+ * 프론트 데모(frontend/src/lib/survey.ts)에도 있다.
  *
- * - A(실험군): 상대의 AI 토키와 먼저 대화한 뒤 실제 대화로 간다. 사전(pre)·사후(post)·후속(followup) 설문.
- * - B(비교군): 토키 없이 프로필만 보고 바로 실제 대화를 요청한다. 사후(post) 설문만.
- * - 그룹이 없는 사람(이전 가입자·가상 프로필)은 실험에 넣지 않는다: 기존 흐름(A와 같음), 설문 없음.
+ * 그룹은 가입할 때 정하지 않는다. 모두 같은 흐름(상대의 AI 토키와 먼저 대화할 수 있음)을 쓰고,
+ * 매칭(대화방)마다 그 사람이 실제로 한 행동으로 정해진다 (Room.studyGroup):
+ * - A: 토키에게 먼저 말을 걸었다 (모의 대화 1회 이상)
+ * - B: 토키와 한 번도 대화하지 않고 '대화하기'로 바로 실제 대화를 요청했다
+ * - null: 아직 둘 다 하지 않았다 (미정). 한 번 정해지면 바뀌지 않는다
+ *
+ * 설문 단계
+ * - 사전(pre): 그룹이 정해지기 전에 모두에게 (Yes를 누른 직후, 토키 대화 전) → 설문 후에 그룹이 나뉜다
+ * - 사후(post): 실제 대화를 요청할 때 모두에게
+ * - 후속(followup): A 매칭만 (Q4가 '토키 대화에서 얻은 소재'를 묻는다)
+ * 가상 프로필이 연 매칭은 실험에 넣지 않는다.
  */
 export type StudyGroup = 'A' | 'B';
 export const STUDY_GROUPS: readonly StudyGroup[] = ['A', 'B'];
@@ -32,10 +40,10 @@ export const PHASE_ITEMS: Record<SurveyPhase, readonly SurveyItem[]> = {
   followup: ['q4'],
 };
 
-/** 그룹별로 받는 단계 */
+/** 그룹별로 받는 단계 (사전 설문은 그룹이 정해지기 전에 받지만, 분석할 때는 그 매칭의 그룹으로 묶는다) */
 export const GROUP_PHASES: Record<StudyGroup, readonly SurveyPhase[]> = {
   A: ['pre', 'post', 'followup'],
-  B: ['post'],
+  B: ['pre', 'post'],
 };
 
 /** 문항 (Q1은 역문항: 분석할 때 6 - 점수로 역코딩한다) */
@@ -46,9 +54,15 @@ export const SURVEY_QUESTIONS: Record<SurveyItem, { text: string; reverse?: bool
   q4: { text: '토키와의 대화에서 얻은 소재를 실제 대화에서 활용했다.' },
 };
 
-/** 가입할 때 50:50으로 무작위 배정한다 (암호학적 난수) */
-export function assignStudyGroup(pick: () => number = () => randomInt(2)): StudyGroup {
-  return pick() === 0 ? 'A' : 'B';
+/**
+ * 매칭에서 한 행동으로 정해지는 그룹. 이미 정해졌으면 그대로 둔다.
+ * DB에서는 chat_rooms 트리거 set_study_group()이 같은 일을 한다 (메모리 저장소가 이 함수를 쓴다).
+ */
+export function decideStudyGroup(room: { studyGroup: StudyGroup | null; personaTurns: number; realRequestedAt: Date | null }): StudyGroup | null {
+  if (room.studyGroup) return room.studyGroup;
+  if (room.personaTurns > 0) return 'A';
+  if (room.realRequestedAt) return 'B';
+  return null;
 }
 
 /** 역문항 Q1의 역코딩 (6 - 점수) */
@@ -79,24 +93,30 @@ export function normalizeAnswers(input: SurveyAnswerInput): { scores: Record<Sur
   return { scores };
 }
 
+/** 이 매칭이 설문 대상인지: 내가 연 처음 3번의 매칭이고, 가상 프로필이 아니다 */
+export function isSurveyEligible(s: { isMock: boolean; isInitiator: boolean; matchIndex: number }): boolean {
+  return !s.isMock && s.isInitiator && s.matchIndex < SURVEY_MATCH_LIMIT;
+}
+
 /** 지금 이 매칭에서 띄워야 하는 설문 단계를 정한다 */
 export function dueSurveyPhases(s: {
-  group: StudyGroup | null;
-  /** 이 매칭이 그 사람이 연 몇 번째 매칭인지 (0부터) */
-  matchIndex: number;
-  isInitiator: boolean;
+  /** isSurveyEligible 결과 */
+  eligible: boolean;
   /** 이미 저장한(답했거나 건너뛴) 단계 */
   recorded: readonly SurveyPhase[];
-  room: { mode: 'persona' | 'real'; personaTurns: number };
+  room: { mode: 'persona' | 'real'; studyGroup: StudyGroup | null };
   realMessageCount: number;
 }): SurveyPhase[] {
-  if (!s.group || !s.isInitiator || s.matchIndex >= SURVEY_MATCH_LIMIT) return [];
-  return GROUP_PHASES[s.group].filter((phase) => {
+  if (!s.eligible) return [];
+  return SURVEY_PHASES.filter((phase) => {
     if (s.recorded.includes(phase)) return false;
-    // 사전 설문은 토키와 대화하기 전에만
-    if (phase === 'pre') return s.room.mode === 'persona' && s.room.personaTurns === 0;
-    // 후속 설문은 실제 대화에서 메시지가 10개 이상 오간 뒤에
-    if (phase === 'followup') return s.room.mode === 'real' && s.realMessageCount >= FOLLOWUP_MESSAGE_THRESHOLD;
+    // 사전 설문은 그룹이 정해지기 전에만 (토키에게 말을 걸지도, 실제 대화를 요청하지도 않았을 때)
+    if (phase === 'pre') return s.room.mode === 'persona' && s.room.studyGroup === null;
+    // 후속 설문은 토키와 대화한 A 매칭에서, 실제 대화 메시지가 10개 이상 오간 뒤에
+    if (phase === 'followup') {
+      return s.room.studyGroup === 'A' && s.room.mode === 'real' && s.realMessageCount >= FOLLOWUP_MESSAGE_THRESHOLD;
+    }
+    // 사후 설문은 '대화하기'를 누를 때 (아직 안 했으면 언제든)
     return true;
   });
 }
@@ -107,7 +127,8 @@ export function dueSurveyPhases(s: {
 export interface SurveyResponse {
   userId: string;
   matchId: string;
-  group: StudyGroup;
+  /** 그 매칭의 그룹 (응답에 저장하지 않고 매칭에서 가져온다). 사전 설문만 하고 나간 매칭은 null */
+  group: StudyGroup | null;
   phase: SurveyPhase;
   q1: number | null;
   q2: number | null;
@@ -117,10 +138,11 @@ export interface SurveyResponse {
   createdAt: Date;
 }
 
-/** 매칭 한 건의 실제 대화 메시지 수 (실험 그룹이 있는 사람이 연 매칭만) */
+/** 매칭 한 건의 실제 대화 메시지 수 (가상 프로필이 연 매칭은 뺀다) */
 export interface MatchMessageCount {
   matchId: string;
-  group: StudyGroup;
+  /** 매칭에서 한 행동으로 정해진 그룹. 아직 미정이면 null */
+  group: StudyGroup | null;
   realStarted: boolean;
   realMessageCount: number;
   /** 토키 모의 대화 횟수 (chat_rooms.persona_turns) */
@@ -169,13 +191,15 @@ export function pearson(xs: readonly number[], ys: readonly number[]): number | 
 }
 
 /**
- * 추천 1순위 통계: A그룹 post 응답을 그 매치의 토키 대화 횟수(0~5)로 묶는다.
+ * 추천 1순위 통계: post 응답을 그 매치의 토키 대화 횟수(0~5)로 묶는다.
+ * B 매치(토키 없이 바로 요청)는 0회 묶음에 들어간다 — 요청한 뒤 수락을 기다리며 토키와 이야기했더라도
+ * 사후 설문은 요청 직전에 받았으므로 0회로 본다. A 매치는 1~5회.
  * 매치 정보(matches)에 없는 응답(기간 밖에서 열린 매치)은 뺀다. 건너뛴 응답은 처음부터 빠져 있다.
  */
 function turnsEffectOf(answered: readonly SurveyResponse[], matches: readonly MatchMessageCount[]): SurveySummary['turnsEffect'] {
-  const turnsOf = new Map(matches.map((m) => [m.matchId, m.personaTurns]));
+  const turnsOf = new Map(matches.map((m) => [m.matchId, m.group === 'B' ? 0 : m.personaTurns]));
   const posts = answered
-    .filter((r) => r.group === 'A' && r.phase === 'post' && turnsOf.has(r.matchId))
+    .filter((r) => r.group !== null && r.phase === 'post' && turnsOf.has(r.matchId))
     .map((r) => ({ turns: turnsOf.get(r.matchId)!, q1r: r.q1 === null ? null : reverseScore(r.q1), q2: r.q2, q3: r.q3 }));
   const avg = (list: (number | null)[]) => mean(list.filter((v): v is number => v !== null));
   const buckets = Array.from({ length: MAX_PERSONA_TURNS + 1 }, (_, turns) => {
@@ -191,7 +215,7 @@ function turnsEffectOf(answered: readonly SurveyResponse[], matches: readonly Ma
   return { buckets, trend: { r, n: full.length } };
 }
 
-/** 토키 대화 횟수 한 묶음: 그 횟수로 대화한 A그룹 매치의 post 평균 */
+/** 토키 대화 횟수 한 묶음: 그 횟수로 대화한 매치의 post 평균 (0회 = B 매치) */
 export interface TurnsBucket {
   /** 토키 모의 대화 횟수 (0~5, 첫마디는 세지 않음) */
   turns: number;
@@ -203,18 +227,20 @@ export interface TurnsBucket {
 export interface SurveySummary {
   range: SurveyRange;
   since: number | null;
-  /** A그룹: 사전 vs 사후 (Q1은 역코딩 후) */
-  prePost: { pre: { q1r: Mean; q2: Mean }; post: { q1r: Mean; q2: Mean } };
+  /** 매칭 수: 토키와 대화한(A) / 대화 없이 바로 요청한(B) / 아직 미정 */
+  choice: { A: number; B: number; undecided: number };
+  /** 그룹별 사전 vs 사후 (Q1은 역코딩 후). 사전 설문도 그 매칭이 나중에 어느 그룹이 됐는지로 묶는다 */
+  prePost: Record<StudyGroup, { pre: { q1r: Mean; q2: Mean }; post: { q1r: Mean; q2: Mean } }>;
   /** 사후 설문 A vs B (Q1은 역코딩 후) */
   postByGroup: Record<StudyGroup, { q1r: Mean; q2: Mean; q3: Mean }>;
-  /** A그룹 후속 설문 Q4 */
+  /** A 매칭의 후속 설문 Q4 */
   followupQ4: Mean;
   /** 그룹별 실제 대화 평균 메시지 수 (실제 대화를 시작한 매칭 기준) */
   messages: Record<StudyGroup, { matches: number; mean: number | null }>;
   /** 단계·그룹별 응답 수와 건너뛰기 비율 */
   responses: { group: StudyGroup; phase: SurveyPhase; total: number; skipped: number; skipRate: number | null }[];
   /**
-   * 토키 대화 횟수별 post 평균 (A그룹). 대화를 많이 할수록 불확실성이 줄어드는지 본다.
+   * 토키 대화 횟수별 post 평균 (0회 = B, 1~5회 = A). 대화를 많이 할수록 불확실성이 줄어드는지 본다.
    * trend.r: 대화 횟수와 세 문항 평균(Q1 역코딩·Q2·Q3)의 피어슨 상관계수 (-1~1, 응답 3개 미만이면 null)
    */
   turnsEffect: { buckets: TurnsBucket[]; trend: { r: number | null; n: number } };
@@ -235,6 +261,10 @@ export function summarizeSurvey(
         .map((r) => (reverse ? reverseScore(r[item]!) : r[item]!)),
     );
   const postOf = (g: StudyGroup) => ({ q1r: pick(g, 'post', 'q1', true), q2: pick(g, 'post', 'q2'), q3: pick(g, 'post', 'q3') });
+  const prePostOf = (g: StudyGroup) => ({
+    pre: { q1r: pick(g, 'pre', 'q1', true), q2: pick(g, 'pre', 'q2') },
+    post: { q1r: pick(g, 'post', 'q1', true), q2: pick(g, 'post', 'q2') },
+  });
   const messagesOf = (g: StudyGroup) => {
     const started = matches.filter((m) => m.group === g && m.realStarted);
     return { matches: started.length, mean: mean(started.map((m) => m.realMessageCount)).mean };
@@ -249,10 +279,12 @@ export function summarizeSurvey(
   return {
     range,
     since: since ? since.getTime() : null,
-    prePost: {
-      pre: { q1r: pick('A', 'pre', 'q1', true), q2: pick('A', 'pre', 'q2') },
-      post: { q1r: pick('A', 'post', 'q1', true), q2: pick('A', 'post', 'q2') },
+    choice: {
+      A: matches.filter((m) => m.group === 'A').length,
+      B: matches.filter((m) => m.group === 'B').length,
+      undecided: matches.filter((m) => m.group === null).length,
     },
+    prePost: { A: prePostOf('A'), B: prePostOf('B') },
     postByGroup: { A: postOf('A'), B: postOf('B') },
     followupQ4: pick('A', 'followup', 'q4'),
     messages: { A: messagesOf('A'), B: messagesOf('B') },

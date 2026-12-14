@@ -5,7 +5,7 @@ import { QUESTIONS } from '../domain/questions.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
 import { appendAllToCard, type CardAdditions, type CardSection, type Refinement } from '../domain/refine.js';
 import { oppositeGender, type Gender, type PersonaCard } from '../domain/types.js';
-import type { MatchMessageCount, StudyGroup, SurveyPhase, SurveyResponse } from '../domain/survey.js';
+import type { MatchMessageCount, SurveyPhase, SurveyResponse } from '../domain/survey.js';
 import type { OnboardingDraft, Store } from './store.js';
 
 /**
@@ -27,10 +27,10 @@ export class PgStore implements Store {
     }
   }
 
-  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender, group: StudyGroup | null = null) {
+  async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender) {
     const { rows } = await this.q(
-      'INSERT INTO users (nickname, photo, password_hash, gender, "group") VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [nickname, photo, passwordHash, gender, group],
+      'INSERT INTO users (nickname, photo, password_hash, gender) VALUES ($1, $2, $3, $4) RETURNING *',
+      [nickname, photo, passwordHash, gender],
     );
     return toUser(rows[0]);
   }
@@ -421,24 +421,26 @@ export class PgStore implements Store {
     return rows.map((r) => r.phase);
   }
 
-  async addSurveyResponse(r: Omit<SurveyResponse, 'createdAt'>) {
+  async addSurveyResponse(r: Omit<SurveyResponse, 'createdAt' | 'group'>) {
+    // 그룹은 저장하지 않는다: 사전 설문은 그룹이 정해지기 전에 받으므로 매칭(chat_rooms.study_group)에서 가져온다
     await this.q(
-      `INSERT INTO survey_responses (user_id, match_id, "group", phase, q1, q2, q3, q4, skipped)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [r.userId, r.matchId, r.group, r.phase, r.q1, r.q2, r.q3, r.q4, r.skipped],
+      `INSERT INTO survey_responses (user_id, match_id, phase, q1, q2, q3, q4, skipped)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [r.userId, r.matchId, r.phase, r.q1, r.q2, r.q3, r.q4, r.skipped],
     );
   }
 
   async listSurveyResponses(since: Date | null) {
     const { rows } = await this.q(
-      'SELECT * FROM survey_responses WHERE $1::timestamptz IS NULL OR created_at >= $1 ORDER BY id',
+      `SELECT s.*, c.study_group AS "group" FROM survey_responses s JOIN chat_rooms c ON c.id = s.match_id
+       WHERE $1::timestamptz IS NULL OR s.created_at >= $1 ORDER BY s.id`,
       [since],
     );
     return rows.map(
       (r): SurveyResponse => ({
         userId: r.user_id,
         matchId: r.match_id,
-        group: r.group,
+        group: r.group ?? null,
         phase: r.phase,
         q1: r.q1,
         q2: r.q2,
@@ -453,13 +455,13 @@ export class PgStore implements Store {
   async listMatchMessageCounts(since: Date | null) {
     const { rows } = await this.q(
       `SELECT match_id, "group", mode, real_message_count, persona_turns, created_at FROM match_message_counts
-       WHERE "group" IS NOT NULL AND ($1::timestamptz IS NULL OR created_at >= $1)`,
+       WHERE NOT initiator_is_mock AND ($1::timestamptz IS NULL OR created_at >= $1)`,
       [since],
     );
     return rows.map(
       (r): MatchMessageCount => ({
         matchId: r.match_id,
-        group: r.group,
+        group: r.group ?? null,
         realStarted: r.mode === 'real',
         realMessageCount: Number(r.real_message_count),
         personaTurns: Number(r.persona_turns),
@@ -481,7 +483,6 @@ function toUser(r: any): User {
     animal: r.animal,
     gender: r.gender ?? null,
     photo: r.photo ?? null,
-    group: r.group ?? null,
     isMock: r.is_mock,
     sessionVersion: r.session_version ?? 0,
     createdAt: r.created_at,
@@ -496,6 +497,8 @@ function toRoom(r: any): Room {
     mode: r.mode,
     personaTurns: r.persona_turns,
     realRequestedAt: r.real_requested_at ?? null,
+    // 매칭에서 한 행동으로 DB 트리거(set_study_group)가 정한다
+    studyGroup: r.study_group ?? null,
     realStartedAt: r.real_started_at,
     closedAt: r.closed_at,
     createdAt: r.created_at,
