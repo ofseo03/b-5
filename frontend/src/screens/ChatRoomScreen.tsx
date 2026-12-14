@@ -420,14 +420,16 @@ export function ChatRoomScreen({
   };
 
   const acceptRequest = async () => {
+    if (pending) return;
     setSheetError(null);
     setSheet(null);
-    // 사전 설문: 요청을 받은 사람은 수락하기 직전에 (요청한 사람이 '대화하기'를 누를 때와 같은 위치).
-    // 내가 받은 처음 3번의 요청이 아니거나 이미 답했으면 바로 간다.
-    // 요청한 사람의 토키와 대화하지 않고 여기까지 오면 내 그룹은 A, 대화했으면 이미 B로 정해져 있다 (서버가 기록)
-    await survey.ask(room.id, 'pre');
+    // 설문을 확인하고 답하는 동안에도 수락·거절을 다시 누르지 못하게 먼저 잠근다
     setPending(true);
     try {
+      // 사전 설문: 요청을 받은 사람은 수락하기 직전에 (요청한 사람이 '대화하기'를 누를 때와 같은 위치).
+      // 내가 받은 처음 3번의 요청이 아니거나 이미 답했으면 바로 간다.
+      // 요청한 사람의 토키와 대화하지 않고 여기까지 오면 내 그룹은 A, 대화했으면 이미 B로 정해져 있다 (서버가 기록)
+      await survey.ask(room.id, 'pre');
       const res = await api.acceptReal(room.id);
       forceScrollRef.current = true;
       setRoom(res.room);

@@ -569,6 +569,8 @@ const MESSAGE_CODES: [RegExp, RuleError['code']][] = [
   [/persona chat is limited to \d+ turns/, 'persona_turn_limit'],
   [/only the initiator/, 'not_initiator'],
   [/has not started/, 'real_not_started'],
+  // 토키 주인이 방의 두 사람이 아니다: MemoryStore와 같은 코드 (아래 '1:1 only'보다 먼저 본다)
+  [/persona must belong/, 'invalid'],
   [/not a room member|1:1 only|room not found/, 'not_member'],
   [/chat_rooms_one_open_pair/, 'room_exists'],
   [/follow-up questions/, 'follow_up_limit'],
