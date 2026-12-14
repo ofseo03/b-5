@@ -256,6 +256,53 @@ describe.each(stores)('설문 API (%s store)', (_name, makeStore, reset) => {
     await request(app).post(`/api/rooms/${body.room.id}/accept`).set(owner.auth).expect(200);
   });
 
+  it('B그룹이 연 방은 바로 요청한 방으로 표시되고, 전환 알림에 토키 이야기가 없다', async () => {
+    nextGroup = 'A';
+    const owner = await onboard(app, '받는 곰', 'female');
+    const kind = (res: { body: { messages: { kind?: string; text: string }[] } }) => res.body.messages.find((m) => m.kind === 'transition')?.text ?? '';
+
+    const b = await member('B', '보내는 수달');
+    const direct = (await yes(b.auth, owner.user.id)).body.room;
+    expect(direct.direct).toBe(true);
+    const list = await request(app).get('/api/rooms').set(owner.auth).expect(200);
+    expect(list.body.items[0]).toMatchObject({ id: direct.id, direct: true, role: 'partner' });
+    // 받는 사람에게 보이는 메시지가 없다 (토키 대화가 없으므로): 화면은 direct를 보고 안내를 바꾼다
+    const preview = await request(app).get(`/api/rooms/${direct.id}`).set(owner.auth).expect(200);
+    expect(preview.body.messages).toEqual([]);
+    const started = await request(app).post(`/api/rooms/${direct.id}/accept`).set(owner.auth).expect(200);
+    expect(kind(started)).toContain('실제 상대와의 대화');
+    expect(kind(started)).not.toContain('토키');
+
+    // A그룹이 연 방은 토키 대화가 있고, 전환 알림도 그대로다
+    const a = await member('A', '토키 수달');
+    const toki = (await yes(a.auth, owner.user.id)).body.room;
+    expect(toki.direct).toBe(false);
+    await request(app).post(`/api/rooms/${toki.id}/switch`).set(a.auth).expect(200);
+    const startedA = await request(app).post(`/api/rooms/${toki.id}/accept`).set(owner.auth).expect(200);
+    expect(kind(startedA)).toContain('AI 토키 대화');
+  });
+
+  it('탈퇴해도 설문 응답과 매칭 순번은 그대로다', async () => {
+    nextGroup = 'A';
+    const owner = await onboard(app, '받는 곰', 'female');
+    const b = await member('B', '세번 수달');
+    const first = (await yes(b.auth, owner.user.id)).body.room.id as string;
+    await answer(b.auth, first, { phase: 'post', q1: 2, q2: 4, q3: 4 }).expect(201);
+    await yes(b.auth, FEMALE_MOCKS[0]);
+    await yes(b.auth, FEMALE_MOCKS[1]);
+
+    // 첫 상대가 탈퇴한다: 응답은 남고, 방이 남아 있으니 네 번째 매칭은 여전히 설문 대상이 아니다
+    await request(app).delete('/api/me').set(owner.auth).expect(204);
+    expect((await store.listSurveyResponses(null)).map((r) => r.matchId)).toEqual([first]);
+    const fourth = (await yes(b.auth, FEMALE_MOCKS[2])).body.room.id as string;
+    expect((await status(b.auth, fourth)).body).toMatchObject({ eligible: false, due: [] });
+
+    // 응답한 사람이 탈퇴해도 응답은 남는다 (집계에 그대로 들어간다)
+    await request(app).delete('/api/me').set(b.auth).expect(204);
+    expect((await store.listSurveyResponses(null)).map((r) => r.matchId)).toEqual([first]);
+    expect((await store.listMatchMessageCounts(null)).length).toBe(4);
+  });
+
   it('설문은 처음 3번의 매칭에서만 (나간 방도 센다)', async () => {
     const b = await member('B', '세번 수달');
     const rooms: string[] = [];

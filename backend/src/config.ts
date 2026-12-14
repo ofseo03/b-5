@@ -10,6 +10,8 @@ export interface ServerConfig {
    * ADMIN_PASSWORD 환경 변수에서만 읽는다. 기본값은 없고, 없으면 null이라 관리자 모드가 열리지 않는다
    */
   adminPassword: string | null;
+  /** 앞에 둔 프록시 수 (TRUST_PROXY). 1 이상이면 X-Forwarded-For에서 접속한 곳(IP)을 읽는다. 기본 0 */
+  trustProxy: number;
 }
 
 /** 관리자 비밀번호 최소 길이 (이보다 짧으면 쓰지 않는다) */
@@ -32,5 +34,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     mockReplyDelayMs: numberOr(env.MOCK_REPLY_DELAY_MS, 1200),
     adminPassword:
       env.ADMIN_PASSWORD && env.ADMIN_PASSWORD.trim().length >= ADMIN_PASSWORD_MIN ? env.ADMIN_PASSWORD.trim() : null,
+    trustProxy: Math.max(0, Math.floor(numberOr(env.TRUST_PROXY, 0))),
   };
 }

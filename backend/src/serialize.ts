@@ -34,12 +34,18 @@ export function messageDto(m: Message, viewerId: string) {
   };
 }
 
-export function roomDto(r: Room, viewerId: string, partner: { id: string; nickname: string; animal: string | null; photo?: string | null; intro: string }) {
+export function roomDto(
+  r: Room,
+  viewerId: string,
+  partner: { id: string; nickname: string; animal: string | null; photo?: string | null; intro: string; isMock?: boolean },
+) {
   return {
     id: r.id,
     partner,
     role: r.initiatorId === viewerId ? 'initiator' : 'partner',
     mode: r.mode,
+    // 토키 대화 없이 프로필만 보고 바로 요청한 방 (화면 안내가 달라진다)
+    direct: r.direct,
     personaTurns: r.personaTurns,
     realRequestedAt: r.realRequestedAt ? r.realRequestedAt.getTime() : null,
     maxPersonaTurns: MAX_PERSONA_TURNS,

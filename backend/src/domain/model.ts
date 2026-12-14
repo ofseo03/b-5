@@ -34,6 +34,8 @@ export interface Room {
   initiatorId: string;
   partnerId: string;
   mode: 'persona' | 'real';
+  /** 토키 대화 없이 프로필만 보고 바로 실제 대화를 요청한 방 (설문 실험 B그룹). 방을 만들 때 정해지고 바뀌지 않는다 */
+  direct: boolean;
   personaTurns: number;
   /** initiator가 실제 대화를 요청한 시각. partner가 수락하면 실제 대화가 시작된다 */
   realRequestedAt: Date | null;

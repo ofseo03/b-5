@@ -13,7 +13,13 @@ const GROUP_A = { assignGroup: () => 'A' as const };
 
 describe('서버 설정', () => {
   it('기본값: CORS 모두 허용, 하루 10명', () => {
-    expect(loadConfig({})).toEqual({ port: 8787, corsOrigins: ['*'], dailySwipeLimit: 10, mockReplyDelayMs: 1200, adminPassword: null });
+    expect(loadConfig({})).toEqual({ port: 8787, corsOrigins: ['*'], dailySwipeLimit: 10, mockReplyDelayMs: 1200, adminPassword: null, trustProxy: 0 });
+  });
+
+  it('TRUST_PROXY: 앞에 둔 프록시 수 (숫자가 아니거나 음수면 0)', () => {
+    expect(loadConfig({ TRUST_PROXY: '1' }).trustProxy).toBe(1);
+    expect(loadConfig({ TRUST_PROXY: 'yes' }).trustProxy).toBe(0);
+    expect(loadConfig({ TRUST_PROXY: '-2' }).trustProxy).toBe(0);
   });
 
   it('관리자 비밀번호: ADMIN_PASSWORD에서만 읽고, 없거나 4자보다 짧으면 null (관리자 모드 닫힘)', () => {

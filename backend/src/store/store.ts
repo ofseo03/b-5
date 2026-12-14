@@ -29,8 +29,12 @@ export interface Store {
   getUser(id: string): Promise<User | null>;
   /** 비밀번호 해시를 바꾸고 세션 버전을 올린다 (다른 기기 로그아웃). 새 세션 버전을 돌려준다 */
   setPasswordHash(userId: string, passwordHash: string): Promise<number>;
-  /** 사용자와 관련 데이터를 모두 지운다 */
-  deleteUser(id: string): Promise<void>;
+  /**
+   * 탈퇴: 계정에 '삭제됨' 표시만 하고(로그인·조회 불가), 본인 것(토키 카드·답변·스와이프·내가 한 차단)을 지운다.
+   * 열려 있던 방은 본인이 닫은 것으로 닫고, 닫은 방들을 돌려준다 (상대에게 알리는 데 쓴다).
+   * 상대와 나눈 대화방·메시지·설문 응답·신고 기록은 남긴다 (DB 함수 delete_account와 같은 규칙).
+   */
+  deleteUser(id: string): Promise<Room[]>;
 
   getOnboardingDraft(userId: string): Promise<OnboardingDraft | null>;
   saveOnboardingDraft(userId: string, draft: OnboardingDraft): Promise<void>;
@@ -65,6 +69,8 @@ export interface Store {
   /** 추천 목록 (반대 성별만, 넘겼거나 대화 중인 사람·차단한 사이는 뺀다) */
   recommend(userId: string, limit: number): Promise<Recommendation[]>;
   swipe(swiperId: string, targetId: string, liked: boolean): Promise<void>;
+  /** 이 사람에게 남긴 스와이프: true(Yes) / false(No) / null(아직 없음) */
+  getSwipe(swiperId: string, targetId: string): Promise<boolean | null>;
   /** 그날(`day`, YYYY-MM-DD) 넘긴 프로필 수 (Yes·No 모두). '다시 보기'와 상관없이 센다 */
   getDailySwipes(userId: string, day: string): Promise<number>;
   /** 그날 넘긴 수를 1 늘리고 새 값을 돌려준다 */
@@ -72,7 +78,8 @@ export interface Store {
   /** 넘긴(No) 기록을 지워 다시 볼 수 있게 한다 */
   resetPassed(userId: string): Promise<void>;
 
-  createRoom(initiatorId: string, partnerId: string): Promise<Room>;
+  /** direct: 토키 대화 없이 프로필만 보고 바로 요청하는 방 (설문 실험 B그룹) */
+  createRoom(initiatorId: string, partnerId: string, direct?: boolean): Promise<Room>;
   findOpenRoom(a: string, b: string): Promise<Room | null>;
   getRoom(id: string): Promise<Room | null>;
   listRooms(userId: string): Promise<Room[]>;
@@ -94,7 +101,10 @@ export interface Store {
   block(blockerId: string, blockedId: string): Promise<void>;
   /** 내가 차단한 사람 목록 (최근 순) */
   listBlocks(blockerId: string): Promise<{ userId: string; createdAt: Date }[]>;
-  /** 차단 풀기. 닫힌 방은 다시 열지 않는다. 차단하지 않았다면 아무것도 하지 않는다 */
+  /**
+   * 차단 풀기. 닫힌 방은 다시 열지 않는다. 차단하지 않았다면 아무것도 하지 않는다.
+   * 차단했던 사람에게 남긴 스와이프 기록도 지워서, 그 사람이 다시 추천에 나올 수 있게 한다.
+   */
   unblock(blockerId: string, blockedId: string): Promise<void>;
   /** 두 사람 중 누구라도 상대를 차단했는지 */
   isBlocked(a: string, b: string): Promise<boolean>;
@@ -123,5 +133,8 @@ export interface Store {
   close(): Promise<void>;
 }
 
+/** 실제 대화 전환 알림 (DB 함수 start_real_chat과 같은 문구) */
 export const TRANSITION_TEXT =
   '🔔 지금부터 실제 상대와의 대화예요. 위의 AI 토키 대화는 이제 두 사람 모두 볼 수 있어요.';
+/** 토키 대화 없이 바로 요청한 방(direct)의 전환 알림 */
+export const DIRECT_TRANSITION_TEXT = '🔔 지금부터 실제 상대와의 대화예요. 서로 프로필만 보고 시작하는 대화예요.';

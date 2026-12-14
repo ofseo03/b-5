@@ -92,14 +92,18 @@ export function makeCardWriter(requests?: unknown[]) {
 }
 
 /** 주말 질문(weekend)에서만 꼬리 질문을 반환하는 카드 작성기 (테스트용) */
-export function makeCardWriterWithFollowUp(requests?: Array<{ system?: string; messages?: Array<{ content: string }> }>) {
+export function makeCardWriterWithFollowUp(
+  requests?: Array<{ system?: string; messages?: Array<{ content: string }> }>,
+  /** 작성기가 돌려주는 꼬리 질문 id (서버는 이 값을 믿지 않고 "<질문 id>_more"로 정한다) */
+  followUpId = 'weekend_more',
+) {
   const create = vi.fn().mockImplementation((req: { system?: string; messages?: Array<{ content: string }> }) => {
     requests?.push(req);
     const isWeekend = req.messages?.[0]?.content?.includes('(weekend)') ?? false;
     if (isWeekend) {
       return Promise.resolve({
         stop_reason: 'end_turn',
-        content: [{ type: 'text', text: JSON.stringify({ followUp: { questionId: 'weekend_more', text: '그중 요즘 가장 빠져 있는 건 뭐예요?' } }) }],
+        content: [{ type: 'text', text: JSON.stringify({ followUp: { questionId: followUpId, text: '그중 요즘 가장 빠져 있는 건 뭐예요?' } }) }],
       });
     }
     return Promise.resolve({

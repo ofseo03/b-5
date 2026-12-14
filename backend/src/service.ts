@@ -101,6 +101,13 @@ export type ServiceEvent =
 
 const TEXT_MAX = 200;
 const MESSAGE_MAX = 300;
+/** 메시지 한 개의 저장 한도 (DB messages.body). 토키 답이 이보다 길면 잘라서 저장한다 */
+const BODY_MAX = 1000;
+/** 한 닉네임에 대한 로그인 실패를 접속한 곳과 상관없이 세는 한도: 접속한 곳별 한도의 이 배수 */
+const LOGIN_ANY_CLIENT_FACTOR = 10;
+/** 실제 대화 도배 방지: 한 사람이 이 시간 안에 보낼 수 있는 메시지 수 */
+const MESSAGE_BURST_MAX = 20;
+const MESSAGE_BURST_WINDOW_MS = 10 * 1000;
 /** 토키 첫마디 길이 (DB personas.opener와 같음) */
 export const OPENER_MAX = 80;
 /** 첫마디를 아직 쓰지 않은 사람의 토키가 건네는 기본 인사 */
@@ -123,6 +130,8 @@ export interface ServiceOptions {
   /** 로그인 시도 제한: window 안에 이만큼 틀리면 잠시 막는다 (기본 5번 / 15분) */
   loginMaxAttempts?: number;
   loginWindowMs?: number;
+  /** 실제 대화 도배 방지: 10초 안에 보낼 수 있는 메시지 수 (기본 20). 0이면 제한 없음 */
+  messageBurstMax?: number;
   /** 설문 실험 그룹 배정 (테스트용). 없으면 50:50 무작위 */
   assignGroup?: () => StudyGroup;
 }
@@ -140,6 +149,12 @@ export interface SurveyStatus {
 
 /** B그룹(비교군) 방에 띄우는 안내: 토키 없이 바로 실제 대화를 요청했다 */
 const DIRECT_NOTICE = '프로필을 보고 바로 실제 대화를 요청했어요. 상대가 수락하면 이 방에서 대화가 시작돼요.';
+/**
+ * 토키 대화방을 열 때 본인에게만 띄우는 안내.
+ * 대화 내용은 요청 전까지 본인만 보지만, 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배운다 (토키 대화에서 배우기).
+ */
+const TOKI_NOTICE =
+  "지금은 상대의 AI 토키와 대화 중이에요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 상대에게 보이지 않아요. 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배워요.";
 
 export interface DailyQuota {
   limit: number;
@@ -154,7 +169,12 @@ export function kstDay(date: Date): string {
 
 export class BFiveService {
   readonly events = new EventEmitter();
+  /** 로그인 실패: 닉네임 + 접속한 곳(IP) 기준 */
   private loginLimiter: LoginLimiter;
+  /** 로그인 실패: 닉네임 기준 (접속한 곳을 바꿔 가며 시도하는 경우. 한도가 훨씬 높다) */
+  private loginAnyClientLimiter: LoginLimiter;
+  /** 실제 대화에서 보낸 메시지 (도배 방지) */
+  private messageLimiter: LoginLimiter;
   /** 아직 끝나지 않은 백그라운드 작업 (조정 검사, 토키 대화에서 배우기) */
   private backgroundJobs = new Set<Promise<void>>();
   /** 사용자별 '토키 대화에서 배우기' 작업 줄 (한 사람의 카드에는 한 번에 하나씩, 들어온 순서대로 덧붙인다) */
@@ -166,16 +186,20 @@ export class BFiveService {
     private cardWriter: CardWriter,
     private options: ServiceOptions = {},
   ) {
-    this.loginLimiter = new LoginLimiter(
-      options.loginMaxAttempts ?? 5,
-      options.loginWindowMs ?? 15 * 60 * 1000,
-      () => options.now?.() ?? new Date(),
-    );
+    const clock = () => options.now?.() ?? new Date();
+    const max = options.loginMaxAttempts ?? 5;
+    const windowMs = options.loginWindowMs ?? 15 * 60 * 1000;
+    this.loginLimiter = new LoginLimiter(max, windowMs, clock);
+    this.loginAnyClientLimiter = new LoginLimiter(max * LOGIN_ANY_CLIENT_FACTOR, windowMs, clock);
+    this.messageLimiter = new LoginLimiter(options.messageBurstMax ?? MESSAGE_BURST_MAX, MESSAGE_BURST_WINDOW_MS, clock);
   }
 
   /** 너무 많이 틀렸으면 429 */
-  private checkAttempts(key: string) {
-    const wait = this.loginLimiter.retryAfterMs(key);
+  private checkAttempts(key: string, anyClientKey?: string) {
+    const wait = Math.max(
+      this.loginLimiter.retryAfterMs(key),
+      anyClientKey ? this.loginAnyClientLimiter.retryAfterMs(anyClientKey) : 0,
+    );
     if (wait > 0) {
       const minutes = Math.max(1, Math.ceil(wait / 60000));
       throw new HttpError(429, 'too_many_attempts', `비밀번호를 여러 번 틀렸어요. ${minutes}분 뒤에 다시 시도해 주세요.`, {
@@ -210,20 +234,37 @@ export class BFiveService {
     }
   }
 
-  /** 닉네임(ID) + 비밀번호 로그인 */
-  async login(nickname: string, password: string): Promise<User> {
+  /**
+   * 닉네임(ID) + 비밀번호 로그인.
+   * client: 접속한 곳(IP). 실패는 닉네임 + 접속한 곳으로 센다. 닉네임만으로 세면 누구나 남의 닉네임으로
+   * 몇 번 틀려서 그 사람의 로그인을 막을 수 있다. 접속한 곳을 바꿔 가며 맞혀 보는 경우에 대비해
+   * 닉네임 기준으로도 세되 한도를 훨씬 높게 둔다.
+   */
+  async login(nickname: string, password: string, client = ''): Promise<User> {
     const name = (nickname ?? '').trim();
     // 없는 닉네임도 같은 방식으로 센다 (어떤 닉네임이 있는지 알 수 없게)
-    const key = `login:${name}`;
-    this.checkAttempts(key);
+    const key = `login:${name}|${client}`;
+    const anyClientKey = `login:${name}`;
+    this.checkAttempts(key, anyClientKey);
     const credential = await this.store.getUserByNickname(name);
     const ok = credential ? await verifyPassword(password ?? '', credential.passwordHash) : false;
     if (!ok) {
       this.loginLimiter.fail(key);
+      this.loginAnyClientLimiter.fail(anyClientKey);
       throw new HttpError(401, 'invalid_credentials', '닉네임 또는 비밀번호가 올바르지 않아요.');
     }
     this.loginLimiter.succeed(key);
     return credential!.user;
+  }
+
+  /**
+   * 탈퇴. 계정과 토키는 지우고, 열려 있던 대화방은 닫는다. 상대와 나눈 대화·설문·신고 기록은 남긴다 (store.deleteUser).
+   * 닫힌 방마다 상대에게 알리고(방 나가기와 같게 보인다), 이 계정으로 연결된 실시간 연결도 끊는다.
+   */
+  async deleteAccount(user: User): Promise<void> {
+    const closed = await this.store.deleteUser(user.id);
+    for (const room of closed) this.emitClosed({ ...room, closedAt: null }, user.id);
+    this.emit({ type: 'session', userId: user.id, version: Number.MAX_SAFE_INTEGER });
   }
 
   /** 비밀번호 바꾸기: 지금 비밀번호를 확인하고, 새 비밀번호는 가입과 같은 정책을 따른다 */
@@ -272,6 +313,8 @@ export class BFiveService {
    * 답변 하나씩 순서대로 받는다.
    */
   async answerOnboarding(user: User, answer: Answer): Promise<OnboardingResult> {
+    // 이미 토키가 있으면 가입 질문을 다시 받지 않는다 (처음부터 다시 답해 완성된 카드를 덮어쓰지 않게)
+    if (await this.store.getPersona(user.id)) throw new HttpError(409, 'persona_exists', '이미 토키를 만들었어요.');
     const draft = (await this.store.getOnboardingDraft(user.id)) ?? emptyDraft();
     if (draft.answers.some((a) => a.questionId === answer.questionId)) {
       throw new HttpError(422, 'invalid_answer', '이미 답한 질문이에요.');
@@ -320,10 +363,13 @@ export class BFiveService {
     }
 
     if (result.kind === 'followUp') {
-      draft.pendingFollowUp = result.followUp;
+      // 꼬리 질문 id는 서버가 정한다 (작성기가 준 id를 그대로 쓰면, 형식이 어긋났을 때 그 질문에 영영 답할 수 없다)
+      const followUp = { questionId: `${mainId}_more`, text: result.followUp.text.trim().slice(0, TEXT_MAX) };
+      if (!followUp.text) throw new HttpError(503, 'card_writer_failed', '질문을 만들지 못했어요. 답변을 다시 보내 주세요.');
+      draft.pendingFollowUp = followUp;
       draft.followUpsUsed += 1;
       await this.store.saveOnboardingDraft(user.id, draft);
-      return { step: 'followUp', followUp: result.followUp };
+      return { step: 'followUp', followUp };
     }
 
     draft.pendingFollowUp = null;
@@ -576,24 +622,68 @@ export class BFiveService {
     return { items: daily?.remaining === 0 ? [] : items, daily };
   }
 
-  async swipe(user: User, targetId: string, liked: boolean): Promise<Room | null> {
+  /**
+   * Yes / No. 한 사람의 스와이프는 한 번에 하나씩 처리한다
+   * (하루 한도 확인과 횟수 올리기 사이에 다른 요청이 끼어들어 한도를 넘기지 않게).
+   */
+  swipe(user: User, targetId: string, liked: boolean): Promise<Room | null> {
+    return this.serial(`swipe:${user.id}`, () => this.swipeNow(user, targetId, liked));
+  }
+
+  private async swipeNow(user: User, targetId: string, liked: boolean): Promise<Room | null> {
     // 토키 없이 방을 열면 상대가 요청을 받았을 때 보여 줄 프로필이 없다
     if (!(await this.store.getPersona(user.id))) throw new HttpError(409, 'persona_required', '먼저 토키를 만들어 주세요.');
+    const notFound = () => new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
     const target = await this.store.getUser(targetId);
-    if (!target || target.id === user.id) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
+    if (!target || target.id === user.id) throw notFound();
     // 차단한 사이라는 사실은 알리지 않는다
-    if (await this.store.isBlocked(user.id, target.id)) throw new HttpError(404, 'not_found', '프로필을 찾을 수 없어요.');
-    const daily = await this.dailyQuota(user);
+    if (await this.store.isBlocked(user.id, target.id)) throw notFound();
+    // 토키가 없는 사람은 추천에 나오지 않고, 넘길 수도 없다 (방을 열어도 토키와 대화할 수 없다)
+    const partnerPersona = await this.store.getPersona(target.id);
+    if (!partnerPersona) throw notFound();
+
+    const prior = await this.store.getSwipe(user.id, target.id);
+    const existing = await this.store.findOpenRoom(user.id, target.id);
+    const unavailable = () => new HttpError(409, 'not_available', '지금은 이 프로필과 대화를 시작할 수 없어요. 다음 프로필을 볼게요.');
+    // 상대가 먼저 나를 Yes 하고 토키와 대화 중인 방이 있다: 나는 아직 그 방을 볼 수 없다.
+    // 기록도 횟수도 남기지 않는다 (그 방이 닫히면 추천에 다시 나온다)
+    if (existing && !canSeeRoom(existing, user.id)) throw unavailable();
+    if (prior === true) {
+      // 이미 Yes 한 사람: 열린 방이 있으면 그 방으로, 없으면(거절당했거나 나간 방) 새 방을 열지 않는다
+      if (existing) return existing;
+      throw new HttpError(409, 'already_swiped', '이미 대화를 나눴던 프로필이에요.');
+    }
+    // 하루 한도는 처음 넘기는 프로필에만 쓴다 (이미 넘긴 프로필을 다시 보내도 또 세지 않는다)
+    const daily = prior === null ? await this.dailyQuota(user) : null;
     if (daily && daily.remaining <= 0) {
       throw new HttpError(429, 'daily_limit', '오늘 볼 수 있는 프로필을 모두 봤어요. 내일 새 프로필을 보여 드릴게요.', daily);
     }
-    await this.store.swipe(user.id, target.id, liked);
-    if (daily) await this.store.addDailySwipe(user.id, kstDay(this.options.now?.() ?? new Date()));
-    if (!liked) return null;
-    const existing = await this.store.findOpenRoom(user.id, target.id);
-    if (existing) return existing;
-    const room = await this.store.createRoom(user.id, target.id);
-    if (user.group === 'B') {
+    const record = async () => {
+      await this.store.swipe(user.id, target.id, liked);
+      if (daily) await this.store.addDailySwipe(user.id, kstDay(this.options.now?.() ?? new Date()));
+    };
+    if (!liked) {
+      if (prior === null) await record();
+      return null;
+    }
+    // 내가 볼 수 있는 열린 방이 이미 있다 (상대가 보낸 요청 등): 그 방으로 간다
+    if (existing) {
+      await record();
+      return existing;
+    }
+    // 방을 먼저 만들고, 만들어진 뒤에 기록과 횟수를 남긴다 (방을 못 만들면 횟수만 줄고 프로필이 사라지는 일이 없게)
+    const direct = user.group === 'B';
+    let room: Room;
+    try {
+      room = await this.store.createRoom(user.id, target.id, direct);
+    } catch (err) {
+      // 같은 순간에 상대도 나를 Yes 해서 방이 먼저 생겼거나(room_exists), 그사이 차단됐다(blocked)
+      if (err instanceof RuleError && err.code === 'room_exists') throw unavailable();
+      if (err instanceof RuleError && err.code === 'blocked') throw notFound();
+      throw err;
+    }
+    await record();
+    if (direct) {
       // 설문 실험 B그룹(비교군): 토키 없이 프로필만 보고 같은 방에서 바로 실제 대화를 요청한다
       await this.store.addMessage({ roomId: room.id, senderType: 'system', phase: 'persona', kind: 'notice', audienceId: user.id, body: DIRECT_NOTICE });
       return (await this.requestRealChat(user, room.id)).room;
@@ -604,11 +694,10 @@ export class BFiveService {
       phase: 'persona',
       kind: 'notice',
       audienceId: user.id,
-      body: "지금은 상대의 AI 토키와 대화 중이에요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 나만 볼 수 있어요.",
+      body: TOKI_NOTICE,
     });
     // 상대가 써 둔 첫마디로 AI 토키가 먼저 말을 건다 (모의 대화 횟수에는 들어가지 않는다)
-    const partnerPersona = await this.store.getPersona(target.id);
-    await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: partnerPersona?.opener || DEFAULT_OPENER });
+    await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: partnerPersona.opener || DEFAULT_OPENER });
     return (await this.store.getRoom(room.id))!;
   }
 
@@ -634,26 +723,44 @@ export class BFiveService {
    * AI 페르소나의 답장을 기다리는 중에 '대화하기'가 들어오면 그 답장을 저장한 뒤에 넘어간다
    * (먼저 넘어가 버리면 페르소나 대화가 끝난 방이라 답장을 저장할 수 없어 사라진다).
    */
-  private roomTasks = new Map<string, Promise<void>>();
   private inRoom<T>(roomId: string, task: () => Promise<T>): Promise<T> {
-    const run = (this.roomTasks.get(roomId) ?? Promise.resolve()).then(task);
+    return this.serial(`room:${roomId}`, task);
+  }
+
+  /** 같은 키의 작업을 들어온 순서대로 하나씩 처리한다 (서버 한 대 기준) */
+  private serialTasks = new Map<string, Promise<void>>();
+  private serial<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const run = (this.serialTasks.get(key) ?? Promise.resolve()).then(task);
     const tail = run.then(
       () => {},
       () => {},
     );
-    this.roomTasks.set(roomId, tail);
+    this.serialTasks.set(key, tail);
     void tail.then(() => {
-      if (this.roomTasks.get(roomId) === tail) this.roomTasks.delete(roomId);
+      if (this.serialTasks.get(key) === tail) this.serialTasks.delete(key);
     });
     return run;
   }
 
-  sendMessage(user: User, roomId: string, text: string): Promise<Message[]> {
-    return this.inRoom(roomId, () => this.sendMessageNow(user, roomId, text));
+  /**
+   * expected: 보내는 사람 화면이 알고 있던 단계. 그사이 상대가 수락해 실제 대화로 바뀌었으면 보내지 않고 알려 준다
+   * (토키에게 쓴 글이 실제 상대에게 가지 않게). 없으면 확인하지 않는다.
+   */
+  sendMessage(user: User, roomId: string, text: string, expected?: Room['mode']): Promise<Message[]> {
+    return this.inRoom(roomId, () => this.sendMessageNow(user, roomId, text, expected));
   }
 
-  private async sendMessageNow(user: User, roomId: string, text: string): Promise<Message[]> {
+  private async sendMessageNow(user: User, roomId: string, text: string, expected?: Room['mode']): Promise<Message[]> {
     const room = await this.requireRoom(user, roomId);
+    if (expected && expected !== room.mode) {
+      throw new HttpError(
+        409,
+        'phase_changed',
+        room.mode === 'real'
+          ? '상대가 수락해서 이제 실제 대화예요. 보낼 글을 다시 확인해 주세요.'
+          : '아직 실제 대화가 시작되지 않았어요.',
+      );
+    }
     const body = text.trim();
     if (!body || body.length > MESSAGE_MAX) throw new HttpError(422, 'invalid_message', `메시지는 1~${MESSAGE_MAX}자로 보내 주세요.`);
     const created: Message[] = [];
@@ -664,8 +771,8 @@ export class BFiveService {
       if (body.length > PERSONA_MESSAGE_MAX) {
         throw new HttpError(422, 'invalid_message', `AI 토키에게는 한 번에 ${PERSONA_MESSAGE_MAX}자까지 보낼 수 있어요.`);
       }
-      // B그룹(비교군)은 토키 없이 실제 대화만 한다
-      if (user.group === 'B') throw new HttpError(403, 'toki_unavailable', '상대가 수락하면 이 방에서 실제 대화를 시작할 수 있어요.');
+      // 바로 요청한 방(B그룹, 비교군)은 토키 없이 실제 대화만 한다
+      if (room.direct || user.group === 'B') throw new HttpError(403, 'toki_unavailable', '상대가 수락하면 이 방에서 실제 대화를 시작할 수 있어요.');
       if (room.personaTurns >= MAX_PERSONA_TURNS) {
         throw new HttpError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
       }
@@ -685,7 +792,8 @@ export class BFiveService {
       const reply = await this.engine.reply({ profile, history, userText: body, turn });
       // 문서 원문이 있는 토키는 그 사람처럼 짧은 말을 여러 번 나눠 보낸다 (줄마다 말풍선 하나)
       for (const part of profile.doc ? splitBubbles(reply) : [reply]) {
-        created.push(await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: part }));
+        const text = part.trim().slice(0, BODY_MAX);
+        if (text) created.push(await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: text }));
       }
 
       if (turn + 1 >= MAX_PERSONA_TURNS) {
@@ -705,6 +813,14 @@ export class BFiveService {
       return created;
     }
 
+    // 도배 방지: 짧은 시간에 너무 많이 보내면 잠시 막는다
+    const burstKey = `message:${user.id}`;
+    if ((this.options.messageBurstMax ?? MESSAGE_BURST_MAX) > 0) {
+      if (this.messageLimiter.retryAfterMs(burstKey) > 0) {
+        throw new HttpError(429, 'too_fast', '메시지를 너무 빠르게 보내고 있어요. 잠시 뒤에 다시 보내 주세요.');
+      }
+      this.messageLimiter.fail(burstKey);
+    }
     const mine = await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'real', body });
     created.push(mine);
     this.moderate({ userId: user.id, roomId: room.id, messageId: mine.id, source: 'message' }, body);
@@ -918,9 +1034,10 @@ export class BFiveService {
     return { id: user.id, nickname: user.nickname, animal: user.animal, gender: user.gender ?? null, photo: user.photo ?? null, intro: intro || introFromCard(card), persona: card, doc: doc ?? null };
   }
 
+  /** 대화방·목록에 싣는 상대 프로필. isMock: 테스트용 가상 프로필 (대화방에서도 가상 프로필임을 표시한다) */
   async publicProfile(userId: string) {
-    const p = await this.profileOf(userId);
-    return { id: p.id, nickname: p.nickname, animal: p.animal, photo: p.photo ?? null, intro: p.intro };
+    const [p, user] = await Promise.all([this.profileOf(userId), this.store.getUser(userId)]);
+    return { id: p.id, nickname: p.nickname, animal: p.animal, photo: p.photo ?? null, intro: p.intro, isMock: Boolean(user?.isMock) };
   }
 
   private emit(e: ServiceEvent) {
@@ -971,7 +1088,7 @@ export class BFiveService {
           senderUserId: other.id,
           phase: 'real',
           // B그룹(토키 없이 바로 대화)이 연 방이면 토키 이야기를 꺼내지 않는다
-          body: simulatePartnerReply(profile, text, count, room.initiatorId === sender.id && sender.group === 'B'),
+          body: simulatePartnerReply(profile, text, count, room.direct),
         });
         await this.broadcast(room, [m]);
       } catch (err) {
