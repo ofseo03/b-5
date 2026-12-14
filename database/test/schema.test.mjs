@@ -659,3 +659,100 @@ describe('불확실성 감소 설문 (A/B 실험)', () => {
     expect(rows[0].n).toBe(0);
   });
 });
+
+describe('탈퇴 (delete_account)', () => {
+  it("'삭제됨' 표시만 하고, 상대와 나눈 대화·설문 응답·신고 기록은 남긴다", async () => {
+    const me = await newUser('떠나는 수달');
+    await db.query(`UPDATE users SET "group" = 'A', password_hash = 'x' WHERE id = $1`, [me]);
+    const other = await newUser('남는 곰', 'bear');
+    await newPersona(me, ['카페에서 책을 읽어요.'], ['배려를 소중히 여겨요.']);
+    await db.query(`INSERT INTO onboarding_drafts (user_id, draft) VALUES ($1, '{}')`, [me]);
+    await db.query('INSERT INTO swipes (swiper_id, target_id, liked) VALUES ($1, $2, true), ($2, $1, true)', [me, other]);
+    await db.query(`INSERT INTO daily_swipes (user_id, day, count) VALUES ($1, '2026-12-01', 1)`, [me]);
+    await db.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [me, YOUNGHEE]);
+
+    // 내가 연 방(실제 대화 중)과 닫힌 방, 상대가 연 방
+    const room = await newRoom(me, other);
+    await say(room.id, me, '안녕하세요');
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await db.query('SELECT start_real_chat($1, $2)', [room.id, other]);
+    await say(room.id, other, '반가워요', 'real');
+    await db.query(
+      `INSERT INTO survey_responses (user_id, match_id, "group", phase, q1, q2) VALUES ($1, $2, 'A', 'pre', 2, 4)`,
+      [me, (await newRoom(me, HONG)).id],
+    );
+    await db.query(`INSERT INTO reports (reporter_id, target_id, room_id, reason) VALUES ($1, $2, $3, 'abuse')`, [other, me, room.id]);
+
+    const closed = await db.query('SELECT * FROM delete_account($1)', [me]);
+    // 열려 있던 방 두 개를 본인이 닫은 것으로 닫고 돌려준다
+    expect(closed.rows.map((r) => r.closed_by)).toEqual([me, me]);
+    expect(closed.rows.every((r) => r.closed_at !== null)).toBe(true);
+
+    const user = (await db.query('SELECT deleted_at, password_hash, session_version FROM users WHERE id = $1', [me])).rows[0];
+    expect(user.deleted_at).not.toBeNull();
+    expect(user.password_hash).toBeNull();
+    expect(user.session_version).toBe(1);
+
+    const count = async (sql) => (await db.query(sql, [me])).rows[0].n;
+    // 본인 것은 지운다
+    expect(await count('SELECT count(*)::int AS n FROM personas WHERE user_id = $1')).toBe(0);
+    expect(await count('SELECT count(*)::int AS n FROM onboarding_drafts WHERE user_id = $1')).toBe(0);
+    expect(await count('SELECT count(*)::int AS n FROM swipes WHERE swiper_id = $1 OR target_id = $1')).toBe(0);
+    expect(await count('SELECT count(*)::int AS n FROM daily_swipes WHERE user_id = $1')).toBe(0);
+    expect(await count('SELECT count(*)::int AS n FROM blocks WHERE blocker_id = $1')).toBe(0);
+    // 상대와 나눈 기록은 남는다
+    expect(await count('SELECT count(*)::int AS n FROM chat_rooms WHERE initiator_id = $1')).toBe(2);
+    expect((await db.query(`SELECT body FROM messages WHERE room_id = $1 AND sender_type = 'user' ORDER BY id`, [room.id])).rows.map((r) => r.body)).toEqual([
+      '안녕하세요',
+      '반가워요',
+    ]);
+    expect(await count('SELECT count(*)::int AS n FROM survey_responses WHERE user_id = $1')).toBe(1);
+    expect((await db.query('SELECT target_id, room_id FROM reports')).rows).toEqual([{ target_id: me, room_id: room.id }]);
+
+    // 닉네임은 다시 쓸 수 있고, 두 번 불러도 아무 일도 없다
+    await newUser('떠나는 수달');
+    expect((await db.query('SELECT * FROM delete_account($1)', [me])).rows).toEqual([]);
+  });
+
+  it('탈퇴한 사람이 연 매칭도 설문 순번에 그대로 남는다', async () => {
+    const me = await newUser('세는 수달');
+    const gone = await newUser('떠나는 곰', 'bear');
+    const first = await newRoom(me, gone);
+    const second = await newRoom(me, HONG);
+    await db.query('SELECT * FROM delete_account($1)', [gone]);
+    expect((await db.query('SELECT survey_match_index($1) AS i', [first.id])).rows[0].i).toBe(0);
+    expect((await db.query('SELECT survey_match_index($1) AS i', [second.id])).rows[0].i).toBe(1);
+  });
+
+  it('가상 프로필은 지우지 않는다', async () => {
+    expect((await db.query('SELECT * FROM delete_account($1)', [HONG])).rows).toEqual([]);
+    expect((await db.query('SELECT deleted_at FROM users WHERE id = $1', [HONG])).rows[0].deleted_at).toBeNull();
+  });
+});
+
+describe('바로 요청한 방 (direct, 설문 실험 B그룹)', () => {
+  const directRoom = async (initiator, partner) =>
+    (await db.query('INSERT INTO chat_rooms (initiator_id, partner_id, direct) VALUES ($1, $2, true) RETURNING *', [initiator, partner])).rows[0];
+  const transition = async (roomId) =>
+    (await db.query(`SELECT body FROM messages WHERE room_id = $1 AND kind = 'transition'`, [roomId])).rows[0].body;
+
+  it('기본은 토키 대화가 있는 방이고, 바로 요청한 방에서는 토키에게 말을 걸 수 없다', async () => {
+    const me = await newUser();
+    expect((await newRoom(me, HONG)).direct).toBe(false);
+    const room = await directRoom(me, YOUNGHEE);
+    await expect(say(room.id, me, '안녕하세요')).rejects.toThrow(/chat_rooms_direct_no_toki/);
+  });
+
+  it('전환 알림: 바로 요청한 방에는 토키 대화 이야기를 하지 않는다', async () => {
+    const me = await newUser();
+    const direct = await directRoom(me, HONG);
+    await db.query('SELECT request_real_chat($1, $2)', [direct.id, me]);
+    await db.query('SELECT start_real_chat($1, $2)', [direct.id, HONG]);
+    expect(await transition(direct.id)).toBe('🔔 지금부터 실제 상대와의 대화예요. 서로 프로필만 보고 시작하는 대화예요.');
+
+    const toki = await newRoom(me, YOUNGHEE);
+    await db.query('SELECT request_real_chat($1, $2)', [toki.id, me]);
+    await db.query('SELECT start_real_chat($1, $2)', [toki.id, YOUNGHEE]);
+    expect(await transition(toki.id)).toBe('🔔 지금부터 실제 상대와의 대화예요. 위의 AI 토키 대화는 이제 두 사람 모두 볼 수 있어요.');
+  });
+});
