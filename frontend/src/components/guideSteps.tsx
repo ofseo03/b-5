@@ -117,7 +117,7 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
     body: (
       <p>
         지금 대화하는 건 상대가 아니라 상대의 <b>AI 토키</b>예요. 실제 상대와 다를 수 있어요. &lsquo;대화하기&rsquo;를 누르기
-        전까지 이 대화는 나만 봐요.
+        전까지 이 대화는 상대에게 보이지 않아요. 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배워요.
       </p>
     ),
     target: 'chat-badge',
@@ -209,6 +209,33 @@ export const CHAT_REQUEST_STEPS: TourStep[] = [
   },
 ];
 
+/** 토키 대화 없이 프로필만 보고 보낸 요청을 받은 대화방 (바로 요청한 방): 읽어 볼 토키 대화가 없다 */
+export const CHAT_DIRECT_REQUEST_STEPS: TourStep[] = CHAT_REQUEST_STEPS.map((step) =>
+  step.id === 'card'
+    ? {
+        ...step,
+        body: (
+          <p>
+            상대가 내 프로필을 보고 보낸 요청이에요. <b>오른쪽으로 밀면 수락</b>, <b>왼쪽으로 밀면 거절</b>이에요. 둘러보기의
+            Yes/No와 같은 방향이에요.
+          </p>
+        ),
+      }
+    : step,
+);
+
+/** 토키 대화 없이 바로 요청을 보내고 수락을 기다리는 대화방: AI 토키 이야기는 하지 않는다 */
+export const CHAT_DIRECT_WAITING_STEPS: TourStep[] = [
+  {
+    id: 'composer',
+    title: '수락을 기다리는 중이에요',
+    body: <p>프로필을 보고 바로 실제 대화를 요청했어요. 상대가 수락하면 여기에 써서 대화를 시작할 수 있어요.</p>,
+    target: 'chat-composer',
+    optional: true,
+  },
+  ...CHAT_PERSONA_STEPS.filter((step) => ['menu', 'help', 'close', 'back'].includes(step.id)),
+];
+
 /** 실제 상대와 대화하는 방 */
 export const CHAT_REAL_STEPS: TourStep[] = [
   {
@@ -262,6 +289,13 @@ export const ME_STEPS: TourStep[] = [
     title: '사용법 다시 보기',
     body: <p>모든 화면의 가이드를 처음부터 다시 봐요. 누르면 둘러보기에서 연습 카드부터 다시 시작해요.</p>,
     target: 'me-guide',
+    optional: true,
+  },
+  {
+    id: 'logout',
+    title: '로그아웃',
+    body: <p>이 기기에서만 나가요. 계정과 토키, 대화방은 그대로 있어서 같은 닉네임과 비밀번호로 다시 들어올 수 있어요.</p>,
+    target: 'me-logout',
     optional: true,
   },
   {

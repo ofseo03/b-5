@@ -5,7 +5,13 @@ import { ReportBlockSheets } from '../components/ReportBlockSheets';
 import { useSurvey } from '../components/SurveySheet';
 import { FOLLOWUP_MESSAGE_THRESHOLD } from '../lib/survey';
 import { GuideTour } from '../components/GuideTour';
-import { CHAT_PERSONA_STEPS, CHAT_REAL_STEPS, CHAT_REQUEST_STEPS } from '../components/guideSteps';
+import {
+  CHAT_DIRECT_REQUEST_STEPS,
+  CHAT_DIRECT_WAITING_STEPS,
+  CHAT_PERSONA_STEPS,
+  CHAT_REAL_STEPS,
+  CHAT_REQUEST_STEPS,
+} from '../components/guideSteps';
 import { ProfileAvatar, Notice, SafetyTipList, Sheet } from '../components/ui';
 import { markGuideSeen, shouldShowGuide, type GuideId } from '../lib/guide';
 import { SWIPE_THRESHOLD, haptic, prefersReducedMotion } from '../lib/motion';
@@ -18,7 +24,15 @@ const MSG_MAX = 300;
 function merge(list: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
   const seen = new Set(list.map((m) => m.id));
   const added = incoming.filter((m) => !seen.has(m.id));
-  return added.length ? [...list, ...added] : list;
+  if (!added.length) return list;
+  // 보낸 시각 순으로 둔다. 내 메시지는 서버 응답을 기다린 뒤에, 상대 메시지는 오는 즉시 들어와서
+  // 도착한 순서대로만 붙이면 앞뒤가 바뀌어 보일 수 있다 (시각이 같으면 들어온 순서 그대로)
+  return [...list, ...added].sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** 방이 닫혔거나(410) 더는 없는(404) 경우 */
+function isGone(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 410 || err.status === 404);
 }
 
 export function ChatRoomScreen({
@@ -40,13 +54,19 @@ export function ChatRoomScreen({
   onBack: () => void;
   /** ✕ 대화방을 닫고 원래 화면(프로필 둘러보기)으로 */
   onClose: () => void;
-  onLeave: () => void;
+  /** 방 나가기. 실패하면 오류를 던진다 (나가기 시트에 그대로 보여 준다) */
+  onLeave: () => void | Promise<void>;
   /** 요청 거절·신고·차단으로 방이 닫힌 뒤 (알림 문구와 함께) */
   onClosed: (message: string) => void;
 }) {
   const [room, setRoom] = useState<RoomView | null>(null);
   const [all, setAll] = useState<ChatMessage[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** 한 번 불러온 뒤 다시 불러오다 실패했을 때: 보던 대화는 그대로 두고 알린다 */
+  const [syncError, setSyncError] = useState<string | null>(null);
+  /** 보는 중에 방이 닫혔다 (상대가 나감·차단 등). 보던 대화와 쓰던 글은 그대로 둔다 */
+  const [closed, setClosed] = useState(false);
+  const loadedRef = useRef(false);
   const [text, setText] = useState('');
   const [pending, setPending] = useState(false);
   const [awaiting, setAwaiting] = useState<null | 'persona' | 'partner'>(null);
@@ -58,7 +78,7 @@ export function ChatRoomScreen({
   /** 요청받은 대화를 옆으로 미는 중: 오른쪽 = 수락, 왼쪽 = 거절 */
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ x: number; y: number; axis: 'x' | 'y' | null } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; axis: 'x' | 'y' | null } | null>(null);
   const [unreadBelow, setUnreadBelow] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const timers = useRef<number[]>([]);
@@ -76,16 +96,26 @@ export function ChatRoomScreen({
   const reload = useCallback(async () => {
     try {
       const r = await api.getRoom(roomId);
+      loadedRef.current = true;
       setRoom(r.room);
       setAll(r.messages);
+      setLoadError(null);
+      setSyncError(null);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : '대화방을 불러오지 못했어요.');
+      const message = err instanceof Error ? err.message : '대화방을 불러오지 못했어요.';
+      // 처음 불러오기가 실패했을 때만 오류 화면으로 바꾼다
+      if (!loadedRef.current) return setLoadError(message);
+      // 보던 대화는 지우지 않는다: 닫힌 방이면 닫혔다고 알리고, 잠깐의 실패면 다시 불러올 수 있게 한다
+      if (isGone(err)) setClosed(true);
+      else setSyncError(message);
     }
   }, [api, roomId]);
 
   useEffect(() => {
     void reload();
     const off = api.subscribe((e) => {
+      // 실시간 연결이 끊겼다가 다시 이어졌다: 그사이 놓친 메시지·수락을 다시 불러온다
+      if (e.type === 'sync') return void reload();
       if (e.roomId !== roomId) return;
       if (e.type === 'room') return void reload();
       setAll((list) => merge(list, [e.message]));
@@ -108,7 +138,26 @@ export function ChatRoomScreen({
     isNearBottomRef.current = true;
     forceScrollRef.current = true;
     setUnreadBelow(0);
+    return () => {
+      // 다른 방으로 바뀌면 처음부터 다시 불러온다
+      loadedRef.current = false;
+      setClosed(false);
+      setSyncError(null);
+    };
   }, [roomId]);
+
+  // 앱을 뒤로 보냈다가 돌아오거나 인터넷이 다시 이어지면 그사이 변화를 다시 불러온다
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && loadedRef.current) void reload();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+    };
+  }, [reload]);
 
   useEffect(() => {
     if (!room) return;
@@ -161,10 +210,23 @@ export function ChatRoomScreen({
   if (loadError) {
     return (
       <main className="screen screen--center">
-        <Notice tone="warn">{loadError}</Notice>
-        <button className="btn btn--primary btn--block" onClick={onBack}>
-          대화방 목록으로
-        </button>
+        <div role="alert">
+          <Notice tone="warn">{loadError}</Notice>
+        </div>
+        <div className="bottom-actions--stack">
+          <button
+            className="btn btn--primary btn--block"
+            onClick={() => {
+              setLoadError(null);
+              void reload();
+            }}
+          >
+            다시 불러오기
+          </button>
+          <button className="btn btn--ghost btn--block" onClick={onBack}>
+            대화방 목록으로
+          </button>
+        </div>
       </main>
     );
   }
@@ -184,22 +246,33 @@ export function ChatRoomScreen({
   const requestSent = isPersona && isInitiator && !!room.realRequestedAt;
   /** 상대가 나에게 실제 대화를 요청했고 내 답을 기다리는 중 (partner는 요청받은 방만 볼 수 있고, 대화를 보고 정한다) */
   const requestReceived = isPersona && !isInitiator;
-  /** B그룹(비교군)이 요청을 보내고 상대의 수락을 기다리는 중: 토키와는 대화하지 않는다 */
-  const directWaiting = isPersona && isInitiator && group === 'B';
-  const inputDisabled = (isPersona && !canPersona) || directWaiting || pending;
+  /**
+   * 토키 대화 없이 프로필만 보고 바로 요청한 방 (설문 실험 B그룹이 연 방).
+   * 보는 사람의 그룹이 아니라 방에 붙은 값으로 정한다: 요청을 받은 사람이 A그룹이어도 이 방에는 토키 대화가 없다
+   */
+  const isDirect = room.direct ?? (isInitiator && group === 'B');
+  /** 바로 요청을 보내고 상대의 수락을 기다리는 중: 토키와는 대화하지 않는다 */
+  const directWaiting = isPersona && isInitiator && isDirect;
+  /** 실제 대화 상대가 테스트용 가상 프로필이면 '실제 상대'라고 부르지 않는다 */
+  const realLabel = profile.isMock ? '가상 프로필 (테스트용)' : '실제 상대';
+  // 보내는 동안에도 입력창은 잠그지 않는다 (잠그면 휴대폰 키보드가 닫히고, 컴퓨터에서는 입력창 선택이 풀린다)
+  const inputDisabled = (isPersona && !canPersona) || directWaiting || closed;
   const messages = all;
   const typing = pending || awaiting !== null;
 
   const send = async () => {
-    const value = text.trim();
-    if (!value || inputDisabled) return;
+    const raw = text;
+    const value = raw.trim();
+    if (!value || inputDisabled || pending) return;
     setError(null);
     forceScrollRef.current = true;
     setUnreadBelow(0);
     setPending(true);
     try {
-      const res = await api.send(room.id, value);
-      setText('');
+      // 내가 보고 있던 단계를 같이 보낸다: 그사이 상대가 수락해 실제 대화로 바뀌었으면 서버가 보내지 않는다
+      const res = await api.send(room.id, value, room.mode);
+      // 보내는 사이 이어서 쓴 글은 지우지 않는다
+      setText((cur) => (cur === raw ? '' : cur.startsWith(raw) ? cur.slice(raw.length).trimStart() : cur));
       setRoom(res.room);
       setAll((list) => merge(list, res.messages));
       const answered = res.messages.some((m) => m.sender === 'persona');
@@ -207,8 +280,16 @@ export function ChatRoomScreen({
       if (!isPersona && profile.isMock) setAwaiting('partner');
       later(() => setAwaiting(null), 6000);
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'persona_turn_limit') void reload();
-      else setError(err instanceof Error ? err.message : '보내지 못했어요.');
+      const message = err instanceof Error ? err.message : '보내지 못했어요.';
+      if (err instanceof ApiError && (err.code === 'persona_turn_limit' || err.code === 'phase_changed')) {
+        // 화면이 옛 상태였다: 다시 불러와 맞추고, 쓴 글은 그대로 둔 채 이유를 알린다
+        await reload();
+        setError(message);
+      } else if (isGone(err)) {
+        setClosed(true);
+      } else {
+        setError(message);
+      }
     } finally {
       setPending(false);
     }
@@ -251,7 +332,10 @@ export function ChatRoomScreen({
       if (profile.isMock && !res.messages.some((m) => m.sender === 'partner' && m.phase === 'real')) setAwaiting('partner');
       later(() => setAwaiting(null), 6000);
     } catch (err) {
-      setSheetError(err instanceof Error ? err.message : '수락하지 못했어요.');
+      if (isGone(err)) {
+        setSheet(null);
+        setClosed(true);
+      } else setSheetError(err instanceof Error ? err.message : '수락하지 못했어요.');
     } finally {
       setPending(false);
     }
@@ -265,7 +349,24 @@ export function ChatRoomScreen({
       setSheet(null);
       onClosed('요청을 거절했어요. 이 대화방은 닫혔어요.');
     } catch (err) {
-      setSheetError(err instanceof Error ? err.message : '거절하지 못했어요.');
+      if (isGone(err)) {
+        setSheet(null);
+        setClosed(true);
+      } else setSheetError(err instanceof Error ? err.message : '거절하지 못했어요.');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  /** 방 나가기: 두 번 눌러도 한 번만 보내고, 실패하면 이 화면에 남아 이유를 보여 준다 */
+  const leaveRoom = async () => {
+    if (pending) return;
+    setSheetError(null);
+    setPending(true);
+    try {
+      await onLeave();
+    } catch (err) {
+      setSheetError(err instanceof Error ? err.message : '나가지 못했어요. 잠시 뒤 다시 해 주세요.');
     } finally {
       setPending(false);
     }
@@ -292,6 +393,28 @@ export function ChatRoomScreen({
     setDragging(false);
     setDragX(0);
   };
+  /** 보는 중에 닫힌 방: 대화와 쓰던 글은 남겨 두고, 나갈 때를 사용자가 정한다 */
+  const closedNotice = closed ? (
+    <div role="alert" className="bottom-actions--stack">
+      <Notice tone="warn" title="이 대화방은 닫혔어요">
+        상대가 방을 나갔거나 대화가 끝났어요. 더는 메시지를 보낼 수 없어요.
+        {text.trim() ? ' 쓰던 글은 아래에 그대로 있어요.' : ''}
+      </Notice>
+      <button className="btn btn--primary btn--block" onClick={onBack}>
+        대화방 목록으로
+      </button>
+    </div>
+  ) : null;
+  /** 다시 불러오기가 잠깐 실패했을 때: 보던 대화는 그대로 */
+  const syncNotice =
+    syncError && !closed ? (
+      <p className="field__help field__help--error" role="alert">
+        {syncError}{' '}
+        <button type="button" className="link-btn" onClick={() => void reload()}>
+          다시 불러오기
+        </button>
+      </p>
+    ) : null;
   const stampDir = dragX > 16 ? 'yes' : dragX < -16 ? 'no' : null;
   const stampProgress = Math.min(1, Math.max(0, (Math.abs(dragX) - 16) / (SWIPE_THRESHOLD - 16)));
 
@@ -301,10 +424,14 @@ export function ChatRoomScreen({
         open={guideOpen !== null}
         steps={
           guideOpen === 'chat-request'
-            ? CHAT_REQUEST_STEPS
+            ? isDirect
+              ? CHAT_DIRECT_REQUEST_STEPS
+              : CHAT_REQUEST_STEPS
             : guideOpen === 'chat-real'
               ? CHAT_REAL_STEPS
-              : CHAT_PERSONA_STEPS
+              : directWaiting
+                ? CHAT_DIRECT_WAITING_STEPS
+                : CHAT_PERSONA_STEPS
         }
         label="대화방 사용법"
         onClose={() => {
@@ -320,7 +447,7 @@ export function ChatRoomScreen({
         <div className="chat__who">
           <strong>{profile.nickname}</strong>
           <span className="small muted">
-            {requestReceived ? '실제 대화 요청' : isPersona && !directWaiting ? '상대의 AI 토키' : '실제 상대'}
+            {requestReceived ? '실제 대화 요청' : isPersona && !directWaiting ? '상대의 AI 토키' : realLabel}
           </span>
         </div>
         <button
@@ -359,15 +486,21 @@ export function ChatRoomScreen({
           </span>
         </div>
       )}
-      {requestReceived && (
-        <div className="chat__status chat__status--ai" role="status">
-          <span className="pill pill--ai">내 AI 토키</span>
-          <span>읽어 보고 정해 주세요</span>
-        </div>
-      )}
+      {requestReceived &&
+        (isDirect ? (
+          // 바로 요청한 방에는 토키 대화가 없다: '내 AI 토키' 배지를 띄우지 않는다
+          <div className="chat__status chat__status--real" role="status">
+            <span className="real-badge">실제 대화 요청 · 프로필을 보고 보낸 요청이에요</span>
+          </div>
+        ) : (
+          <div className="chat__status chat__status--ai" role="status">
+            <span className="pill pill--ai">내 AI 토키</span>
+            <span>읽어 보고 정해 주세요</span>
+          </div>
+        ))}
       {!isPersona && (
         <div className="chat__status chat__status--real" role="status">
-          <span className="real-badge">실제 상대와 대화 중</span>
+          <span className="real-badge">{profile.isMock ? '가상 프로필과 대화 중 · 테스트용 응답이에요' : '실제 상대와 대화 중'}</span>
         </div>
       )}
       {requestReceived && (
@@ -378,12 +511,13 @@ export function ChatRoomScreen({
             data-tour="request-card"
             style={{ transform: `translateX(${dragX}px) rotate(${dragX / 40}deg)` }}
             onPointerDown={(e) => {
-              if (pending || sheet) return;
-              drag.current = { x: e.clientX, y: e.clientY, axis: null };
+              // 이미 끌고 있으면 다른 손가락은 무시한다
+              if (pending || sheet || closed || drag.current) return;
+              drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, axis: null };
             }}
             onPointerMove={(e) => {
               const d = drag.current;
-              if (!d) return;
+              if (!d || d.id !== e.pointerId) return;
               const dx = e.clientX - d.x;
               const dy = e.clientY - d.y;
               if (!d.axis) {
@@ -397,8 +531,12 @@ export function ChatRoomScreen({
               }
               if (d.axis === 'x') setDragX(dx);
             }}
-            onPointerUp={() => endDrag(true)}
-            onPointerCancel={() => endDrag(false)}
+            onPointerUp={(e) => {
+              if (drag.current?.id === e.pointerId) endDrag(true);
+            }}
+            onPointerCancel={(e) => {
+              if (drag.current?.id === e.pointerId) endDrag(false);
+            }}
           >
             {stampDir && (
               <span
@@ -410,10 +548,17 @@ export function ChatRoomScreen({
               </span>
             )}
             <div className="chat__list" ref={listRef}>
-              <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
-                {profile.nickname} 님이 나의 <b>AI 토키</b>와 나눈 대화예요. AI 토키의 말은 실제 내 생각과 다를
-                수 있어요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 이어져요.
-              </Notice>
+              {isDirect ? (
+                <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
+                  {profile.nickname} 님이 내 프로필을 보고 바로 대화를 요청했어요. 내 AI 토키와 나눈 대화는 없어요.
+                  수락하면 <b>이 채팅방</b>에서 실제 대화가 시작돼요.
+                </Notice>
+              ) : (
+                <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
+                  {profile.nickname} 님이 나의 <b>AI 토키</b>와 나눈 대화예요. AI 토키의 말은 실제 내 생각과 다를
+                  수 있어요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 이어져요.
+                </Notice>
+              )}
               {messages.map((m) => (
                 <MessageBubble key={m.id} m={m} partnerName={profile.nickname} myName={myNickname} ownPersona />
               ))}
@@ -427,6 +572,10 @@ export function ChatRoomScreen({
         <div
           className="chat__list"
           ref={listRef}
+          // 화면 낭독기: 새로 온 메시지를 읽어 준다
+          role="log"
+          aria-live="polite"
+          aria-label="대화 내용"
           onScroll={(e) => {
             const el = e.currentTarget;
             const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -477,8 +626,11 @@ export function ChatRoomScreen({
 
       {!requestReceived && (
       <footer className="chat__footer">
+        {closedNotice}
+        {syncNotice}
         {isPersona &&
           !directWaiting &&
+          !closed &&
           (requestSent ? (
             <button className="btn btn--talk btn--block" data-tour="chat-talk" onClick={() => setSheet('requested')}>
               요청 보냄 · 상대의 수락을 기다리는 중
@@ -488,7 +640,11 @@ export function ChatRoomScreen({
               대화하기
             </button>
           ))}
-        {error && <p className="field__help field__help--error">{error}</p>}
+        {error && (
+          <p className="field__help field__help--error" role="alert">
+            {error}
+          </p>
+        )}
         <form
           className="composer"
           data-tour="chat-composer"
@@ -503,13 +659,17 @@ export function ChatRoomScreen({
             onSend={() => void send()}
             // 상대 AI 토키에게는 한 번에 150자까지, 실제 대화는 300자까지 (서버와 같은 규칙)
             maxLength={isPersona ? PERSONA_MESSAGE_MAX : MSG_MAX}
-            disabled={inputDisabled}
+            // 닫힌 방에서는 쓰던 글을 골라 복사할 수 있게 잠그지 않고 읽기 전용으로 둔다
+            disabled={inputDisabled && !closed}
+            readOnly={closed}
             onChange={(e) => {
               setText(e.target.value);
               if (error) setError(null);
             }}
             placeholder={
-              directWaiting
+              closed
+                ? '닫힌 대화방이에요'
+                : directWaiting
                 ? '상대가 수락하면 대화를 시작할 수 있어요'
                 : isPersona
                 ? canPersona
@@ -519,7 +679,7 @@ export function ChatRoomScreen({
             }
             aria-label="메시지 입력"
           />
-          <button className="btn btn--primary composer__send" type="submit" disabled={inputDisabled || !text.trim()}>
+          <button className="btn btn--primary composer__send" type="submit" disabled={inputDisabled || pending || !text.trim()}>
             전송
           </button>
         </form>
@@ -528,16 +688,26 @@ export function ChatRoomScreen({
 
       {requestReceived && (
         <footer className="chat__footer">
-          {error && <p className="field__help field__help--error">{error}</p>}
-          <p className="request-bar__hint">대화를 읽어 보고, 옆으로 밀어서 정해 주세요</p>
-          <div className="request-bar" data-tour="request-bar">
-            <button className="btn btn--ghost request-bar__btn" onClick={() => openDecision('decline')} disabled={pending}>
-              ← 거절
-            </button>
-            <button className="btn btn--primary request-bar__btn" onClick={() => openDecision('accept')} disabled={pending}>
-              수락 →
-            </button>
-          </div>
+          {closedNotice}
+          {syncNotice}
+          {error && (
+            <p className="field__help field__help--error" role="alert">
+              {error}
+            </p>
+          )}
+          {!closed && (
+            <>
+              <p className="request-bar__hint">{isDirect ? '옆으로 밀어서 정해 주세요' : '대화를 읽어 보고, 옆으로 밀어서 정해 주세요'}</p>
+              <div className="request-bar" data-tour="request-bar">
+                <button className="btn btn--ghost request-bar__btn" onClick={() => openDecision('decline')} disabled={pending}>
+                  ← 거절
+                </button>
+                <button className="btn btn--primary request-bar__btn" onClick={() => openDecision('accept')} disabled={pending}>
+                  수락 →
+                </button>
+              </div>
+            </>
+          )}
         </footer>
       )}
 
@@ -545,7 +715,13 @@ export function ChatRoomScreen({
 
       <Sheet open={sheet === 'menu'} title="대화방 메뉴" onClose={() => setSheet(null)}>
         <div className="menu-list">
-          <button className="menu-item menu-item--danger" onClick={() => setSheet('leave')}>
+          <button
+            className="menu-item menu-item--danger"
+            onClick={() => {
+              setSheetError(null);
+              setSheet('leave');
+            }}
+          >
             방 나가기
           </button>
           <button className="menu-item menu-item--danger" onClick={() => setSheet('block')}>
@@ -569,7 +745,7 @@ export function ChatRoomScreen({
         }}
       />
 
-      <Sheet open={sheet === 'switch'} title="실제 상대와 대화를 시작할까요?" centerTitle onClose={() => setSheet(null)}>
+      <Sheet open={sheet === 'switch'} title={`${profile.nickname} 님에게 실제 대화를 요청할까요?`} centerTitle onClose={() => setSheet(null)}>
         {/* CLAUDE.md: AI 토키는 실제 상대와 다를 수 있음 안내 + 실제 대화 전환 시 오프라인 안전 수칙 */}
         <ul className="plain-list">
           <li>지금까지는 AI 토키와의 대화였어요. 실제 상대는 토키와 다를 수 있어요.</li>
@@ -605,8 +781,14 @@ export function ChatRoomScreen({
       <Sheet open={sheet === 'accept'} title="실제 대화를 시작할까요?" centerTitle onClose={() => setSheet(null)}>
         {/* CLAUDE.md: 전환 알림 + 실제 대화 전환 시 오프라인 안전 수칙 */}
         <ul className="plain-list">
-          <li>수락하면 새 방이 아닌 이 채팅방에서 {profile.nickname} 님과 실제 대화가 이어져요.</li>
-          <li>지금까지는 내 AI 토키가 대신 이야기했어요. 토키의 말은 실제 나와 다를 수 있어요.</li>
+          {isDirect ? (
+            <li>수락하면 새 방이 아닌 이 채팅방에서 {profile.nickname} 님과 실제 대화가 시작돼요.</li>
+          ) : (
+            <>
+              <li>수락하면 새 방이 아닌 이 채팅방에서 {profile.nickname} 님과 실제 대화가 이어져요.</li>
+              <li>지금까지는 내 AI 토키가 대신 이야기했어요. 토키의 말은 실제 나와 다를 수 있어요.</li>
+            </>
+          )}
         </ul>
         <Notice tone="safe" title="만남 전 안전 수칙">
           <SafetyTipList />
@@ -617,7 +799,7 @@ export function ChatRoomScreen({
             수락하고 대화 시작
           </button>
           <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
-            조금 더 읽어 볼게요
+            {isDirect ? '조금 더 생각해 볼게요' : '조금 더 읽어 볼게요'}
           </button>
         </div>
       </Sheet>
@@ -639,10 +821,14 @@ export function ChatRoomScreen({
       </Sheet>
 
       <Sheet open={sheet === 'leave'} title="방을 나갈까요?" onClose={() => setSheet(null)}>
-        <p>방을 나가면 이 대화는 목록에서 사라지고, 다음 프로필을 둘러볼 수 있어요.</p>
+        <ul className="plain-list">
+          <li>이 채팅방이 닫히고, 나와 상대 모두 이 대화를 다시 볼 수 없어요.</li>
+          <li>나간 뒤에는 되돌릴 수 없어요.</li>
+        </ul>
+        {sheetError && <Notice tone="warn">{sheetError}</Notice>}
         <div className="bottom-actions bottom-actions--stack">
-          <button className="btn btn--danger btn--block" onClick={onLeave}>
-            나가고 다음 프로필 보기
+          <button className="btn btn--danger btn--block" onClick={() => void leaveRoom()} disabled={pending}>
+            나가고 둘러보기로 돌아가기
           </button>
           <button className="btn btn--ghost btn--block" onClick={() => setSheet(null)}>
             취소

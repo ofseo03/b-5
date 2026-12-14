@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { LocalApi } from '../../api/local';
 import { MOCK_PROFILES } from '../../data/mockProfiles';
+import { DIRECT_TRANSITION_TEXT, TRANSITION_TEXT } from '../chatRoom';
 import {
   FOLLOWUP_MESSAGE_THRESHOLD,
   PHASE_ITEMS,
@@ -93,8 +94,16 @@ describe('설문 흐름 (데모 모드)', () => {
     const api = await member('B');
     const room = (await api.swipe(FEMALES[0], true))!;
     expect(room.mode).toBe('real');
+    // 바로 요청한 방으로 표시되고, 전환 알림은 '위의 토키 대화' 이야기를 하지 않는다 (서버·DB와 같은 문구)
+    expect(room.direct).toBe(true);
     const { messages } = await api.getRoom(room.id);
     expect(messages.some((m) => m.sender === 'persona')).toBe(false);
+    expect(messages.find((m) => m.kind === 'transition')?.text).toBe(DIRECT_TRANSITION_TEXT);
+    for (const file of ['backend/src/store/store.ts', 'database/migrations/020_direct_room.sql']) {
+      const source = readFileSync(fileURLToPath(new URL(`../../../../${file}`, import.meta.url)), 'utf8');
+      expect(source).toContain(DIRECT_TRANSITION_TEXT);
+      expect(source).toContain(TRANSITION_TEXT);
+    }
     expect((await api.getSurvey(room.id)).due).toEqual(['post']);
     await api.submitSurvey(room.id, { phase: 'post', skipped: false, q1: 3, q2: 3, q3: 3 });
     for (let i = 0; i < 6; i++) await api.send(room.id, `실제 메시지 ${i + 1}`);

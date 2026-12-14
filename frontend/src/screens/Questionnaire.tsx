@@ -5,7 +5,7 @@ import { QUESTIONS } from '../data/questions';
 import { haptic } from '../lib/motion';
 import { formatPercent, onboardingProgress } from '../lib/onboardingProgress';
 import type { AnimalId } from '../types';
-import type { Api, FollowUpPrompt, OnboardingQuestion } from '../api/types';
+import { ApiError, type Api, type FollowUpPrompt, type OnboardingQuestion } from '../api/types';
 
 /** 현재 진행 중인 스텝: 메인 질문 또는 백엔드 LLM이 만든 꼬리 질문 */
 type Step = { kind: 'question'; q: OnboardingQuestion } | { kind: 'followUp'; q: FollowUpPrompt };
@@ -38,6 +38,7 @@ export function Questionnaire({
   onDone,
   onBack,
   onContinue,
+  continueLabel = '프로필 둘러보기',
   animal,
   photo,
   nickname,
@@ -46,8 +47,10 @@ export function Questionnaire({
   /** 카드가 완성됐을 때 (카드 내용은 화면에 내려오지 않는다) */
   onDone: () => Promise<void> | void;
   onBack: () => void;
-  /** 카드 작성 완료 후 프로필 둘러보기로 이동 */
+  /** 카드 작성 완료 후 다음 화면으로 (첫마디를 아직 안 썼으면 첫마디 쓰기, 썼으면 프로필 둘러보기) */
   onContinue: () => void;
+  /** 완성 화면 버튼 글: 실제로 가는 화면과 맞춘다 */
+  continueLabel?: string;
   /** 왼쪽에 표시할 토키 프로필 아바타 */
   animal: AnimalId | null;
   /** 가입할 때 고른 사람 캐릭터 사진 (없으면 동물 캐릭터) */
@@ -127,6 +130,23 @@ export function Questionnaire({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** 토키 카드가 확정됐다: 완성 화면으로 */
+  const finish = () => {
+    setPhase('writing');
+    Promise.resolve(onDone())
+      .then(() => {
+        timer.current = window.setTimeout(() => {
+          timer.current = null;
+          haptic([12, 40, 18]);
+          setPhase('done');
+        }, 900);
+      })
+      .catch((err: unknown) => {
+        setServerError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.');
+        setPhase('error');
+      });
+  };
+
   /** 답변 전송 → 서버(LLM)가 꼬리 질문/다음 질문/완료를 결정한다 */
   const submit = (questionId: string, body: string) => {
     setBusy(true);
@@ -143,22 +163,12 @@ export function Questionnaire({
           setStep({ kind: 'question', q: result.nextQuestion });
           say(result.nextQuestion.title);
         } else {
-          setPhase('writing');
-          Promise.resolve(onDone())
-            .then(() => {
-              timer.current = window.setTimeout(() => {
-                timer.current = null;
-                haptic([12, 40, 18]);
-                setPhase('done');
-              }, 900);
-            })
-            .catch((err: unknown) => {
-              setServerError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.');
-              setPhase('error');
-            });
+          finish();
         }
       })
       .catch((err: unknown) => {
+        // 이미 토키가 만들어져 있다 (마지막 답이 저장된 뒤 응답만 놓친 경우): 완성 화면으로 넘어간다
+        if (err instanceof ApiError && err.code === 'persona_exists') return finish();
         // 전송 실패: 답변은 확정되지 않았으니 입력창으로 되돌린다
         setServerError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.');
         setText(body);
@@ -210,7 +220,7 @@ export function Questionnaire({
         {!done && <p className="muted small">토키 카드를 완성하고 있어요…</p>}
         <div className="hero__actions">
           <button className="btn btn--primary btn--block" disabled={!done} onClick={onContinue}>
-            프로필 둘러보기
+            {continueLabel}
           </button>
         </div>
       </main>
@@ -240,7 +250,8 @@ export function Questionnaire({
   return (
     <main className="chat">
       <div className="q-top">
-        <button className="btn btn--ghost btn--sm" onClick={onBack} aria-label="이전 화면">
+        {/* 답을 보내는 중에는 나가지 못하게 한다 (마지막 답이 저장되는 사이에 나갔다 다시 시작하지 않게) */}
+        <button className="btn btn--ghost btn--sm" onClick={onBack} disabled={busy} aria-label="이전 화면">
           ←
         </button>
         <div className="progress" aria-label={`학습 정도 ${progressLabel}`}>

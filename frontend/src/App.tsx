@@ -19,7 +19,8 @@ import type { Gender } from './types';
 
 type Tab = 'explore' | 'chats' | 'me';
 type View =
-  | { name: 'loading' }
+  /** failed: 로그인 상태를 확인하지 못했다 (연결 문제). 로그인 화면으로 보내지 않고 다시 시도하게 한다 */
+  | { name: 'loading'; failed?: string }
   | { name: 'onboarding' }
   | { name: 'create' }
   | { name: 'questions' }
@@ -75,6 +76,9 @@ export default function App() {
   /** 오늘 남은 프로필 수 (서버 하루 제한) */
   const [daily, setDaily] = useState<DailyQuota | null>(null);
   const swipingIds = useRef(new Set<string>());
+  /** 추천 목록·대화방 목록을 마지막으로 요청한 순번 (늦게 온 옛 응답을 버린다) */
+  const refreshSeq = useRef(0);
+  const roomsSeq = useRef(0);
   /** '조금 더 고민할게요'로 미룬 프로필 (미룬 순서). 목록을 새로 받아도 맨 뒤에 둔다 */
   const deferredIds = useRef<string[]>([]);
   /** 설문 (불확실성 감소 이론 A/B 실험): 띄울 단계면 바텀시트를 띄우고 끝나면 다음 화면으로 */
@@ -82,18 +86,33 @@ export default function App() {
   /** 설문 실험 그룹. A·없음: 토키와 먼저 대화, B: 바로 실제 대화 */
   const group = session?.user.group ?? null;
 
+  /** 계정이 바뀌거나 사라질 때 이전 계정의 목록이 남아 보이지 않게 비운다 */
+  const clearLists = () => {
+    refreshSeq.current++;
+    roomsSeq.current++;
+    deferredIds.current = [];
+    setQueue([]);
+    setRooms([]);
+    setDaily(null);
+    setHasPassed(false);
+  };
+
   const fail = (err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
+      // 쓸 수 없게 된 로그인 정보와 실시간 연결을 정리한다 (남겨 두면 계속 401만 받는다)
+      api.logout();
+      clearLists();
       setSession(null);
       setView({ name: 'onboarding' });
-      // 다른 기기에서 비밀번호를 바꿔 로그아웃된 경우에는 이유를 알려 준다
-      if (err.code === 'session_expired') setError(err.message);
+      // 다른 기기에서 비밀번호를 바꿔 로그아웃된 경우에는 그 이유를, 아니면 다시 로그인해 달라고 알린다
+      setError(err.code === 'session_expired' ? err.message : '로그인이 풀렸어요. 다시 로그인해 주세요.');
       return;
     }
     setError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.');
   };
 
-  useEffect(() => {
+  const restore = useCallback(() => {
+    setView({ name: 'loading' });
     api
       .restore()
       .then((s) => {
@@ -102,21 +121,47 @@ export default function App() {
         setView(s ? homeOf(s, { name: 'create' }) : { name: 'onboarding' });
       })
       .catch((err) => {
-        setView({ name: 'onboarding' });
-        fail(err);
+        if (err instanceof ApiError && err.status === 401) {
+          setView({ name: 'onboarding' });
+          if (err.code === 'session_expired') setError(err.message);
+          return;
+        }
+        // 연결 문제로 확인하지 못했을 뿐이다: 로그인된 사람을 로그인 화면으로 보내지 않고 다시 시도하게 한다
+        setView({ name: 'loading', failed: err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.' });
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
+
+  useEffect(() => {
+    restore();
+  }, [restore]);
+
+  /**
+   * 목록 다시 읽기. 화면을 바꿀 때·새 알림이 올 때·앱으로 돌아올 때 겹쳐서 부르므로,
+   * 늦게 도착한 옛 응답이 새 목록을 덮어쓰지 않게 가장 마지막에 보낸 요청의 응답만 쓴다.
+   */
+  const loadRooms = useCallback(async () => {
+    const seq = ++roomsSeq.current;
+    try {
+      const r = await api.listRooms();
+      if (seq === roomsSeq.current) setRooms(r);
+    } catch {
+      /* 다음 새로 읽기에서 다시 받는다 */
+    }
   }, [api]);
 
   const refresh = useCallback(async () => {
     if (!session?.hasPersona) return;
+    const seq = ++refreshSeq.current;
+    const rseq = ++roomsSeq.current;
     try {
       const [q, r] = await Promise.all([api.recommendations(), api.listRooms()]);
-      setQueue(orderWithDeferred(q.items, deferredIds.current));
-      setDaily(q.daily);
-      setRooms(r);
+      if (seq === refreshSeq.current) {
+        setQueue(orderWithDeferred(q.items, deferredIds.current));
+        setDaily(q.daily);
+      }
+      if (rseq === roomsSeq.current) setRooms(r);
     } catch (err) {
-      fail(err);
+      if (seq === refreshSeq.current) fail(err);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, session?.hasPersona]);
@@ -129,11 +174,36 @@ export default function App() {
   useEffect(
     () =>
       api.subscribe((e) => {
-        if (view.name === 'main') void api.listRooms().then(setRooms).catch(() => {});
-        void e;
+        if (view.name !== 'main') return;
+        // 실시간 연결이 끊겼다가 다시 이어졌으면 추천까지 모두 다시 읽는다
+        if (e.type === 'sync') void refresh();
+        else void loadRooms();
       }),
-    [api, view.name],
+    [api, view.name, refresh, loadRooms],
   );
+
+  // 켜 둔 화면이 옛 상태로 멈추지 않게: 앱으로 돌아오거나 인터넷이 다시 이어질 때,
+  // 그리고 한국 시간 자정(하루 프로필 수가 다시 채워지는 때)이 지나면 다시 읽는다
+  const [dayTick, setDayTick] = useState(0);
+  useEffect(() => {
+    if (view.name !== 'main') return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    const DAY = 86_400_000;
+    const untilMidnight = DAY - ((Date.now() + 9 * 3_600_000) % DAY) + 1500;
+    const timer = window.setTimeout(() => {
+      void refresh();
+      setDayTick((n) => n + 1);
+    }, untilMidnight);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+      window.clearTimeout(timer);
+    };
+  }, [view.name, refresh, dayTick]);
 
   /**
    * 회원가입: 계정만 만들고 바로 토키 질문으로 넘어가지 않는다.
@@ -152,14 +222,14 @@ export default function App() {
   /** 로그아웃: 이 기기에서만 나간다 (계정은 그대로). 첫 화면으로 */
   const handleLogout = () => {
     api.logout();
+    clearLists();
     setSession(null);
     setView({ name: 'onboarding' });
   };
 
   const handleLogin = async (nickname: string, password: string) => {
     const s = await api.login(nickname, password);
-    setHasPassed(false);
-    deferredIds.current = [];
+    clearLists();
     setSession(s);
     setView(homeOf(s, { name: 'create' }));
   };
@@ -179,21 +249,29 @@ export default function App() {
     swipingIds.current.add(profileId);
     try {
       const room = await api.swipe(profileId, liked);
+      // 넘기기 전에 보낸 목록 요청이 늦게 도착해 방금 넘긴 카드와 남은 수를 되살리지 않게 한다
+      refreshSeq.current++;
       if (!liked) setHasPassed(true);
-      setQueue((q) => q.filter((x) => x.profile.id !== profileId));
       setDaily((d) => (d ? { ...d, used: d.used + 1, remaining: Math.max(0, d.remaining - 1) } : d));
       if (room) {
         // A그룹: 토키 채팅이 열리기 전에 사전 설문 / B그룹: 실제 채팅방으로 가기 전에 사후 설문
         // (처음 3번의 매칭이 아니거나 이미 답했으면 띄우지 않고 바로 간다)
+        // 설문을 확인하고 답하는 동안에는 이 카드를 목록에 그대로 둔다: 먼저 빼면 다음 카드가 살아나 그 사이에 또 넘길 수 있다
         await survey.ask(room.id, group === 'B' ? 'post' : 'pre');
         setView({ name: 'chat', roomId: room.id });
       }
+      setQueue((q) => q.filter((x) => x.profile.id !== profileId));
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.code === 'daily_limit') {
         setQueue([]);
         setDaily((d) => (d ? { ...d, used: d.limit, remaining: 0 } : d));
         return false;
+      }
+      // 서버가 이 카드를 받지 않았다 (상대가 탈퇴·차단했거나 이미 대화를 나눈 사람): 맨 앞에 계속 남지 않게 뺀다
+      if (err instanceof ApiError && (err.status === 404 || err.code === 'not_available' || err.code === 'already_swiped')) {
+        refreshSeq.current++;
+        setQueue((q) => q.filter((x) => x.profile.id !== profileId));
       }
       fail(err);
       return false;
@@ -202,26 +280,35 @@ export default function App() {
     }
   };
 
+  /** 탈퇴. 실패하면 오류를 던지고 화면은 그대로 둔다 (지워지지 않았는데 지운 것처럼 첫 화면으로 보내지 않는다) */
   const handleReset = async () => {
     try {
       await api.deleteAll();
     } catch (err) {
-      fail(err);
+      // 이미 로그인이 풀린 경우에만 첫 화면으로 보낸다
+      if (err instanceof ApiError && err.status === 401) return fail(err);
+      throw err;
     }
     resetGuides(); // 새로 시작하면 사용법 가이드도 다시 보여 준다
     clearReadRooms();
-    deferredIds.current = [];
+    clearLists();
     setSession(null);
-    setQueue([]);
-    setRooms([]);
-    setHasPassed(false);
     setView({ name: 'onboarding' });
   };
 
   let content: ReactNode;
   switch (view.name) {
     case 'loading':
-      content = (
+      content = view.failed ? (
+        <main className="screen screen--center">
+          <div role="alert">
+            <Notice tone="warn">{view.failed}</Notice>
+          </div>
+          <button className="btn btn--primary btn--block" onClick={restore}>
+            다시 시도
+          </button>
+        </main>
+      ) : (
         <main className="screen screen--center">
           <p className="center muted">불러오는 중…</p>
         </main>
@@ -251,6 +338,7 @@ export default function App() {
           onDone={handleAnswers}
           onBack={() => setView(session?.hasPersona ? { name: 'main', tab: 'me' } : { name: 'create' })}
           onContinue={() => setView(session?.hasOpener ? { name: 'main', tab: 'explore' } : { name: 'opener' })}
+          continueLabel={session?.hasOpener ? '프로필 둘러보기' : '토키 첫마디 쓰러 가기'}
         />
       ) : null;
       break;
@@ -285,7 +373,12 @@ export default function App() {
             try {
               await api.leave(view.roomId);
             } catch (err) {
-              fail(err);
+              // 이미 닫혔거나 없는 방이면 나간 것과 같다. 그 밖의 실패는 이 방에 남아 알린다 (방이 그대로인데 나간 것처럼 보이지 않게)
+              const gone = err instanceof ApiError && (err.status === 404 || err.status === 410);
+              if (!gone) {
+                if (err instanceof ApiError && err.status === 401) return fail(err);
+                throw err;
+              }
             }
             setView({ name: 'main', tab: 'explore' });
           }}
@@ -346,6 +439,7 @@ export default function App() {
               introApi={api}
               onBack={() => setView({ name: 'main', tab: 'explore' })}
               onReset={handleReset}
+              onLogout={handleLogout}
               onAdmin={() => setView({ name: 'admin' })}
               onReplayGuide={() => {
                 // 모든 화면 가이드를 다시 켜고, 둘러보기에서 연습 카드부터 시작한다

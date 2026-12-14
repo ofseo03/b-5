@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/types';
 import { DEFAULT_OPENER, LocalApi, OPENER_MAX } from '../../api/local';
@@ -423,5 +425,60 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(replies).toHaveLength(2);
     expect(replies[0]).toContain('제 AI 토키랑 나눈 이야기');
     expect(replies[1]).not.toContain('제 AI 토키랑 나눈 이야기');
+  });
+
+  it('이미 Yes를 눌렀던 사람: 방이 열려 있으면 그 방을, 나간 뒤에는 다시 열지 않는다 (하루 횟수도 또 쓰지 않는다)', async () => {
+    const api = await ready();
+    const room = (await api.swipe('mock-hong', true))!;
+    expect((await api.recommendations()).daily?.used).toBe(1);
+    // 같은 사람을 다시 밀어도 같은 방이 돌아오고 횟수는 그대로다
+    expect((await api.swipe('mock-hong', true))?.id).toBe(room.id);
+    expect((await api.recommendations()).daily?.used).toBe(1);
+    await api.leave(room.id);
+    await expect(api.swipe('mock-hong', true)).rejects.toMatchObject({ status: 409, code: 'already_swiped' });
+    expect(await api.listRooms()).toEqual([]);
+    expect((await api.recommendations()).daily?.used).toBe(1);
+  });
+
+  it('쓰는 사이 실제 대화로 바뀌었으면 보내지 않는다 (phase_changed)', async () => {
+    const api = await ready({ persona: 0, partner: 0, accept: 0 });
+    const room = (await api.swipe('mock-hong', true))!;
+    await api.switchToReal(room.id); // 가상 상대가 바로 수락한다
+    expect((await api.getRoom(room.id)).room.mode).toBe('real');
+    // 토키에게 쓴다고 생각하고 보낸 글은 실제 상대에게 가지 않는다
+    await expect(api.send(room.id, '토키에게 하려던 말', 'persona')).rejects.toMatchObject({ status: 409, code: 'phase_changed' });
+    expect((await api.getRoom(room.id)).messages.some((m) => m.text === '토키에게 하려던 말')).toBe(false);
+    await expect(api.send(room.id, '반가워요', 'real')).resolves.toBeTruthy();
+  });
+
+  it('차단을 풀면 그 사람이 추천에 다시 나온다 (넘김 기록도 함께 지운다)', async () => {
+    const api = await ready();
+    await api.swipe('mock-hong', true);
+    await api.block('mock-hong');
+    await api.unblock('mock-hong');
+    await api.resetPassed();
+    const state = (api as unknown as { state: AppState }).state;
+    expect(state.swiped.some((x) => x.profileId === 'mock-hong')).toBe(false);
+    // 닫힌 방은 다시 열리지 않지만, 다시 Yes를 누르면 새 방이 열린다
+    expect(await api.listRooms()).toEqual([]);
+    await expect(api.swipe('mock-hong', true)).resolves.toMatchObject({ partner: { id: 'mock-hong' } });
+  });
+
+  it('토키를 만든 뒤에는 가입 질문에 다시 답해 카드를 덮어쓸 수 없다', async () => {
+    const api = await ready();
+    const before = cardOf(api);
+    await expect(api.answerOnboarding({ questionId: 'weekend', text: '다시 만들기' })).rejects.toMatchObject({ status: 409, code: 'persona_exists' });
+    expect(cardOf(api)).toEqual(before);
+  });
+
+  it('방을 열 때 띄우는 안내는 서버와 같은 문구다: 상대에게 보이지 않는다는 것과 내 토키가 배운다는 것을 알린다', async () => {
+    const api = await ready();
+    const room = (await api.swipe('mock-hong', true))!;
+    const notice = (await api.getRoom(room.id)).messages.find((m) => m.kind === 'notice')!;
+    expect(notice.ownerOnly).toBe(true);
+    expect(notice.text).toContain('상대에게 보이지 않아요');
+    expect(notice.text).toContain('내 토키가 배워요');
+    const backend = readFileSync(fileURLToPath(new URL('../../../../backend/src/service.ts', import.meta.url)), 'utf8');
+    expect(backend).toContain(notice.text);
   });
 });

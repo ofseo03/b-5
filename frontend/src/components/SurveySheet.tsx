@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Api } from '../api';
 import { PHASE_COPY, PHASE_ITEMS, SCALE, SCALE_LABELS, SURVEY_QUESTIONS, type SurveyAnswer, type SurveyItem, type SurveyPhase } from '../lib/survey';
+import { saveSurvey } from '../lib/surveySave';
 
 /**
  * 설문 바텀시트 ('불확실성 감소 이론' A/B 실험).
@@ -94,24 +95,31 @@ export function SurveySheet({
 /**
  * 설문 흐름 공통 처리: 띄울 단계인지 서버(데모는 브라우저)에 묻고 → 시트를 띄우고 → 저장한 뒤 다음 화면으로.
  * ask()는 설문이 끝나거나(완료) 띄울 필요가 없으면 끝나는 Promise를 돌려준다.
- * 저장이 실패해도 사용자를 막지 않는다 (설문 때문에 대화가 막히면 안 된다).
+ * 저장이 실패해도 사용자를 막지 않는다 (설문 때문에 대화가 막히면 안 된다). 연결 문제로 실패한 저장은 뒤에서 다시 보낸다.
+ * 설문은 한 번에 하나만 띄운다: ask()가 겹치면 앞의 설문이 끝난 뒤에 다음 것을 확인한다.
  */
 export function useSurvey(api: Api): { ask: (roomId: string, phase: SurveyPhase) => Promise<void>; sheet: ReactNode } {
   const [open, setOpen] = useState<{ roomId: string; phase: SurveyPhase } | null>(null);
   const resolveRef = useRef<(() => void) | null>(null);
+  /** 앞서 부른 ask()들. 겹쳐 띄우면 먼저 띄운 설문의 Promise가 끝나지 않으므로 차례로 처리한다 */
+  const chainRef = useRef<Promise<void>>(Promise.resolve());
 
   const ask = useCallback(
-    async (roomId: string, phase: SurveyPhase) => {
-      try {
-        const status = await api.getSurvey(roomId);
-        if (!status.due.includes(phase)) return;
-      } catch {
-        return;
-      }
-      await new Promise<void>((resolve) => {
-        resolveRef.current = resolve;
-        setOpen({ roomId, phase });
+    (roomId: string, phase: SurveyPhase) => {
+      const run = chainRef.current.then(async () => {
+        try {
+          const status = await api.getSurvey(roomId);
+          if (!status.due.includes(phase)) return;
+        } catch {
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          resolveRef.current = resolve;
+          setOpen({ roomId, phase });
+        });
       });
+      chainRef.current = run;
+      return run;
     },
     [api],
   );
@@ -123,10 +131,7 @@ export function useSurvey(api: Api): { ask: (roomId: string, phase: SurveyPhase)
       const resolve = resolveRef.current;
       resolveRef.current = null;
       if (!current) return resolve?.();
-      api
-        .submitSurvey(current.roomId, answer)
-        .catch(() => undefined)
-        .finally(() => resolve?.());
+      void saveSurvey(api, current.roomId, answer).finally(() => resolve?.());
     },
     [api, open],
   );

@@ -121,6 +121,8 @@ export interface ChatRoom {
   realStartedAt?: number;
   /** 설문: 내가 연 몇 번째 매칭인지 (0부터, 나간 방도 센다). 처음 3번만 설문을 띄운다 */
   matchIndex?: number;
+  /** 토키 대화 없이 프로필만 보고 바로 실제 대화를 요청한 방 (설문 실험 B그룹이 연 방). 예전에 저장된 방에는 없다 */
+  direct?: boolean;
 }
 
 export interface Match {

@@ -130,6 +130,8 @@ export function Explore({
     setDragOffset({ id: targetId, x: 0, y: 0 });
     setDraggingId(null);
     setPendingYes(null);
+    // 맨 위 카드가 바뀌면 열려 있던 신고·차단 시트를 닫는다 (시트가 새 카드의 사람을 향하지 않게)
+    setSafety(null);
   }, [targetId]);
 
   const cancelPendingYes = () => {
@@ -582,7 +584,8 @@ export function Explore({
               </li>
               <li>AI 토키는 실제 상대와 다를 수 있어요.</li>
               <li>상대가 써 둔 첫마디로 AI 토키가 먼저 말을 걸어요.</li>
-              <li>&lsquo;대화하기&rsquo;로 실제 대화를 요청하기 전까지 이 대화는 나만 볼 수 있어요.</li>
+              <li>&lsquo;대화하기&rsquo;로 실제 대화를 요청하기 전까지 이 대화는 상대에게 보이지 않아요.</li>
+              <li>내가 쓴 말에서 드러난 내 이야기는 내 토키가 배워요.</li>
               {/* 동의 규칙: 상대가 수락해야만 실제 대화로 넘어간다 */}
               <li>실제 대화는 상대가 요청을 수락해야만 시작돼요.</li>
             </ul>
