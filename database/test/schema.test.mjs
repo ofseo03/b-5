@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from '../scripts/migrate.mjs';
@@ -6,6 +7,11 @@ import { migrate } from '../scripts/migrate.mjs';
 const url = process.env.TEST_DATABASE_URL;
 const HONG = '00000000-0000-4000-8000-000000000001';
 const YOUNGHEE = '00000000-0000-4000-8000-000000000003';
+// 가상 프로필은 남성이 모두 김선달, 여성이 모두 홍계월의 카드를 쓴다
+const SEEDS = JSON.parse(readFileSync(new URL('../seeds/mock_profiles.json', import.meta.url), 'utf8'));
+const GYEWOL_CARD = SEEDS.find((p) => p.key === 'mock-gyewol').persona;
+const SEONDAL_CARD = SEEDS.find((p) => p.key === 'mock-seondal').persona;
+const FEMALE_IDS = new Set(SEEDS.filter((p) => p.gender === 'female').map((p) => p.id));
 
 let db;
 
@@ -173,15 +179,18 @@ describe('가입 질문', () => {
 describe('추천 · 키워드 일치도', () => {
   it('일치도 순으로 정렬하고, 공통점/차이점을 돌려준다', async () => {
     const me = await newUser();
-    // 이영희(seeds/mock_profiles.json)와 같은 취미·가치관
-    await newPersona(me, ['카페 탐방', '독서', '전시·공연'], ['배려', '취향 공유', '대화']);
-    const { rows } = await db.query('SELECT * FROM recommend_profiles($1)', [me]);
-    expect(rows[0].user_id).toBe(YOUNGHEE);
+    // 홍계월 카드(여성 가상 프로필이 모두 쓰는 카드)와 같은 취미·가치관
+    await newPersona(me, GYEWOL_CARD.hobbies, GYEWOL_CARD.values);
+    // 여성 16명이 모두 100점으로 같으므로, 홍길동까지 보이도록 넉넉히 가져온다
+    const { rows } = await db.query('SELECT * FROM recommend_profiles($1, 100)', [me]);
+    expect(FEMALE_IDS.has(rows[0].user_id)).toBe(true);
     expect(rows[0].score).toBe(100);
+    expect(rows.find((r) => r.user_id === YOUNGHEE).score).toBe(100);
     for (let i = 1; i < rows.length; i++) expect(rows[i - 1].score).toBeGreaterThanOrEqual(rows[i].score);
     expect(rows.every((r) => r.score >= 0 && r.score <= 100)).toBe(true);
     const hong = rows.find((r) => r.user_id === HONG);
-    expect(hong.different).toEqual(expect.arrayContaining(['운동·산책', '여행']));
+    expect(hong.score).toBeLessThan(100);
+    expect(hong.different).toEqual(expect.arrayContaining(SEONDAL_CARD.hobbies));
   });
 
   it('넘긴 프로필과 이미 방이 열린 상대는 제외한다', async () => {
@@ -358,13 +367,17 @@ describe('토키 구체화 대화', () => {
 });
 
 describe('페르소나 문서 원문 (가상 프로필)', () => {
-  it('페르소나 문서 원문은 시드에 "doc"이 있는 가상 프로필(김선달·홍계월)에만 들어 있고, 빈 문자열은 저장할 수 없다', async () => {
+  it('가상 프로필은 모두 페르소나 문서 원문이 있고 (남성은 김선달, 여성은 홍계월 것), 빈 문자열은 저장할 수 없다', async () => {
     const { rows } = await db.query(
-      'SELECT u.nickname, p.persona_doc FROM personas p JOIN users u ON u.id = p.user_id WHERE p.persona_doc IS NOT NULL ORDER BY u.nickname',
+      'SELECT u.nickname, u.gender, p.persona_doc FROM personas p JOIN users u ON u.id = p.user_id WHERE p.persona_doc IS NOT NULL ORDER BY u.nickname',
     );
-    expect(rows.map((r) => r.nickname)).toEqual(['김선달', '홍계월']);
-    expect(rows[0].persona_doc).toContain('자주 사용하는 표현');
-    expect(rows[1].persona_doc).toContain('관찰형 + 능청형 + 자조형 유머');
+    expect(rows.map((r) => r.nickname)).toEqual(SEEDS.map((p) => p.nickname).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    const docOf = (gender) => [...new Set(rows.filter((r) => r.gender === gender).map((r) => r.persona_doc))];
+    // 같은 성별끼리는 문서가 하나로 같다
+    expect(docOf('male')).toHaveLength(1);
+    expect(docOf('female')).toHaveLength(1);
+    expect(docOf('male')[0]).toContain('자주 사용하는 표현');
+    expect(docOf('female')[0]).toContain('관찰형 + 능청형 + 자조형 유머');
     for (const r of rows) expect(r.persona_doc).toContain('대화의 기본 원칙');
     const me = await newUser();
     await newPersona(me, ['카페 탐방'], ['배려']);
