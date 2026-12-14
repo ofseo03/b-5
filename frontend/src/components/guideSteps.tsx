@@ -221,8 +221,9 @@ export const CHAT_REQUEST_STEPS: TourStep[] = [
     title: '거절하거나 실제 대화로',
     body: (
       <p>
-        &lsquo;거절&rsquo;을 누르면 이 방이 닫혀요. &lsquo;실제 상대와 대화하기&rsquo;를 누르면 수락해서 <b>이 채팅방</b>에서
-        실제 대화가 시작돼요. AI 토키와 이야기하지 않고 바로 눌러도 돼요.
+        &lsquo;거절&rsquo;을 누르면 이 방이 닫혀요. 그 옆 초록 버튼 &lsquo;실제 상대와 대화하기&rsquo;(테스트용 가상 프로필이면
+        &lsquo;가상 프로필과 대화하기&rsquo;)를 누르면 수락해서 <b>이 채팅방</b>에서 대화가 시작돼요. AI 토키와 이야기하지 않고
+        바로 눌러도 돼요.
       </p>
     ),
     target: 'request-bar',

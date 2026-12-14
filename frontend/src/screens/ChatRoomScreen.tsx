@@ -319,7 +319,11 @@ export function ChatRoomScreen({
       : theirTalk.some((m) => m.sender === 'partner')
         ? `${profile.nickname} 님이 내 AI 토키와 나눈 대화`
         : `내 AI 토키가 ${profile.nickname} 님에게 건넨 첫마디`;
-  arrivesBelowRef.current = (m) => !tokiChatting || tokiSideOf(m, role) !== 'theirs';
+  // 읽어 보는 화면에는 상대가 내 토키와 나눈 대화만 있다: 그 대화에 붙는 메시지만 센다 (위 묶음 나누기와 같은 기준)
+  arrivesBelowRef.current = (m) =>
+    requestReview
+      ? m.phase === 'persona' && (tokiSideOf(m, role) ?? (m.ownerOnly ? 'mine' : 'theirs')) === 'theirs'
+      : !tokiChatting || tokiSideOf(m, role) !== 'theirs';
   const bubble = (m: ChatMessage) => (
     <MessageBubble key={m.id} m={m} partnerName={profile.nickname} myName={myNickname} myToki={isMyToki(m, role)} />
   );
@@ -716,13 +720,15 @@ export function ChatRoomScreen({
                 <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
                   {profile.nickname} 님이 내 <b>AI 토키</b>와 이야기하지 않고 바로 대화를 요청했어요. 아래는 내 토키가 건넨
                   첫마디예요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 시작돼요. 정하기 전에 아래{' '}
-                  <b>AI 토키와 대화하기</b>로 {profile.nickname} 님의 AI 토키와 먼저 이야기해 볼 수도 있어요.
+                  <b>AI 토키와 대화하기</b>로 {profile.nickname} 님의 AI 토키와 먼저 이야기해 볼 수도 있어요. 그때 내가 쓴
+                  말에서 드러난 내 이야기는 내 토키가 배워요.
                 </Notice>
               ) : (
                 <Notice title={`${profile.nickname} 님이 실제 대화를 요청했어요`}>
                   {profile.nickname} 님이 나의 <b>AI 토키</b>와 나눈 대화예요. AI 토키의 말은 실제 내 생각과 다를
                   수 있어요. 수락하면 <b>이 채팅방</b>에서 실제 대화가 이어져요. 정하기 전에 아래{' '}
-                  <b>AI 토키와 대화하기</b>로 {profile.nickname} 님의 AI 토키와 먼저 이야기해 볼 수도 있어요.
+                  <b>AI 토키와 대화하기</b>로 {profile.nickname} 님의 AI 토키와 먼저 이야기해 볼 수도 있어요. 그때 내가 쓴
+                  말에서 드러난 내 이야기는 내 토키가 배워요.
                 </Notice>
               )}
               {/* 이 화면에서는 읽어 볼 대화(상대가 내 토키와 나눈 대화)만 보여 준다. 요청한 사람의 토키와 나눈 대화는 다음 화면에서 */}
