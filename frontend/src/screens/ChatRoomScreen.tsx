@@ -657,7 +657,7 @@ export function ChatRoomScreen({
           <ComposerInput
             value={text}
             onSend={() => void send()}
-            // 상대 AI 토키에게는 한 번에 150자까지, 실제 대화는 300자까지 (서버와 같은 규칙)
+            // 상대 AI 토키에게는 한 번에 100자까지, 실제 대화는 300자까지 (서버와 같은 규칙)
             maxLength={isPersona ? PERSONA_MESSAGE_MAX : MSG_MAX}
             // 닫힌 방에서는 쓰던 글을 골라 복사할 수 있게 잠그지 않고 읽기 전용으로 둔다
             disabled={inputDisabled && !closed}

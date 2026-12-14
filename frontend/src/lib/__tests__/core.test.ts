@@ -114,11 +114,11 @@ describe('AI 토키 답변', () => {
 });
 
 describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () => {
-  it('토키 모의 대화는 최대 5회', () => {
-    expect(MAX_PERSONA_TURNS).toBe(5);
+  it('토키 모의 대화는 최대 8회', () => {
+    expect(MAX_PERSONA_TURNS).toBe(8);
     let room = createRoom('mock-hong');
     expect(canTalkToPersona(room)).toBe(true);
-    room = { ...room, personaTurns: 5 };
+    room = { ...room, personaTurns: 8 };
     expect(canTalkToPersona(room)).toBe(false);
   });
 

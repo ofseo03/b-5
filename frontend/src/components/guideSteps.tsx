@@ -126,7 +126,7 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
   {
     id: 'composer',
     title: '말 걸기',
-    body: <p>여기에 쓰고 &lsquo;전송&rsquo;을 눌러요. AI 토키와는 최대 5번 이야기할 수 있어요.</p>,
+    body: <p>여기에 쓰고 &lsquo;전송&rsquo;을 눌러요. AI 토키와는 최대 8번 이야기할 수 있어요.</p>,
     target: 'chat-composer',
     optional: true,
   },

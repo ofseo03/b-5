@@ -165,7 +165,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     const recs = (await api.recommendations()).items;
     expect(recs[0].profile.nickname).toBe('이영희');
     const room = await api.swipe(recs[0].profile.id, true);
-    expect(room).toMatchObject({ mode: 'persona', role: 'initiator', maxPersonaTurns: 5 });
+    expect(room).toMatchObject({ mode: 'persona', role: 'initiator', maxPersonaTurns: 8 });
     expect((await api.recommendations()).items.some((r) => r.profile.id === recs[0].profile.id)).toBe(false);
   });
 
@@ -197,7 +197,7 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(DEFAULT_OPENER.length).toBeLessThanOrEqual(OPENER_MAX);
   });
 
-  it('모의 대화 5회. 개인정보·상담성 질문을 막거나 안내를 끼워 넣지 않는다', async () => {
+  it('모의 대화 8회. 개인정보·상담성 질문을 막거나 안내를 끼워 넣지 않는다', async () => {
     const api = await ready();
     const room = (await api.swipe('mock-hong', true))!;
     const res = await api.send(room.id, '이 사람과 잘될 확률은 어느 정도야?');
@@ -205,8 +205,8 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(res.messages.map((m) => m.sender)).toEqual(['me']);
     expect((await api.getRoom(room.id)).messages.filter((m) => m.sender === 'system')).toHaveLength(1);
     await expect(api.send(room.id, '010-1234-5678')).resolves.toMatchObject({ room: { personaTurns: 2 } });
-    for (let i = 0; i < 3; i++) await api.send(room.id, `안녕 ${i}`);
-    const err = await api.send(room.id, '여섯 번째').catch((e) => e);
+    for (let i = 0; i < 6; i++) await api.send(room.id, `안녕 ${i}`);
+    const err = await api.send(room.id, '아홉 번째').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err.code).toBe('persona_turn_limit');
   });
@@ -406,11 +406,11 @@ describe('LocalApi (데모 모드) — 백엔드와 같은 규칙', () => {
     expect(rooms.find((r) => r.id === room.id && r.mode === 'real')).toBeUndefined();
   });
 
-  it('상대 AI 토키에게는 한 번에 150자까지만 보낼 수 있다 (서버와 같은 규칙)', async () => {
+  it('상대 AI 토키에게는 한 번에 100자까지만 보낼 수 있다 (서버와 같은 규칙)', async () => {
     const api = await ready();
     const room = (await api.swipe('mock-hong', true))!;
-    await expect(api.send(room.id, '가'.repeat(151))).rejects.toMatchObject({ code: 'invalid_message' });
-    await expect(api.send(room.id, '가'.repeat(150))).resolves.toBeTruthy();
+    await expect(api.send(room.id, '가'.repeat(101))).rejects.toMatchObject({ code: 'invalid_message' });
+    await expect(api.send(room.id, '가'.repeat(100))).resolves.toBeTruthy();
     expect((await api.getRoom(room.id)).room.personaTurns).toBe(1);
   });
 

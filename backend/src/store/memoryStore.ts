@@ -293,7 +293,7 @@ export class MemoryStore implements Store {
       if (r.mode !== 'persona') throw new RuleError('persona_phase_over', 'persona phase is over for this room');
       if (input.senderType === 'user') {
         if (senderUserId !== r.initiatorId) throw new RuleError('not_initiator', 'only the initiator talks to the persona');
-        if (r.personaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', 'persona chat is limited to 5 turns');
+        if (r.personaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', `persona chat is limited to ${MAX_PERSONA_TURNS} turns`);
         // 바로 요청한 방에는 토키 대화가 없다 (DB CHECK chat_rooms_direct_no_toki)
         if (r.direct) throw new RuleError('invalid', 'direct rooms have no toki chat');
         r.personaTurns += 1;

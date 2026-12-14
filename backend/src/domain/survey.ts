@@ -169,7 +169,7 @@ export function pearson(xs: readonly number[], ys: readonly number[]): number | 
 }
 
 /**
- * 추천 1순위 통계: A그룹 post 응답을 그 매치의 토키 대화 횟수(0~5)로 묶는다.
+ * 추천 1순위 통계: A그룹 post 응답을 그 매치의 토키 대화 횟수(0~8)로 묶는다.
  * 매치 정보(matches)에 없는 응답(기간 밖에서 열린 매치)은 뺀다. 건너뛴 응답은 처음부터 빠져 있다.
  */
 function turnsEffectOf(answered: readonly SurveyResponse[], matches: readonly MatchMessageCount[]): SurveySummary['turnsEffect'] {
@@ -193,7 +193,7 @@ function turnsEffectOf(answered: readonly SurveyResponse[], matches: readonly Ma
 
 /** 토키 대화 횟수 한 묶음: 그 횟수로 대화한 A그룹 매치의 post 평균 */
 export interface TurnsBucket {
-  /** 토키 모의 대화 횟수 (0~5, 첫마디는 세지 않음) */
+  /** 토키 모의 대화 횟수 (0~8, 첫마디는 세지 않음) */
   turns: number;
   q1r: Mean;
   q2: Mean;

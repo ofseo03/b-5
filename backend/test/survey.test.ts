@@ -108,7 +108,7 @@ describe('설문 도메인 규칙', () => {
       [match('m0', 0), match('m1', 1), match('m3', 3), match('m5a', 5), match('m5b', 5), match('m5c', 5), match('b1', 0, 'B')],
     );
     const { buckets, trend } = s.turnsEffect;
-    expect(buckets.map((b) => b.turns)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(buckets.map((b) => b.turns)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     expect(buckets[0]).toEqual({ turns: 0, q1r: { mean: 1, n: 1 }, q2: { mean: 1, n: 1 }, q3: { mean: 2, n: 1 } });
     expect(buckets[2].q2).toEqual({ mean: null, n: 0 });
     expect(buckets[5]).toEqual({ turns: 5, q1r: { mean: 4.5, n: 2 }, q2: { mean: 4.5, n: 2 }, q3: { mean: 5, n: 2 } });

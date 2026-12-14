@@ -212,17 +212,17 @@ describe('채팅방', () => {
     await expect(newRoom(HONG, me)).rejects.toThrow(/chat_rooms_one_open_pair/);
   });
 
-  it('토키 모의 대화는 initiator만, 최대 5회', async () => {
+  it('토키 모의 대화는 initiator만, 최대 8회', async () => {
     const me = await newUser();
     const room = await newRoom(me, HONG);
     await expect(say(room.id, HONG, '내가 왜 내 토키랑?')).rejects.toThrow(/only the initiator/);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       await say(room.id, me, `안녕 ${i}`);
       await personaSays(room.id, `반가워요 ${i}`);
     }
     const { rows } = await db.query('SELECT persona_turns FROM chat_rooms WHERE id = $1', [room.id]);
-    expect(rows[0].persona_turns).toBe(5);
-    await expect(say(room.id, me, '여섯 번째')).rejects.toThrow(/5 turns/);
+    expect(rows[0].persona_turns).toBe(8);
+    await expect(say(room.id, me, '아홉 번째')).rejects.toThrow(/8 turns/);
   });
 
   it('요청 전까지 상대는 아무것도 볼 수 없고, 요청받은 뒤에는 대화를 보고 수락할 수 있다', async () => {

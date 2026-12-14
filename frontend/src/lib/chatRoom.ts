@@ -28,7 +28,7 @@ export function addMessages(room: ChatRoom, ...messages: ChatMessage[]): ChatRoo
   return { ...room, messages: [...room.messages, ...messages] };
 }
 
-/** 토키에게 아직 메시지를 보낼 수 있는지 (최대 5회) */
+/** 토키에게 아직 메시지를 보낼 수 있는지 (최대 MAX_PERSONA_TURNS회) */
 export function canTalkToPersona(room: ChatRoom): boolean {
   return room.mode === 'persona' && room.personaTurns < MAX_PERSONA_TURNS;
 }

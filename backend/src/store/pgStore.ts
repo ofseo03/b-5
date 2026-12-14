@@ -61,7 +61,7 @@ export class PgStore implements Store {
     return rows[0] ? toUser(rows[0]) : null;
   }
 
-  // 탈퇴 규칙은 DB 함수 delete_account가 한 트랜잭션으로 처리한다 (마이그레이션 019)
+  // 탈퇴 규칙은 DB 함수 delete_account가 한 트랜잭션으로 처리한다 (마이그레이션 020)
   async deleteUser(id: string) {
     const { rows } = await this.q('SELECT * FROM delete_account($1)', [id]);
     return rows.map(toRoom);
@@ -533,7 +533,7 @@ function toMessage(r: any): Message {
 const MESSAGE_CODES: [RegExp, RuleError['code']][] = [
   [/room is closed/, 'room_closed'],
   [/persona phase is over/, 'persona_phase_over'],
-  [/limited to 5 turns/, 'persona_turn_limit'],
+  [/persona chat is limited to \d+ turns/, 'persona_turn_limit'],
   [/only the initiator/, 'not_initiator'],
   [/has not started/, 'real_not_started'],
   [/not a room member|1:1 only|room not found/, 'not_member'],
