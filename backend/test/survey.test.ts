@@ -134,7 +134,7 @@ describe('설문 도메인 규칙', () => {
       [match('a0', 0, 'A'), match('a1', 2, 'A'), match('m1', 1), match('m3', 3), match('m5a', 5), match('m5b', 5), match('m5c', 5), match('u', 0, null)],
     );
     const { buckets, trend } = s.turnsEffect;
-    expect(buckets.map((b) => b.turns)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(buckets.map((b) => b.turns)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     expect(buckets[0]).toEqual({ turns: 0, q1r: { mean: 1, n: 2 }, q2: { mean: 1, n: 2 }, q3: { mean: 2, n: 2 } });
     expect(buckets[2].q2).toEqual({ mean: null, n: 0 });
     expect(buckets[5]).toEqual({ turns: 5, q1r: { mean: 4.5, n: 2 }, q2: { mean: 4.5, n: 2 }, q3: { mean: 5, n: 2 } });

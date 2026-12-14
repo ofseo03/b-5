@@ -198,9 +198,9 @@ export function pearson(xs: readonly number[], ys: readonly number[]): number | 
 }
 
 /**
- * 추천 1순위 통계: post 응답을 그 매치의 토키 대화 횟수(0~5)로 묶는다.
+ * 추천 1순위 통계: post 응답을 그 매치의 토키 대화 횟수(0~8)로 묶는다.
  * A 매치(토키 없이 바로 요청)는 0회 묶음에 들어간다 — 요청한 뒤 수락을 기다리며 토키와 이야기했더라도
- * 요청할 때는 토키 대화가 없었으므로 0회로 본다. B 매치는 1~5회.
+ * 요청할 때는 토키 대화가 없었으므로 0회로 본다. B 매치는 1~8회.
  * 매치 정보(matches)에 없는 응답(기간 밖에서 열린 매치)은 뺀다. 건너뛴 응답은 처음부터 빠져 있다.
  */
 function turnsEffectOf(answered: readonly SurveyResponse[], matches: readonly MatchMessageCount[]): SurveySummary['turnsEffect'] {
@@ -224,7 +224,7 @@ function turnsEffectOf(answered: readonly SurveyResponse[], matches: readonly Ma
 
 /** 토키 대화 횟수 한 묶음: 그 횟수로 대화한 매치의 post 평균 (0회 = A 매치) */
 export interface TurnsBucket {
-  /** 토키 모의 대화 횟수 (0~5, 첫마디는 세지 않음) */
+  /** 토키 모의 대화 횟수 (0~8, 첫마디는 세지 않음) */
   turns: number;
   q1r: Mean;
   q2: Mean;
@@ -247,7 +247,7 @@ export interface SurveySummary {
   /** 단계·그룹별 응답 수와 건너뛰기 비율 */
   responses: { group: StudyGroup; phase: SurveyPhase; total: number; skipped: number; skipRate: number | null }[];
   /**
-   * 토키 대화 횟수별 post 평균 (0회 = A, 1~5회 = B). 대화를 많이 할수록 불확실성이 줄어드는지 본다.
+   * 토키 대화 횟수별 post 평균 (0회 = A, 1~8회 = B). 대화를 많이 할수록 불확실성이 줄어드는지 본다.
    * trend.r: 대화 횟수와 세 문항 평균(Q1 역코딩·Q2·Q3)의 피어슨 상관계수 (-1~1, 응답 3개 미만이면 null)
    */
   turnsEffect: { buckets: TurnsBucket[]; trend: { r: number | null; n: number } };

@@ -213,7 +213,7 @@ describe('관리자 집계', () => {
     expect(summarizeSurvey('all', rows, [], now).postByGroup.B.q1r.n).toBe(3);
   });
 
-  it('토키 대화 횟수별 점수: 백엔드와 같은 계산 (A는 0회, B는 1~5회로 묶음, 미정은 뺀다)', () => {
+  it('토키 대화 횟수별 점수: 백엔드와 같은 계산 (A는 0회, B는 1~8회로 묶음, 미정은 뺀다)', () => {
     const now = Date.UTC(2026, 11, 9);
     const row = (matchId: string, q1: number, q2: number, q3: number, group: 'A' | 'B' | null = 'B') => ({
       userId: 'u', matchId, group, phase: 'post' as const, q1, q2, q3, q4: null, skipped: false, createdAt: now,

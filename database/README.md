@@ -52,7 +52,7 @@ erDiagram
 | `onboarding_drafts` | 가입 질문 진행 상태(JSON). 카드가 완성되면 지운다. 마이그레이션 `003` |
 | `daily_swipes` | 하루에 넘긴 프로필 수 (사용자·날짜별). 마이그레이션 `006` |
 | `moderation_flags` | 위험·욕설 표현으로 걸린 기록: 누가, 어느 방·메시지에서, 어디서(`message`/`opener`/`intro`), 어떤 분류로. 서버가 OpenAI Moderation API 결과를 넣는다. 마이그레이션 `012` |
-| `survey_responses` | 불확실성 감소 설문 응답: `user_id`, `match_id`(= 채팅방), `phase`(pre/post/followup), `q1`~`q4`(1~5, 단계에 없는 문항은 null, Q1은 원점수), `skipped`, `created_at`. 그룹은 저장하지 않고 매칭의 `chat_rooms.study_group`을 조인해서 본다. 마이그레이션 `017_uncertainty_survey`, `019` |
+| `survey_responses` | 불확실성 감소 설문 응답: `user_id`, `match_id`(= 채팅방), `phase`(pre/post/followup), `q1`~`q4`(1~5, 단계에 없는 문항은 null, Q1은 원점수), `skipped`, `created_at`. 그룹은 저장하지 않고 매칭의 `chat_rooms.study_group`을 조인해서 본다. 마이그레이션 `017_uncertainty_survey`, `020` |
 | `chat_rooms.study_group` | 설문 실험 그룹: 그 매칭에서 한 행동으로 정해진다. `A` = 토키와 대화 없이 `request_real_chat()`(AI 대화 없음), `B` = 토키에게 먼저 말을 걺(`persona_turns` 0 → 1, AI 대화 있음), NULL = 아직 미정. 성별과 무관. `set_study_group` 트리거가 정하고 한 번 정해지면 바꿀 수 없다. 가입할 때 무작위로 정하던 `users."group"`과 응답에 복사하던 `survey_responses."group"`은 지웠다 (기존 방은 행동으로 채움). 마이그레이션 `020` |
 | `reports` | 신고 사유(정해진 6가지)·내용(300자)·처리 상태. 계정을 지워도 기록은 남는다. 마이그레이션 `004` |
 
@@ -63,7 +63,7 @@ erDiagram
 | 꼬리 질문은 질문마다 1개 (전체 개수 제한 없음) | `enforce_follow_up_limit` 트리거 |
 | 구체화 대화 최대 5회, 답하지 않은 질문은 하나만 | `persona_refinements` `turn` CHECK(1~5) + `persona_refinements_one_pending` 유니크 인덱스 |
 | 단정적 성향 문구 금지 | `personas_no_assertive_label` CHECK |
-| 토키 모의 대화 최대 5회, initiator만 | `enforce_message_rules` 트리거 + `persona_turns` CHECK |
+| 토키 모의 대화 최대 8회, initiator만 | `enforce_message_rules` 트리거 + `persona_turns` CHECK (마이그레이션 019에서 5회 → 8회) |
 | 실제 대화 전환은 같은 방에서, 되돌릴 수 없음 | `start_real_chat()` 함수, `forbid_mode_rollback` 트리거 |
 | 실제 대화는 initiator가 요청하고 partner가 수락해야 시작 | `request_real_chat()`, `start_real_chat()`(partner만, 요청 필요), `chat_rooms_real_needs_request` CHECK. 마이그레이션 `005` |
 | 대화 공개 규칙 | `visible_messages(room, viewer)` 함수. 마이그레이션 `013` |

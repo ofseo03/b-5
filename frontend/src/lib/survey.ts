@@ -189,7 +189,7 @@ export interface Mean {
 
 /** 토키 대화 횟수 한 묶음: 그 횟수로 대화한 매치의 post 평균 (0회 = A 매치) */
 export interface TurnsBucket {
-  /** 토키 모의 대화 횟수 (0~5, 첫마디는 세지 않음) */
+  /** 토키 모의 대화 횟수 (0~8, 첫마디는 세지 않음) */
   turns: number;
   q1r: Mean;
   q2: Mean;
@@ -209,7 +209,7 @@ export interface SurveySummary {
   messages: Record<StudyGroup, { matches: number; mean: number | null }>;
   responses: { group: StudyGroup; phase: SurveyPhase; total: number; skipped: number; skipRate: number | null }[];
   /**
-   * 토키 대화 횟수별 post 평균 (0회 = B, 1~5회 = A). 대화를 많이 할수록 불확실성이 줄어드는지 본다.
+   * 토키 대화 횟수별 post 평균 (0회 = A, 1~8회 = B). 대화를 많이 할수록 불확실성이 줄어드는지 본다.
    * trend.r: 대화 횟수와 세 문항 평균(Q1 역코딩·Q2·Q3)의 피어슨 상관계수 (-1~1, 응답 3개 미만이면 null)
    */
   turnsEffect: { buckets: TurnsBucket[]; trend: { r: number | null; n: number } };
@@ -239,7 +239,7 @@ export function pearson(xs: readonly number[], ys: readonly number[]): number | 
 }
 
 /**
- * 추천 1순위 통계: post 응답을 그 매치의 토키 대화 횟수(0~5)로 묶는다 (백엔드와 같다).
+ * 추천 1순위 통계: post 응답을 그 매치의 토키 대화 횟수(0~8)로 묶는다 (백엔드와 같다).
  * A 매치(토키 없이 바로 요청)는 0회 묶음 — 요청한 뒤 토키와 이야기했더라도 요청할 때는 토키 대화가 없었다.
  * 매치 정보(matches)에 없는 응답(기간 밖에서 열린 매치)은 뺀다. 건너뛴 응답은 처음부터 빠져 있다.
  */
@@ -350,16 +350,17 @@ export function sampleSurveyData(now = Date.now()): { rows: SurveyResponse[]; ma
       matches.push({ matchId, group, realStarted: false, realMessageCount: 0, personaTurns: 0, createdAt });
       continue;
     }
-    // B는 토키와 1~5번 대화. 많이 대화할수록 점수가 조금씩 좋아지게 만든다 (예시용 가짜 경향). A는 0번
+    // B는 토키와 1~8번 대화. 많이 대화할수록 점수가 조금씩 좋아지게 만든다 (예시용 가짜 경향). A는 0번
+    const gain = 1.75 / MAX_PERSONA_TURNS; // 끝까지 대화하면 1.75점 차이
     const personaTurns = group === 'B' ? 1 + Math.floor(rand() * MAX_PERSONA_TURNS) : 0;
     // 사전 설문은 '대화하기'를 누를 때 모두에게
-    row('pre', { q1: score(3.9 - personaTurns * 0.2), q2: score(2.1 + personaTurns * 0.2) });
+    row('pre', { q1: score(3.9 - personaTurns * gain * 0.5), q2: score(2.1 + personaTurns * gain * 0.5) });
     const realStarted = rand() < 0.85;
     const realMessageCount = realStarted ? Math.round((group === 'B' ? 16 : 10) + (rand() - 0.5) * 14) : 0;
     matches.push({ matchId, group, realStarted, realMessageCount, personaTurns, createdAt });
     // 사후 설문은 내가 실제 메시지를 3개 보낸 뒤 (예시에서는 주고받은 메시지의 절반을 내 메시지로 본다)
     if (Math.floor(realMessageCount / 2) >= POST_MESSAGE_THRESHOLD) {
-      row('post', { q1: score(3.3 - personaTurns * 0.35), q2: score(2.7 + personaTurns * 0.35), q3: score(3 + personaTurns * 0.35) });
+      row('post', { q1: score(3.3 - personaTurns * gain), q2: score(2.7 + personaTurns * gain), q3: score(3 + personaTurns * gain) });
     }
     if (group === 'B' && realMessageCount >= FOLLOWUP_MESSAGE_THRESHOLD) row('followup', { q4: score(3.8) });
   }

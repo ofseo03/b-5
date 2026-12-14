@@ -530,7 +530,7 @@ function toMessage(r: any): Message {
 const MESSAGE_CODES: [RegExp, RuleError['code']][] = [
   [/room is closed/, 'room_closed'],
   [/persona phase is over/, 'persona_phase_over'],
-  [/limited to 5 turns/, 'persona_turn_limit'],
+  [/persona chat is limited to \d+ turns/, 'persona_turn_limit'],
   [/only the initiator/, 'not_initiator'],
   [/has not started/, 'real_not_started'],
   [/not a room member|1:1 only|room not found/, 'not_member'],

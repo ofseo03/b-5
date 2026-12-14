@@ -9,7 +9,7 @@ const OPENER_MAX = 80;
 /**
  * 토키 첫마디 쓰기.
  * 누군가 내 프로필에 Yes를 누르면, 내 AI 토키가 여기서 쓴 말로 대화를 시작한다.
- * 가입 질문을 마친 뒤 한 번 쓴다 (모의 대화 5회에는 들어가지 않는다).
+ * 가입 질문을 마친 뒤 한 번 쓴다 (모의 대화 8회에는 들어가지 않는다).
  */
 export function PersonaOpener({
   api,
@@ -91,7 +91,7 @@ export function PersonaOpener({
           </div>
         </div>
 
-        <Notice>첫마디는 모의 대화 5회에 들어가지 않아요. AI 토키는 실제 나와 다를 수 있다는 안내가 함께 보여요.</Notice>
+        <Notice>첫마디는 모의 대화 8회에 들어가지 않아요. AI 토키는 실제 나와 다를 수 있다는 안내가 함께 보여요.</Notice>
 
         {error && <p className="field__help field__help--error">{error}</p>}
         <div className="bottom-actions">

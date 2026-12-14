@@ -346,7 +346,7 @@ function trendText(r: number | null, n: number): string {
 }
 
 /**
- * 추천 1순위 통계: 토키 대화 횟수(0~5회)별 post 점수. 0회는 A(토키 대화 없이 바로 요청), 1~5회는 B.
+ * 추천 1순위 통계: 토키 대화 횟수(0~8회)별 post 점수. 0회는 A(토키 대화 없이 바로 요청), 1~8회는 B.
  * 막대 = 세 문항 평균(Q1 역코딩·Q2·Q3, 0~5점), 막대 위 = 평균, 아래 = 횟수와 응답 수.
  * 아래 표에 문항별 평균을 함께 둔다 (그래프를 읽기 어려운 경우를 위한 표 보기).
  */
@@ -357,7 +357,7 @@ function TurnsEffectCard({ effect }: { effect: SurveySummary['turnsEffect'] }) {
         토키 대화 횟수별 점수
       </h2>
       <p className="admin-card__sub">
-        내 메시지 3개 후(post) 세 문항 평균. 0회는 A, 1~5회는 B. 토키와 많이 대화할수록 상대를 더 잘 안다고 느끼는지 봐요.
+        내 메시지 3개 후(post) 세 문항 평균. 0회는 A, 1~8회는 B. 토키와 많이 대화할수록 상대를 더 잘 안다고 느끼는지 봐요.
       </p>
       <div className="admin-turns" role="img" aria-label={`토키 대화 횟수별 세 문항 평균. ${trendText(effect.trend.r, effect.trend.n)}`}>
         {effect.buckets.map((b) => {

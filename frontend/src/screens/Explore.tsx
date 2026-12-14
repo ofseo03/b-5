@@ -557,7 +557,7 @@ export function Explore({
         <Notice title="대화 전 안내">
           <ul className="plain-list">
             <li>
-              먼저 상대의 <b>AI 토키</b>와 최대 5번 이야기할 수 있어요.
+              먼저 상대의 <b>AI 토키</b>와 최대 8번 이야기할 수 있어요.
             </li>
             <li>AI 토키는 실제 상대와 다를 수 있어요.</li>
             <li>상대가 써 둔 첫마디로 AI 토키가 먼저 말을 걸어요.</li>
