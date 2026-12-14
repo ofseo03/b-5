@@ -702,7 +702,7 @@ export class LocalApi implements Api {
 
 /**
  * 이 매칭의 설문 실험 그룹. 그룹을 기록하기 전에 만든 예전 데모 방은 지금까지의 행동으로 정한다
- * (DB 마이그레이션 019의 기존 방 채우기와 같다).
+ * (DB 마이그레이션 020의 기존 방 채우기와 같다).
  */
 function groupOf(room: ChatRoom): 'A' | 'B' | null {
   return room.studyGroup ?? decideStudyGroup({ studyGroup: null, personaTurns: room.personaTurns, realRequestedAt: room.realRequestedAt ?? null });

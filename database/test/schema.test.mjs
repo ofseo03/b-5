@@ -547,7 +547,7 @@ describe('신고 · 차단', () => {
 });
 
 describe('불확실성 감소 설문 (A/B 실험)', () => {
-  // 그룹은 매칭(chat_rooms.study_group)마다 행동으로 정해진다 (019), 성별과 무관하게 모두 같다:
+  // 그룹은 매칭(chat_rooms.study_group)마다 행동으로 정해진다 (020), 성별과 무관하게 모두 같다:
   //  A = 토키와 대화 없이 실제 대화를 요청(AI 대화 없음), B = 토키에게 메시지를 보냄(AI 대화 있음), NULL = 아직 미정
   const answer = (user, match, phase, q = {}, skipped = false) =>
     db.query(

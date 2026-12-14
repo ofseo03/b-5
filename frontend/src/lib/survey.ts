@@ -1,7 +1,7 @@
 /**
  * '불확실성 감소 이론' 기반 설문 (A/B 실험) — 화면·데모 모드용 규칙.
  * 같은 규칙이 백엔드(backend/src/domain/survey.ts)와
- * DB(database/migrations/017_uncertainty_survey.sql, 019_study_group_by_behavior.sql)에도 있다.
+ * DB(database/migrations/017_uncertainty_survey.sql, 020_study_group_by_behavior.sql)에도 있다.
  *
  * 그룹은 가입할 때 정하지 않는다. 모두 같은 흐름(상대의 AI 토키와 먼저 대화할 수 있음)을 쓰고,
  * 매칭(대화방)마다 그 사람이 실제로 한 행동으로 정해진다 (ChatRoom.studyGroup):

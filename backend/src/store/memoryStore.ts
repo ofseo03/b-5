@@ -408,7 +408,7 @@ export class MemoryStore implements Store {
   }
 
   async addSurveyResponse(input: Omit<SurveyResponse, 'createdAt' | 'group'>) {
-    // DB 트리거 enforce_survey_rules(019)와 CHECK 제약과 같은 규칙
+    // DB 트리거 enforce_survey_rules(020)와 CHECK 제약과 같은 규칙
     const r = this.rooms.get(input.matchId);
     if (!r) throw new RuleError('not_member', 'room not found');
     if (r.initiatorId !== input.userId) throw new RuleError('invalid', 'survey: only the match initiator answers');

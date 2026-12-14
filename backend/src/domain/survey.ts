@@ -2,7 +2,7 @@ import { MAX_PERSONA_TURNS } from './personaChat.js';
 
 /**
  * '불확실성 감소 이론' 기반 설문 (A/B 실험).
- * 같은 규칙이 DB(database/migrations/017_uncertainty_survey.sql, 019_study_group_by_behavior.sql)와
+ * 같은 규칙이 DB(database/migrations/017_uncertainty_survey.sql, 020_study_group_by_behavior.sql)와
  * 프론트 데모(frontend/src/lib/survey.ts)에도 있다.
  *
  * 그룹은 가입할 때 정하지 않는다. 모두 같은 흐름(상대의 AI 토키와 먼저 대화할 수 있음)을 쓰고,
