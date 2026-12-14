@@ -55,9 +55,12 @@ const TEXT_MAX = 200;
 export const OPENER_MAX = 80;
 /** 첫마디를 아직 쓰지 않았을 때 토키가 건네는 기본 인사 (서버 DEFAULT_OPENER와 같음) */
 export const DEFAULT_OPENER = '안녕하세요! 만나서 반가워요 🙂';
-/** 데모: 내가 말을 건 방에 처음 띄우는 안내 (서버 swipe와 같은 문구) */
+/**
+ * 데모: 내가 말을 건 방에 처음 띄우는 안내 (서버 TOKI_NOTICE와 같은 문구).
+ * 대화 내용은 요청 전까지 상대에게 보이지 않지만, 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배운다는 것도 알린다
+ */
 const PERSONA_NOTICE =
-  "지금은 상대의 AI 토키와 대화 중이에요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 나만 볼 수 있어요.";
+  "지금은 상대의 AI 토키와 대화 중이에요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 상대에게 보이지 않아요. 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배워요.";
 /** 데모: 실제 상대 응답은 가상 데이터라는 안내 */
 const DEMO_REAL_NOTICE = '데모 버전에서는 실제 상대의 응답을 테스트용 가상 데이터로 보여 드려요.';
 
@@ -207,6 +210,8 @@ export class LocalApi implements Api {
   async answerOnboarding(answer: Answer): Promise<OnboardingResult> {
     const base = this.draft ?? this.state.user;
     if (!base) throw new ApiError(401, 'unauthorized', '다시 시작해 주세요.');
+    // 서버와 같은 규칙: 토키는 가입 질문으로 한 번만 만든다 (만든 뒤에 다시 답해 카드를 덮어쓰지 않게)
+    if (!this.draft) throw new ApiError(409, 'persona_exists', '이미 토키를 만들었어요.');
     if (answer.text.length > TEXT_MAX) throw new ApiError(422, 'invalid_answer', `답변은 ${TEXT_MAX}자 이내로 적어 주세요.`);
     if (!answer.text.trim()) throw new ApiError(422, 'invalid_answer', '답변을 적어 주세요.');
     if (this.onboardingAnswers.some((a) => a.questionId === answer.questionId)) {
@@ -402,18 +407,26 @@ export class LocalApi implements Api {
     this.requireUser();
     if (!getMockProfile(targetId)) throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
     if (this.state.blocked.includes(targetId)) throw new ApiError(404, 'not_found', '프로필을 찾을 수 없어요.');
-    const daily = this.dailyQuota();
-    if (daily.remaining <= 0) {
-      throw new ApiError(429, 'daily_limit', '오늘 볼 수 있는 프로필을 모두 봤어요. 내일 새 프로필을 보여 드릴게요.', daily);
+    // 서버와 같은 규칙: 이미 넘긴 사람을 다시 넘겨도 하루 횟수를 또 쓰지 않고, 닫힌 방을 다시 열지 않는다
+    const prior = this.state.swiped.find((s) => s.profileId === targetId)?.liked ?? null;
+    const existing = this.state.rooms.find((r) => r.partnerId === targetId);
+    if (prior === true) {
+      if (existing) return this.view(existing);
+      throw new ApiError(409, 'already_swiped', '이미 대화를 나눴던 프로필이에요.');
     }
-    this.commit({ ...this.state, dailySwipes: { day: kstDay(), count: daily.used + 1 } });
+    if (prior === null) {
+      const daily = this.dailyQuota();
+      if (daily.remaining <= 0) {
+        throw new ApiError(429, 'daily_limit', '오늘 볼 수 있는 프로필을 모두 봤어요. 내일 새 프로필을 보여 드릴게요.', daily);
+      }
+      this.commit({ ...this.state, dailySwipes: { day: kstDay(), count: daily.used + 1 } });
+    }
     const swiped = [...this.state.swiped.filter((s) => s.profileId !== targetId), { profileId: targetId, liked }];
     if (!liked) {
       this.commit({ ...this.state, swiped });
       return null;
     }
     const target = getMockProfile(targetId)!;
-    const existing = this.state.rooms.find((r) => r.partnerId === targetId);
     if (existing) {
       this.commit({ ...this.state, swiped });
       return this.view(existing);
@@ -444,11 +457,15 @@ export class LocalApi implements Api {
     return { room: this.view(room), messages: visibleMessages(room, 'me') };
   }
 
-  async send(roomId: string, text: string) {
+  async send(roomId: string, text: string, phase?: 'persona' | 'real') {
     const room = this.requireRoom(roomId);
     const profile = getMockProfile(room.partnerId)!;
     const body = text.trim();
     if (!body) throw new ApiError(422, 'invalid_message', '메시지를 입력해 주세요.');
+    // 서버와 같은 규칙: 쓰는 사이 실제 대화로 바뀌었으면 보내지 않는다 (토키에게 쓴 글이 실제 상대에게 가지 않게)
+    if (phase && phase !== room.mode) {
+      throw new ApiError(409, 'phase_changed', '상대가 수락해서 이제 실제 대화예요. 보낼 글을 다시 확인해 주세요.');
+    }
 
     if (room.mode === 'persona') {
       if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
@@ -628,7 +645,13 @@ export class LocalApi implements Api {
 
   async unblock(targetId: string) {
     this.requireUser();
-    this.commit({ ...this.state, blocked: this.state.blocked.filter((id) => id !== targetId) });
+    if (!this.state.blocked.includes(targetId)) return;
+    // 서버와 같은 규칙: 차단을 풀면 그 사람에 대한 내 넘김 기록도 지워, 추천에 다시 나올 수 있다
+    this.commit({
+      ...this.state,
+      blocked: this.state.blocked.filter((id) => id !== targetId),
+      swiped: this.state.swiped.filter((s) => s.profileId !== targetId),
+    });
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {

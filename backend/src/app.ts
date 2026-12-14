@@ -22,6 +22,27 @@ function questionDto(q: Question) {
 }
 
 
+/**
+ * 서비스 규칙 위반(RuleError) 안내. 저장소·DB가 낸 원문(영어)은 화면에 내보내지 않는다.
+ * 대부분은 서비스가 먼저 걸러 한국어로 안내하고, 여기는 동시에 일어난 요청처럼 그 뒤에 걸린 경우다.
+ */
+const RULE_MESSAGES: Record<RuleError['code'], string> = {
+  room_closed: '이 대화방은 닫혔어요.',
+  persona_phase_over: '이미 실제 대화로 넘어간 방이에요.',
+  persona_turn_limit: `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요.`,
+  not_initiator: '상대에게 관심을 보낸 사람만 할 수 있어요.',
+  real_not_started: '아직 실제 대화가 시작되지 않았어요.',
+  not_member: '대화방을 찾을 수 없어요.',
+  room_exists: '이미 열려 있는 대화방이 있어요.',
+  follow_up_limit: '꼬리 질문은 질문마다 한 번만 할 수 있어요.',
+  // 차단한 사이라는 사실은 알리지 않는다
+  blocked: '프로필을 찾을 수 없어요.',
+  real_not_requested: '아직 실제 대화 요청이 없어요.',
+  refine_limit: '추가 대화를 모두 사용했어요.',
+  survey_duplicate: '이미 답한 설문이에요.',
+  invalid: '요청을 처리하지 못했어요. 입력한 내용을 확인해 주세요.',
+};
+
 const answerSchema = z.object({
   questionId: z.string().max(40),
   text: z.string().max(200).default(''),
@@ -33,11 +54,17 @@ export function createApp(
   {
     corsOrigins = (process.env.CORS_ORIGIN ?? '*').split(',').map((o) => o.trim()),
     adminPassword = null,
+    trustProxy = 0,
     now,
   }: {
     corsOrigins?: string[];
     /** 관리자 모드 비밀번호. null이면 관리자 API는 404 (서버는 config의 값을 넘긴다) */
     adminPassword?: string | null;
+    /**
+     * 앞에 둔 프록시(로드 밸런서) 수. 1 이상이면 X-Forwarded-For에서 접속한 곳(IP)을 읽는다 (로그인 시도 제한에 쓴다).
+     * 0이면 연결된 주소를 그대로 쓴다 (프록시 뒤에서는 모두 같은 주소로 보여 닉네임 기준으로만 세는 것과 같아진다)
+     */
+    trustProxy?: number;
     /** 테스트용 시계 (관리자 비밀번호 시도 제한) */
     now?: () => Date;
   } = {},
@@ -45,6 +72,7 @@ export function createApp(
   const allowAll = corsOrigins.includes('*');
   const app = express();
   app.disable('x-powered-by');
+  if (trustProxy > 0) app.set('trust proxy', trustProxy);
   app.use(express.json({ limit: '32kb' }));
 
   app.use((req, res, next) => {
@@ -152,7 +180,7 @@ export function createApp(
     '/api/auth/login',
     wrap(async (req, res) => {
       const body = z.object({ nickname: z.string(), password: z.string() }).parse(req.body);
-      const user = await service.login(body.nickname, body.password);
+      const user = await service.login(body.nickname, body.password, req.ip ?? '');
       res.json({ user: userDto(user), token: signer.sign(user.id, user.sessionVersion) });
     }),
   );
@@ -183,7 +211,7 @@ export function createApp(
     '/api/me',
     authed,
     wrap(async (req, res) => {
-      await service.store.deleteUser(req.user.id);
+      await service.deleteAccount(req.user);
       res.status(204).end();
     }),
   );
@@ -354,8 +382,9 @@ export function createApp(
     '/api/rooms/:id/messages',
     authed,
     wrap(async (req, res) => {
-      const body = z.object({ text: z.string() }).parse(req.body);
-      const created = await service.sendMessage(req.user, String(req.params.id), body.text);
+      // phase: 보내는 화면이 알고 있던 단계 (토키 대화 / 실제 대화). 그사이 단계가 바뀌었으면 409 phase_changed
+      const body = z.object({ text: z.string(), phase: z.enum(['persona', 'real']).optional() }).parse(req.body);
+      const created = await service.sendMessage(req.user, String(req.params.id), body.text, body.phase);
       const room = await service.requireRoom(req.user, String(req.params.id));
       res.status(201).json({
         room: roomDto(room, req.user.id, await partnerOf(room, req.user.id)),
@@ -513,7 +542,7 @@ export function createApp(
     }
     if (err instanceof RuleError) {
       const status = err.code === 'not_member' ? 404 : err.code === 'room_closed' ? 410 : 409;
-      return void res.status(status).json({ error: { code: err.code, message: err.message } });
+      return void res.status(status).json({ error: { code: err.code, message: RULE_MESSAGES[err.code] } });
     }
     if ((err as { type?: string })?.type === 'entity.parse.failed') {
       return void res.status(400).json({ error: { code: 'bad_request', message: 'JSON 형식이 아니에요.' } });

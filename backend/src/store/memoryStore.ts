@@ -33,6 +33,8 @@ import { TRANSITION_TEXT, type OnboardingDraft, type Store } from './store.js';
 /** 개발·테스트용 메모리 저장소. 데이터베이스 없이 같은 규칙으로 동작한다. */
 export class MemoryStore implements Store {
   private users = new Map<string, User>();
+  /** 탈퇴한 사용자 (DB의 users.deleted_at). 행은 남겨 두고 조회·로그인에서만 뺀다 */
+  private deleted = new Set<string>();
   private passwordHashes = new Map<string, string>();
   private onboardingDrafts = new Map<string, OnboardingDraft>();
   private personas = new Map<string, Persona>();
@@ -63,7 +65,10 @@ export class MemoryStore implements Store {
 
   async createUser(nickname: string, photo: string, passwordHash: string, gender: Gender): Promise<User> {
     // DB의 users_nickname_unique와 같이 가상 프로필 이름도 겹칠 수 없다
-    if ([...this.users.values()].some((u) => u.nickname.trim() === nickname.trim())) throw new RuleError('invalid', 'nickname already taken');
+    // 탈퇴한 사람의 닉네임은 다시 쓸 수 있다 (고유 인덱스가 deleted_at IS NULL 조건)
+    if ([...this.users.values()].some((u) => !this.deleted.has(u.id) && u.nickname.trim() === nickname.trim())) {
+      throw new RuleError('invalid', 'nickname already taken');
+    }
     const user: User = { id: randomUUID(), nickname, animal: null, gender, photo, isMock: false, sessionVersion: 0, createdAt: new Date() };
     this.users.set(user.id, user);
     this.passwordHashes.set(user.id, passwordHash);
@@ -72,14 +77,14 @@ export class MemoryStore implements Store {
 
   async setPasswordHash(userId: string, passwordHash: string) {
     const user = this.users.get(userId);
-    if (!user) throw new RuleError('invalid', 'user not found');
+    if (!user || this.deleted.has(userId)) throw new RuleError('invalid', 'user not found');
     this.passwordHashes.set(userId, passwordHash);
     user.sessionVersion += 1;
     return user.sessionVersion;
   }
 
   async getUserByNickname(nickname: string) {
-    const user = [...this.users.values()].find((u) => u.nickname === nickname.trim() && !u.isMock);
+    const user = [...this.users.values()].find((u) => u.nickname === nickname.trim() && !u.isMock && !this.deleted.has(u.id));
     if (!user) return null;
     const passwordHash = this.passwordHashes.get(user.id);
     if (!passwordHash) return null;
@@ -87,33 +92,31 @@ export class MemoryStore implements Store {
   }
 
   async getUser(id: string) {
-    return this.users.get(id) ?? null;
+    return this.deleted.has(id) ? null : (this.users.get(id) ?? null);
   }
 
+  // DB 함수 delete_account와 같은 규칙: '삭제됨' 표시만 하고, 상대와 나눈 방·메시지·설문·신고 기록은 남긴다
   async deleteUser(id: string) {
-    this.users.delete(id);
+    const user = this.users.get(id);
+    if (!user || user.isMock || this.deleted.has(id)) return [];
+    this.deleted.add(id);
+    user.sessionVersion += 1;
     this.passwordHashes.delete(id);
     this.onboardingDrafts.delete(id);
     this.personas.delete(id);
     this.answers.delete(id);
     this.refinements.delete(id);
-    for (let i = this.moderationFlags.length - 1; i >= 0; i--) if (this.moderationFlags[i].userId === id) this.moderationFlags.splice(i, 1);
     this.swipes.delete(id);
     for (const s of this.swipes.values()) s.delete(id);
-    for (const key of [...this.blocks.keys()]) if (key.split(':').includes(id)) this.blocks.delete(key);
-    // 신고 기록은 남기고 사용자 연결만 끊는다 (DB의 ON DELETE SET NULL과 같음)
-    for (const r of this.reports) {
-      if (r.reporterId === id) r.reporterId = null;
-      if (r.targetId === id) r.targetId = null;
+    for (const key of [...this.dailySwipes.keys()]) if (key.startsWith(`${id}:`)) this.dailySwipes.delete(key);
+    for (const key of [...this.blocks.keys()]) if (key.startsWith(`${id}:`)) this.blocks.delete(key);
+    const closed: Room[] = [];
+    for (const r of this.rooms.values()) {
+      if (r.closedAt || (r.initiatorId !== id && r.partnerId !== id)) continue;
+      r.closedAt = new Date();
+      closed.push({ ...r });
     }
-    for (const r of [...this.rooms.values()]) {
-      if (r.initiatorId === id || r.partnerId === id) {
-        this.rooms.delete(r.id);
-        this.messages.delete(r.id);
-      }
-    }
-    // 설문 응답도 같이 지운다 (DB의 ON DELETE CASCADE와 같음: 사용자·대화방이 지워지면)
-    this.surveys = this.surveys.filter((r) => r.userId !== id && this.rooms.has(r.matchId));
+    return closed;
   }
 
   async getOnboardingDraft(userId: string) {
@@ -212,6 +215,10 @@ export class MemoryStore implements Store {
     const s = this.swipes.get(swiperId) ?? new Map<string, boolean>();
     s.set(targetId, liked);
     this.swipes.set(swiperId, s);
+  }
+
+  async getSwipe(swiperId: string, targetId: string) {
+    return this.swipes.get(swiperId)?.get(targetId) ?? null;
   }
 
   async getDailySwipes(userId: string, day: string) {
@@ -369,7 +376,8 @@ export class MemoryStore implements Store {
   }
 
   async unblock(blockerId: string, blockedId: string) {
-    this.blocks.delete(`${blockerId}:${blockedId}`);
+    // 차단을 실제로 풀었을 때만, 그 사람에게 남긴 스와이프도 지운다 (다시 추천에 나올 수 있게)
+    if (this.blocks.delete(`${blockerId}:${blockedId}`)) this.swipes.get(blockerId)?.delete(blockedId);
   }
 
   async isBlocked(a: string, b: string) {

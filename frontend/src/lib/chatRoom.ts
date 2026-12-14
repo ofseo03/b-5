@@ -41,6 +41,9 @@ export function remainingPersonaTurns(room: ChatRoom): number {
  * 같은 채팅방에서 실제 대화로 전환한다.
  * 새 방을 만들지 않고, 기존 메시지(토키 대화)를 그대로 유지한다.
  */
+/** 전환 알림 (서버 TRANSITION_TEXT, DB start_real_chat과 같은 문구) */
+export const TRANSITION_TEXT = '🔔 지금부터 실제 상대와의 대화예요. 위의 AI 토키 대화는 이제 두 사람 모두 볼 수 있어요.';
+
 export function startRealChat(room: ChatRoom, now = Date.now()): ChatRoom {
   if (room.mode === 'real') return room;
   return {
@@ -55,7 +58,7 @@ export function startRealChat(room: ChatRoom, now = Date.now()): ChatRoom {
         kind: 'transition',
         phase: 'real',
         createdAt: now,
-        text: '🔔 지금부터 실제 상대와의 대화예요. 위의 AI 토키 대화는 이제 두 사람 모두 볼 수 있어요.',
+        text: TRANSITION_TEXT,
       },
     ],
   };

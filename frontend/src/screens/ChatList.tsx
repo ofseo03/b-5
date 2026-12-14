@@ -55,9 +55,9 @@ export function ChatList({
     />
   );
 
-  const sorted = [...rooms].sort(
-    (a, b) => (b.lastMessage?.createdAt ?? b.createdAt) - (a.lastMessage?.createdAt ?? a.createdAt),
-  );
+  // 마지막 메시지 시각 순. 보이는 메시지가 없는 받은 요청은 요청 시각으로 둔다
+  const activityAt = (r: RoomView) => r.lastMessage?.createdAt ?? r.realRequestedAt ?? r.createdAt;
+  const sorted = [...rooms].sort((a, b) => activityAt(b) - activityAt(a));
   const orderKey = sorted.map((r) => r.id).join(',');
 
   // 목록이 뷰포트를 넘겨 스크롤이 필요한지 측정한다
@@ -314,7 +314,11 @@ export function ChatList({
           {sorted.map((r, index) => {
             const p = r.partner;
             const last = r.lastMessage;
-            const unread = Boolean(last && last.sender !== 'me' && last.createdAt > getLastRead(r.id));
+            // 받은 요청: 보이는 메시지가 하나도 없어도 요청 시각으로 안 읽음을 띄운다
+            const requestAt = r.mode === 'persona' && r.role === 'partner' ? (r.realRequestedAt ?? r.createdAt) : 0;
+            const unread =
+              Boolean(last && last.sender !== 'me' && last.createdAt > getLastRead(r.id)) ||
+              (requestAt > 0 && requestAt > getLastRead(r.id));
             return (
               <li
                 key={r.id}

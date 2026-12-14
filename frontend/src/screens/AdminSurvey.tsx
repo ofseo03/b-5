@@ -14,10 +14,10 @@ import {
 
 /**
  * 관리자 모드: 설문 결과 확인 (마이 → '관리자 모드').
- * 비밀번호(기본 0820)를 넣으면 결과 칸이 바로 뜬다. 비밀번호는 이 화면이 열려 있는 동안 메모리에만 두고
+ * 비밀번호를 넣으면 결과 칸이 바로 뜬다. 비밀번호는 이 화면이 열려 있는 동안 메모리에만 두고
  * 어디에도 저장하지 않으므로, 화면을 닫으면 다음에는 다시 입력해야 한다 (한 번만 보기).
  * - 서버 모드: 비밀번호를 서버가 확인한다 (로그인 + X-Admin-Password, 틀린 횟수 제한).
- * - 데모 모드: 비밀번호 해시와 비교한 뒤 이 기기에 저장된 설문 기록을 집계한다. '예시 데이터'는 가짜이며 그렇게 표시한다.
+ * - 데모 모드: 비밀번호 해시와 비교한 뒤 이 기기에 저장된 설문 기록을 집계한다. '예시 데이터'는 가짜이며 그렇게 표시한다 (데모 모드에만 있다).
  * 집계만 보여 주고 개별 응답이나 사용자 정보는 보이지 않는다.
  */
 
@@ -106,11 +106,19 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
   return (
     <main className="screen admin">
       <header className="admin__head">
-        <div>
-          <p className="admin__eyebrow">관리자 모드 · 연구용 설문</p>
-          <h1 className="admin__title">설문 결과</h1>
-          <p className="admin__lead">불확실성 감소 이론 A/B 실험. A는 토키 대화 없이 바로 실제 대화, B는 토키와 먼저 대화. 성별과 상관없이 같은 기준.</p>
-        </div>
+        {/* 잠긴 화면은 참가자 누구나 열 수 있으므로, 실험이 무엇을 비교하는지는 비밀번호를 넣은 뒤에만 보여 준다 */}
+        {password === null ? (
+          <div>
+            <p className="admin__eyebrow">관리자 모드</p>
+            <h1 className="admin__title">관리자 확인</h1>
+          </div>
+        ) : (
+          <div>
+            <p className="admin__eyebrow">관리자 모드 · 연구용 설문</p>
+            <h1 className="admin__title">설문 결과</h1>
+            <p className="admin__lead">불확실성 감소 이론 A/B 실험. A는 토키 대화 없이 바로 실제 대화, B는 토키와 먼저 대화. 성별과 상관없이 같은 기준.</p>
+          </div>
+        )}
         <button className="btn btn--ghost btn--sm" onClick={onExit}>
           닫기
         </button>
@@ -133,10 +141,14 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
             onChange={(e) => setDraft(e.target.value)}
             placeholder="비밀번호"
           />
-          <p className="field__help">결과는 이번 한 번만 보여요. 화면을 닫으면 다시 입력해야 해요.</p>
-          {error && <p className="field__help field__help--error">{error}</p>}
+          <p className="field__help">이번 한 번만 열려요. 화면을 닫으면 다시 입력해야 해요.</p>
+          {error && (
+            <p className="field__help field__help--error" role="alert">
+              {error}
+            </p>
+          )}
           <button className="btn btn--primary btn--block" type="submit" disabled={draft.trim().length < ADMIN_PASSWORD_MIN || checking}>
-            {checking ? '확인하는 중…' : '결과 보기'}
+            {checking ? '확인하는 중…' : '확인'}
           </button>
         </form>
       ) : (
@@ -156,20 +168,23 @@ export function AdminSurvey({ api, onExit }: { api: Api; onExit: () => void }) {
               ))}
             </div>
           </div>
-          {/* 예시 데이터 사용 켜기/끄기: 켜면 가짜 응답으로 만든 화면 확인용 집계를 보여 준다 */}
-          <button
-            type="button"
-            className={`admin-toggle${useSample ? ' is-on' : ''}`}
-            aria-pressed={useSample}
-            onClick={() => setUseSample((v) => !v)}
-          >
-            <span className="admin-toggle__track" aria-hidden="true">
-              <span className="admin-toggle__knob" />
-            </span>
-            <span className="admin-toggle__text">
-              예시 데이터 사용 <b>{useSample ? '켜짐' : '꺼짐'}</b>
-            </span>
-          </button>
+          {/* 예시 데이터 사용 켜기/끄기: 켜면 가짜 응답으로 만든 화면 확인용 집계를 보여 준다.
+              데모 모드에서만 둔다: 실제 응답이 쌓이는 서버 모드에서는 꾸민 결과가 실제 결과처럼 쓰이지 않게 숨긴다 */}
+          {!remote && (
+            <button
+              type="button"
+              className={`admin-toggle${useSample ? ' is-on' : ''}`}
+              aria-pressed={useSample}
+              onClick={() => setUseSample((v) => !v)}
+            >
+              <span className="admin-toggle__track" aria-hidden="true">
+                <span className="admin-toggle__knob" />
+              </span>
+              <span className="admin-toggle__text">
+                예시 데이터 사용 <b>{useSample ? '켜짐' : '꺼짐'}</b>
+              </span>
+            </button>
+          )}
 
           {useSample ? (
             <p className="admin__banner" role="note">

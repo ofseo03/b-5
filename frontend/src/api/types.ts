@@ -80,7 +80,9 @@ export interface RefineState {
 
 export type ApiEvent =
   | { type: 'message'; roomId: string; message: ChatMessage }
-  | { type: 'room'; roomId: string };
+  | { type: 'room'; roomId: string }
+  /** 실시간 연결이 끊겼다가 다시 이어졌다: 그사이 놓친 변화가 있을 수 있으니 보고 있는 화면을 다시 불러온다 */
+  | { type: 'sync' };
 
 export class ApiError extends Error {
   constructor(
@@ -161,7 +163,11 @@ export interface Api {
   resetPassed(): Promise<void>;
   listRooms(): Promise<RoomView[]>;
   getRoom(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
-  send(roomId: string, text: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
+  /**
+   * 메시지 보내기. phase: 보내는 사람이 보고 있던 단계.
+   * 그사이 상대가 수락해 실제 대화로 바뀌었으면 보내지 않고 409 phase_changed (토키에게 쓴 글이 실제 상대에게 가지 않게)
+   */
+  send(roomId: string, text: string, phase?: 'persona' | 'real'): Promise<{ room: RoomView; messages: ChatMessage[] }>;
   /** '대화하기': 실제 대화 요청. 상대가 수락해야 실제 대화가 시작된다 (가상 프로필 상대도 잠시 뒤 수락) */
   switchToReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
   /** 요청을 받은 사람(partner)이 수락한다 */
@@ -177,8 +183,9 @@ export interface Api {
   report(input: { targetId: string; roomId?: string; reason: ReportReason; detail?: string }): Promise<void>;
   /** 내가 차단한 사람 목록 */
   listBlocks(): Promise<BlockedProfile[]>;
-  /** 차단 풀기 (닫힌 대화방은 다시 열리지 않는다) */
+  /** 차단 풀기 (닫힌 대화방은 다시 열리지 않는다. 그 사람은 추천에 다시 나올 수 있다) */
   unblock(targetId: string): Promise<void>;
+  /** 탈퇴: 계정과 토키를 지우고 열려 있던 대화방을 모두 닫는다 (데모 모드는 이 기기의 기록을 모두 지운다) */
   deleteAll(): Promise<void>;
   subscribe(listener: (e: ApiEvent) => void): () => void;
 

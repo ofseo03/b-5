@@ -117,7 +117,7 @@ export const CHAT_PERSONA_STEPS: TourStep[] = [
     body: (
       <p>
         지금 대화하는 건 상대가 아니라 상대의 <b>AI 토키</b>예요. 실제 상대와 다를 수 있어요. &lsquo;대화하기&rsquo;를 누르기
-        전까지 이 대화는 나만 봐요.
+        전까지 이 대화는 상대에게 보이지 않아요. 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배워요.
       </p>
     ),
     target: 'chat-badge',
@@ -262,6 +262,13 @@ export const ME_STEPS: TourStep[] = [
     title: '사용법 다시 보기',
     body: <p>모든 화면의 가이드를 처음부터 다시 봐요. 누르면 둘러보기에서 연습 카드부터 다시 시작해요.</p>,
     target: 'me-guide',
+    optional: true,
+  },
+  {
+    id: 'logout',
+    title: '로그아웃',
+    body: <p>이 기기에서만 나가요. 계정과 토키, 대화방은 그대로 있어서 같은 닉네임과 비밀번호로 다시 들어올 수 있어요.</p>,
+    target: 'me-logout',
     optional: true,
   },
   {

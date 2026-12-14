@@ -87,40 +87,74 @@ describe('실시간 전달 (WebSocket)', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const port = (server.address() as AddressInfo).port;
 
+    // 한 번 Yes 했던 사람에게는 방이 닫힌 뒤 다시 방을 열 수 없으므로, 장면마다 다른 사람이 방을 연다
     const me = await onboard(app, '산책하는 수달');
+    const me2 = await onboard(app, '달리는 여우');
+    const me3 = await onboard(app, '노래하는 새');
     const other = await onboard(app, '책 읽는 곰');
     const a = await connect(port, me.token);
+    const a2 = await connect(port, me2.token);
+    const a3 = await connect(port, me3.token);
     const b = await connect(port, other.token);
     const roomEvents = (c: typeof a) => c.events.filter((e) => e.type === 'room').length;
-    const open = async () =>
-      (await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true })).body.room.id as string;
+    const open = async (who: typeof me) =>
+      (await request(app).post('/api/swipes').set(who.auth).send({ targetId: other.user.id, liked: true }).expect(201)).body.room.id as string;
 
     // 요청 전에 나가면: 상대는 그 방이 있는 줄도 모르므로 알리지 않는다
-    let roomId = await open();
+    let roomId = await open(me);
     await request(app).post(`/api/rooms/${roomId}/leave`).set(me.auth).expect(204);
     await tick();
     expect(roomEvents(b)).toBe(0);
 
     // 요청을 받은 사람이 나가면: 기다리던 요청자에게 알린다
-    roomId = await open();
-    await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+    roomId = await open(me2);
+    await request(app).post(`/api/rooms/${roomId}/switch`).set(me2.auth).expect(200);
     await tick();
-    const before = roomEvents(a);
+    const before = roomEvents(a2);
     await request(app).post(`/api/rooms/${roomId}/leave`).set(other.auth).expect(204);
     await tick();
-    expect(roomEvents(a)).toBe(before + 1);
-    await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(410);
+    expect(roomEvents(a2)).toBe(before + 1);
+    await request(app).get(`/api/rooms/${roomId}`).set(me2.auth).expect(410);
 
     // 요청을 받은 사람이 차단하면: 방이 닫히고 요청자에게 알린다
-    roomId = await open();
-    await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+    roomId = await open(me3);
+    await request(app).post(`/api/rooms/${roomId}/switch`).set(me3.auth).expect(200);
     await tick();
-    const beforeBlock = roomEvents(a);
-    await request(app).post('/api/blocks').set(other.auth).send({ targetId: me.user.id }).expect(204);
+    const beforeBlock = roomEvents(a3);
+    await request(app).post('/api/blocks').set(other.auth).send({ targetId: me3.user.id }).expect(204);
     await tick();
-    expect(roomEvents(a)).toBe(beforeBlock + 1);
+    expect(roomEvents(a3)).toBe(beforeBlock + 1);
 
+    a2.ws.close();
+    a3.ws.close();
     a.ws.close();
+    b.ws.close();
+  });
+
+  it('탈퇴하면 대화 중이던 상대에게 방이 닫혔다고 알리고, 탈퇴한 계정의 연결은 끊는다', async () => {
+    const signer = new TokenSigner('test');
+    const service = new BFiveService(new MemoryStore(), new MockPersonaEngine(), makeCardWriter(), { mockReplyDelayMs: 0 });
+    const app = createApp(service, signer);
+    server = createServer(app);
+    rt = attachRealtime(server, service, signer);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+
+    const me = await onboard(app, '산책하는 수달');
+    const other = await onboard(app, '책 읽는 곰');
+    const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
+    await request(app).post(`/api/rooms/${body.room.id}/switch`).set(me.auth).expect(200);
+    await request(app).post(`/api/rooms/${body.room.id}/accept`).set(other.auth).expect(200);
+
+    const a = await connect(port, me.token);
+    const b = await connect(port, other.token);
+    const closedA = new Promise<number>((resolve) => a.ws.on('close', (code) => resolve(code)));
+    await request(app).delete('/api/me').set(me.auth).expect(204);
+    await tick();
+    // 상대: 방 알림을 받고, 그 방은 닫힌 방(410)으로 보인다
+    expect(b.events.filter((e) => e.type === 'room').length).toBe(1);
+    await request(app).get(`/api/rooms/${body.room.id}`).set(other.auth).expect(410);
+    expect(await closedA).toBe(4401);
     b.ws.close();
   });
 

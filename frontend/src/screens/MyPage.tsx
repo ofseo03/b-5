@@ -31,6 +31,7 @@ export function MyPage({
   introApi,
   onBack,
   onReset,
+  onLogout,
   onAdmin,
   onReplayGuide,
   loadBlocks,
@@ -53,7 +54,10 @@ export function MyPage({
   introApi: Pick<Api, 'mode' | 'getIntro' | 'suggestIntros' | 'setIntro'>;
   /** 아래로 스와이프하면 둘러보기로 돌아간다 */
   onBack: () => void;
-  onReset: () => void;
+  /** 탈퇴. 실패하면 오류를 던진다 (시트에 그대로 보여 준다) */
+  onReset: () => Promise<void>;
+  /** 로그아웃: 이 기기에서만 나간다 (계정은 그대로) */
+  onLogout: () => void;
   /** 관리자 모드 열기 (비밀번호를 넣어야 설문 결과가 보인다) */
   onAdmin: () => void;
   /** 사용법 가이드를 처음부터 다시 본다 (둘러보기로 이동해 연습 카드부터) */
@@ -62,6 +66,19 @@ export function MyPage({
   /** 처음 들어올 때 한 번: 내 카드 화면 사용법 */
   const [showGuide, setShowGuide] = useState(() => shouldShowGuide('me'));
   const [confirm, setConfirm] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [logoutOpen, setLogoutOpen] = useState(false);
+
+  /** 탈퇴: 두 번 눌러도 한 번만 보내고, 처리 중에는 시트를 닫지 못하게 한다 */
+  const submitReset = () => {
+    if (resetBusy) return;
+    setResetBusy(true);
+    setResetError(null);
+    onReset()
+      .catch((err: unknown) => setResetError(err instanceof Error ? err.message : '탈퇴하지 못했어요. 잠시 뒤 다시 해 주세요.'))
+      .finally(() => setResetBusy(false));
+  };
   const [themePref, setThemePrefState] = useState<ThemePref>(() => getThemePref());
   useEffect(() => {
     const sync = () => setThemePrefState(getThemePref());
@@ -110,6 +127,8 @@ export function MyPage({
         maxLength={64}
         value={pw[key]}
         autoComplete={autoComplete}
+        // 아이폰 '강력한 암호'가 숫자만 만들도록 (가입 화면과 같은 규칙)
+        {...(autoComplete === 'new-password' ? { passwordrules: 'required: digit; allowed: digit; minlength: 6;' } : {})}
         onChange={(e) => {
           setPwError(null);
           setPw((p) => ({ ...p, [key]: e.target.value.replace(/\D/g, '') }));
@@ -140,6 +159,49 @@ export function MyPage({
   const [snapping, setSnapping] = useState(false);
   const gestureRef = useRef<GestureTrack | null>(null);
   const suppressClickRef = useRef(false);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  /** 내용이 화면보다 길어 스크롤이 필요한지 (작은 휴대폰). 대화방 목록과 같은 방식 */
+  const [scrollable, setScrollable] = useState(false);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+    const measure = () => {
+      const totalH = Math.max(el.scrollHeight, document.documentElement.scrollHeight);
+      setScrollable(totalH > window.innerHeight + 2);
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+
+  // 스크롤되는 화면에서는 맨 위에서 아래로 당길 때만 브라우저 스크롤 대신 '둘러보기로 돌아가기'를 우선한다
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || !scrollable) return;
+    let startY = 0;
+    let startedAtTop = false;
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      startY = e.touches[0].clientY;
+      startedAtTop = window.scrollY <= 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      if (startedAtTop && e.touches[0].clientY > startY + 4 && e.cancelable) e.preventDefault();
+    };
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [scrollable]);
 
   /** 아래로 드래그: 화면이 아래로 밀리며 위쪽에서 둘러보기가 점점 드러난다 */
   const revealPx = dy > 24 ? rubberBand(dy, REVEAL_MAX) : 0;
@@ -149,9 +211,17 @@ export function MyPage({
 
   return (
     <section
-      className="tab-body tab-body--center tab-body--vnav"
+      ref={sectionRef}
+      // 내용이 화면보다 길면 손가락 스크롤을 브라우저에 맡긴다 (늘 막아 두면 작은 휴대폰에서 아래 버튼에 닿지 못한다)
+      className={`tab-body tab-body--center${scrollable ? '' : ' tab-body--vnav'}`}
       onPointerDown={(e) => {
         if (!e.isPrimary || gestureRef.current !== null) return;
+        // 시트·사용법 안내 위에서 시작한 끌기는 화면 넘기기로 보지 않는다 (시트를 끌어 닫을 때 내 카드까지 닫히지 않게).
+        // 포털로 띄운 안내·시트도 React 이벤트는 여기로 올라오므로 실제 DOM 위치로 가린다
+        const target = e.target as Element;
+        if (!e.currentTarget.contains(target) || target.closest('.sheet-backdrop')) return;
+        // 스크롤되는 화면에서는 맨 위에 있을 때만 아래로 당겨 돌아간다
+        if (scrollable && window.scrollY > 0) return;
         setSnapping(false);
         gestureRef.current = beginGesture(e);
         setDy(0);
@@ -287,8 +357,19 @@ export function MyPage({
               비밀번호 바꾸기
             </button>
           )}
-          <button className="btn btn--danger-ghost btn--block" onClick={() => setConfirm(true)}>
-            모든 데이터 지우고 처음부터
+          {accounts && (
+            <button className="btn btn--ghost btn--block" data-tour="me-logout" onClick={() => setLogoutOpen(true)}>
+              로그아웃
+            </button>
+          )}
+          <button
+            className="btn btn--danger-ghost btn--block"
+            onClick={() => {
+              setResetError(null);
+              setConfirm(true);
+            }}
+          >
+            {accounts ? '탈퇴하기' : '모든 데이터 지우고 처음부터'}
           </button>
           {/* 관리자 모드: 설문 결과 확인 (비밀번호 필요) */}
           <button className="link-btn admin-entry" onClick={onAdmin}>
@@ -325,7 +406,7 @@ export function MyPage({
         {blocks && blocks.length > 0 && (
           <>
             <p className="muted small">
-              차단을 풀면 다시 추천에 나올 수 있어요. 이미 닫힌 대화방은 다시 열리지 않아요. 상대에게는 알리지 않아요.
+              차단을 풀면 그 사람이 다시 추천에 나올 수 있어요. 이미 닫힌 대화방은 다시 열리지 않아요. 상대에게는 알리지 않아요.
             </p>
             <ul className="blocked-list">
               {blocks.map((b) => (
@@ -344,7 +425,7 @@ export function MyPage({
           </>
         )}
         {blocksError && <Notice tone="warn">{blocksError}</Notice>}
-        <button className="btn btn--primary btn--block" onClick={() => setBlocksOpen(false)}>
+        <button className="btn btn--ghost btn--block" onClick={() => setBlocksOpen(false)}>
           닫기
         </button>
       </Sheet>
@@ -382,13 +463,42 @@ export function MyPage({
         )}
       </Sheet>
 
-      <Sheet open={confirm} title="모든 데이터를 지울까요?" onClose={() => setConfirm(false)}>
-        <p>닉네임, 토키 카드, 스와이프 기록, 모든 대화방이 삭제돼요.</p>
+      <Sheet open={logoutOpen} title="로그아웃할까요?" onClose={() => setLogoutOpen(false)}>
+        <p>이 기기에서만 로그아웃돼요. 계정과 토키, 대화방은 그대로 있고 같은 닉네임과 비밀번호로 다시 들어올 수 있어요.</p>
         <div className="bottom-actions bottom-actions--stack">
-          <button className="btn btn--danger btn--block" onClick={onReset}>
-            모두 지우기
+          <button className="btn btn--primary btn--block" onClick={onLogout}>
+            로그아웃
           </button>
-          <button className="btn btn--ghost btn--block" onClick={() => setConfirm(false)}>
+          <button className="btn btn--ghost btn--block" onClick={() => setLogoutOpen(false)}>
+            취소
+          </button>
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={confirm}
+        title={accounts ? '탈퇴할까요?' : '모든 데이터를 지울까요?'}
+        onClose={() => {
+          // 처리 중에는 닫지 않는다 (닫고 앱을 쓰다가 갑자기 첫 화면으로 튕기지 않게)
+          if (!resetBusy) setConfirm(false);
+        }}
+      >
+        {accounts ? (
+          <ul className="plain-list">
+            <li>계정과 토키 카드, 넘긴 기록이 지워지고 다시 로그인할 수 없어요.</li>
+            <li>열려 있던 대화방은 모두 닫히고, 상대에게는 방이 닫힌 것으로 보여요.</li>
+            <li>이미 주고받은 대화와 설문 응답은 서버 기록에 남아요. 앱에서는 다시 볼 수 없어요.</li>
+            <li>되돌릴 수 없어요.</li>
+          </ul>
+        ) : (
+          <p>이 기기에 저장된 닉네임, 토키 카드, 넘긴 기록, 모든 대화방이 지워져요. 되돌릴 수 없어요.</p>
+        )}
+        {resetError && <Notice tone="warn">{resetError}</Notice>}
+        <div className="bottom-actions bottom-actions--stack">
+          <button className="btn btn--danger btn--block" onClick={submitReset} disabled={resetBusy}>
+            {resetBusy ? '지우는 중…' : accounts ? '탈퇴하기' : '모두 지우기'}
+          </button>
+          <button className="btn btn--ghost btn--block" onClick={() => setConfirm(false)} disabled={resetBusy}>
             취소
           </button>
         </div>

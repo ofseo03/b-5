@@ -61,8 +61,10 @@ export class PgStore implements Store {
     return rows[0] ? toUser(rows[0]) : null;
   }
 
+  // 탈퇴 규칙은 DB 함수 delete_account가 한 트랜잭션으로 처리한다 (마이그레이션 021)
   async deleteUser(id: string) {
-    await this.q('DELETE FROM users WHERE id = $1 AND NOT is_mock', [id]);
+    const { rows } = await this.q('SELECT * FROM delete_account($1)', [id]);
+    return rows.map(toRoom);
   }
 
   // 온보딩 진행 상태: onboarding_drafts (마이그레이션 003). 서버가 다시 시작돼도 이어서 답할 수 있다.
@@ -268,6 +270,11 @@ export class PgStore implements Store {
     );
   }
 
+  async getSwipe(swiperId: string, targetId: string) {
+    const { rows } = await this.q<{ liked: boolean }>('SELECT liked FROM swipes WHERE swiper_id = $1 AND target_id = $2', [swiperId, targetId]);
+    return rows[0]?.liked ?? null;
+  }
+
   async getDailySwipes(userId: string, day: string) {
     const { rows } = await this.q<{ count: number }>('SELECT count FROM daily_swipes WHERE user_id = $1 AND day = $2', [userId, day]);
     return rows[0]?.count ?? 0;
@@ -288,10 +295,7 @@ export class PgStore implements Store {
   }
 
   async createRoom(initiatorId: string, partnerId: string) {
-    const { rows } = await this.q('INSERT INTO chat_rooms (initiator_id, partner_id) VALUES ($1, $2) RETURNING *', [
-      initiatorId,
-      partnerId,
-    ]);
+    const { rows } = await this.q('INSERT INTO chat_rooms (initiator_id, partner_id) VALUES ($1, $2) RETURNING *', [initiatorId, partnerId]);
     return toRoom(rows[0]);
   }
 
@@ -373,7 +377,12 @@ export class PgStore implements Store {
   }
 
   async unblock(blockerId: string, blockedId: string) {
-    await this.q('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [blockerId, blockedId]);
+    // 차단을 실제로 풀었을 때만, 그 사람에게 남긴 스와이프도 지운다 (다시 추천에 나올 수 있게)
+    await this.q(
+      `WITH gone AS (DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2 RETURNING blocked_id)
+       DELETE FROM swipes s USING gone WHERE s.swiper_id = $1 AND s.target_id = gone.blocked_id`,
+      [blockerId, blockedId],
+    );
   }
 
   async isBlocked(a: string, b: string) {

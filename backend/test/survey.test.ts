@@ -323,6 +323,26 @@ describe.each(stores)('설문 API (%s store)', (_name, makeStore, reset) => {
     expect((await status(m.auth, second)).body.group).toBe('A');
   });
 
+  it('탈퇴해도 설문 응답과 매칭 순번은 그대로다', async () => {
+    const owner = await onboard(app, '받는 곰', 'female');
+    const b = await member('세번 수달');
+    const first = (await yes(b.auth, owner.user.id)).body.room.id as string;
+    await answer(b.auth, first, { phase: 'pre', q1: 2, q2: 4 }).expect(201);
+    await yes(b.auth, FEMALE_MOCKS[0]);
+    await yes(b.auth, FEMALE_MOCKS[1]);
+
+    // 첫 상대가 탈퇴한다: 응답은 남고, 방이 남아 있으니 네 번째 매칭은 여전히 설문 대상이 아니다
+    await request(app).delete('/api/me').set(owner.auth).expect(204);
+    expect((await store.listSurveyResponses(null)).map((r) => r.matchId)).toEqual([first]);
+    const fourth = (await yes(b.auth, FEMALE_MOCKS[2])).body.room.id as string;
+    expect((await status(b.auth, fourth)).body).toMatchObject({ eligible: false, due: [] });
+
+    // 응답한 사람이 탈퇴해도 응답은 남는다 (집계에 그대로 들어간다)
+    await request(app).delete('/api/me').set(b.auth).expect(204);
+    expect((await store.listSurveyResponses(null)).map((r) => r.matchId)).toEqual([first]);
+    expect((await store.listMatchMessageCounts(null)).length).toBe(4);
+  });
+
   it('설문은 처음 3번의 매칭에서만 (나간 방도 센다)', async () => {
     const m = await member('세번 수달');
     const rooms: string[] = [];

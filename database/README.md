@@ -41,7 +41,7 @@ erDiagram
 
 | 테이블 | 내용 |
 | --- | --- |
-| `users` | 닉네임(2~10자), 성별(`male`/`female`, 추천용 — 마이그레이션 `009`·`010`), 프로필 사진 경로 `photo`(가입할 때 고르는 사람 캐릭터 이미지 `/profiles/M01.webp`~`M30`·`F01`~`F30`, 성별과 같은 쪽만 — 마이그레이션 `015`·`016`), 동물 캐릭터 `animal`(사진이 없는 이전 가입자만, 새 가입자는 NULL — `016`), 가상 프로필 여부. 실명·연락처·위치 컬럼 없음 |
+| `users` | 닉네임(2~10자, 탈퇴하지 않은 사람끼리만 고유), 탈퇴 표시 `deleted_at`(마이그레이션 `021`), 성별(`male`/`female`, 추천용 — 마이그레이션 `009`·`010`), 프로필 사진 경로 `photo`(가입할 때 고르는 사람 캐릭터 이미지 `/profiles/M01.webp`~`M30`·`F01`~`F30`, 성별과 같은 쪽만 — 마이그레이션 `015`·`016`), 동물 캐릭터 `animal`(사진이 없는 이전 가입자만, 새 가입자는 NULL — `016`), 가상 프로필 여부. 실명·연락처·위치 컬럼 없음 |
 | `persona_answers` | 반구조화 가입 질문 답변 (선택지 + 자유 서술 200자). 꼬리 질문은 질문마다 1개 |
 | `personas` | 고정 형식 카드: 성격·말투·취미·가치관·하루. 취미·성격·가치관은 문장 목록(`text[]`), 말투·하루는 문장 하나. 섹션 한도는 글자 수로 세고 서버가 지킨다. DB는 성격이 한 문장 이상인지만 확인한다(마이그레이션 `014`). 상대에게 건넬 첫마디 `opener`(1~80자, 마이그레이션 `011`), 상태 메시지 `intro`(한 줄 1~60자, 마이그레이션 `018`), 위험·욕설 표현 표시 `flag_count`·`flagged_at`(마이그레이션 `012`), 가상 프로필의 페르소나 문서 원문 `persona_doc`(카드로 줄이기 전의 글, 시드의 `doc`만 채움 — 마이그레이션 `017`) |
 | `persona_refinements` | 카드 완성 뒤의 구체화 대화: 질문·답변(200자) 한 쌍이 1회, 어느 섹션에 덧붙였는지. 마이그레이션 `008` |
@@ -54,7 +54,7 @@ erDiagram
 | `moderation_flags` | 위험·욕설 표현으로 걸린 기록: 누가, 어느 방·메시지에서, 어디서(`message`/`opener`/`intro`), 어떤 분류로. 서버가 OpenAI Moderation API 결과를 넣는다. 마이그레이션 `012` |
 | `survey_responses` | 불확실성 감소 설문 응답: `user_id`, `match_id`(= 채팅방), `phase`(pre/post/followup), `q1`~`q4`(1~5, 단계에 없는 문항은 null, Q1은 원점수), `skipped`, `created_at`. 그룹은 저장하지 않고 매칭의 `chat_rooms.study_group`을 조인해서 본다. 마이그레이션 `017_uncertainty_survey`, `020` |
 | `chat_rooms.study_group` | 설문 실험 그룹: 그 매칭에서 한 행동으로 정해진다. `A` = 토키와 대화 없이 `request_real_chat()`(AI 대화 없음), `B` = 토키에게 먼저 말을 걺(`persona_turns` 0 → 1, AI 대화 있음), NULL = 아직 미정. 성별과 무관. `set_study_group` 트리거가 정하고 한 번 정해지면 바꿀 수 없다. 가입할 때 무작위로 정하던 `users."group"`과 응답에 복사하던 `survey_responses."group"`은 지웠다 (기존 방은 행동으로 채움). 마이그레이션 `020` |
-| `reports` | 신고 사유(정해진 6가지)·내용(300자)·처리 상태. 계정을 지워도 기록은 남는다. 마이그레이션 `004` |
+| `reports` | 신고 사유(정해진 6가지)·내용(300자)·처리 상태. 탈퇴해도 기록과 대상이 남는다. 마이그레이션 `004` |
 
 ## DB에서 강제하는 규칙
 
@@ -72,6 +72,7 @@ erDiagram
 | 위험·욕설 플래그가 생기면 그 사람의 토키에 표시 | `moderation_flags_mark_persona` 트리거 → `personas.flag_count` + 1, `flagged_at` |
 | 1:1만, 같은 두 사람 사이 열린 방 하나 | 컬럼 구조 + `chat_rooms_one_open_pair` 유니크 인덱스 |
 | 키워드 일치도(참고용) 순 추천 | `keyword_match_score()`, `recommend_profiles()` — 취미·가치관 항목이 똑같이 겹치는 수로 세는 예전(라벨) 방식. 서버는 이 점수를 쓰지 않고 카드 문장으로 직접 계산한다 (`backend/src/domain/matching.ts`) |
+| 탈퇴는 '삭제됨' 표시만: 본인 것(카드·답변·스와이프·내가 한 차단)만 지우고 열린 방을 닫는다. 상대와 나눈 대화방·메시지·설문 응답·신고·조정 플래그는 남는다 | `delete_account(user)` 함수 (닫은 방들을 돌려줌), `users.deleted_at`. 마이그레이션 `021` |
 | 차단하면 열린 방이 닫힌다 | `blocks_close_rooms` 트리거 |
 | 차단한 사이에는 새 방을 열 수 없고, 서로 추천에 나오지 않는다 | `chat_rooms_forbid_when_blocked` 트리거, `is_blocked()`, `recommend_profiles()` |
 | 설문 그룹은 매칭에서 한 행동으로 (대화 없이 요청 → A, 토키 대화 → B), 한 번 정해지면 그대로 | `set_study_group` 트리거 (`chat_rooms.study_group`). 마이그레이션 `020` |

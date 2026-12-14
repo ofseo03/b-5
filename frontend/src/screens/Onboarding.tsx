@@ -538,6 +538,8 @@ export function Onboarding({
               placeholder={`숫자 ${PASSWORD_MIN}자 이상`}
               onChange={(e) => setPassword(onlyDigits(e.target.value))}
               autoComplete="new-password"
+              // 아이폰이 '강력한 암호'를 채워 줄 때 숫자만 쓰게 한다 (영문이 섞인 암호를 넣으면 앱이 말없이 지워 저장된 암호와 어긋난다)
+              {...{ passwordrules: `required: digit; allowed: digit; minlength: ${PASSWORD_MIN};` }}
               aria-describedby="pw-rule"
             />
             {/* 글자 수는 보기 버튼 바로 왼쪽 */}

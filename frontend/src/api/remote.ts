@@ -17,6 +17,8 @@ import {
 } from './types';
 
 const TOKEN_KEY = 'b-five:token';
+/** 서버에 닿지 못했을 때 보여 주는 말 */
+export const NETWORK_ERROR_MESSAGE = '연결이 불안정해요. 인터넷을 확인하고 잠시 뒤 다시 해 주세요.';
 
 function readToken(): string | null {
   try {
@@ -42,21 +44,31 @@ export class RemoteApi implements Api {
   private listeners = new Set<(e: ApiEvent) => void>();
   private ws: WebSocket | null = null;
   private retry = 0;
+  /** 실시간 연결이 끊긴 적이 있는지 (다시 이어지면 화면을 새로 불러오게 알린다) */
+  private dropped = false;
+  /** 이 기기에서 비밀번호를 바꾸는 중 (서버가 예전 연결을 끊어도 로그아웃으로 보지 않는다) */
+  private rotating = false;
 
   constructor(private baseUrl: string) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
   }
 
   private async req<T>(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      method,
-      headers: {
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
-        ...extraHeaders,
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, {
+        method,
+        headers: {
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+          ...extraHeaders,
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      // 인터넷이 끊겼거나 서버에 닿지 못했다: 브라우저의 영어 오류 대신 우리 말로 알린다
+      throw new ApiError(0, 'network', NETWORK_ERROR_MESSAGE);
+    }
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -114,13 +126,18 @@ export class RemoteApi implements Api {
 
   async changePassword(currentPassword: string, newPassword: string) {
     // 다른 기기는 로그아웃되고, 지금 기기는 새 토큰으로 이어간다
-    const { token } = await this.req<{ token: string }>('PUT', '/api/me/password', { currentPassword, newPassword });
-    this.token = token;
-    writeToken(token);
-    const old = this.ws;
-    this.ws = null;
-    old?.close();
-    this.connect();
+    this.rotating = true;
+    try {
+      const { token } = await this.req<{ token: string }>('PUT', '/api/me/password', { currentPassword, newPassword });
+      this.token = token;
+      writeToken(token);
+      const old = this.ws;
+      this.ws = null;
+      old?.close();
+      this.connect();
+    } finally {
+      this.rotating = false;
+    }
   }
 
   async login(nickname: string, password: string): Promise<Session> {
@@ -168,8 +185,8 @@ export class RemoteApi implements Api {
     return this.req<{ room: RoomView; messages: ChatMessage[] }>('GET', `/api/rooms/${roomId}`);
   }
 
-  send(roomId: string, text: string) {
-    return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/messages`, { text });
+  send(roomId: string, text: string, phase?: 'persona' | 'real') {
+    return this.req<{ room: RoomView; messages: ChatMessage[] }>('POST', `/api/rooms/${roomId}/messages`, phase ? { text, phase } : { text });
   }
 
   switchToReal(roomId: string) {
@@ -249,6 +266,11 @@ export class RemoteApi implements Api {
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 0;
+      // 끊겼다가 다시 이어졌으면, 그사이 놓친 메시지·요청을 화면이 다시 불러오게 한다
+      if (this.dropped) {
+        this.dropped = false;
+        this.listeners.forEach((l) => l({ type: 'sync' }));
+      }
     };
     ws.onmessage = (ev) => {
       try {
@@ -262,7 +284,13 @@ export class RemoteApi implements Api {
       // 새 토큰으로 바꿔 연결한 뒤 닫힌 예전 연결은 무시한다
       if (this.ws !== ws) return;
       this.ws = null;
-      if (ev.code === 4401 || !this.token) return;
+      if (!this.token) return;
+      if (ev.code === 4401) {
+        // 서버가 이 로그인을 끊었다 (다른 기기에서 비밀번호 변경·탈퇴). 화면이 다시 불러오다 401을 받고 로그인 화면으로 간다
+        if (!this.rotating) this.listeners.forEach((l) => l({ type: 'sync' }));
+        return;
+      }
+      this.dropped = true;
       const delay = Math.min(30_000, 1000 * 2 ** this.retry++);
       setTimeout(() => this.connect(), delay);
     };
