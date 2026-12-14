@@ -1898,6 +1898,26 @@ p {
   padding: 1px 6px;
   margin-right: 6px;
 }
+/* 한 방에 토키 대화가 둘일 때(내가 상대 토키와 / 상대가 내 토키와) 어느 대화인지 알려 주는 구분선 */
+.thread-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--muted);
+  text-align: center;
+}
+.thread-divider::before,
+.thread-divider::after {
+  content: '';
+  flex: 1;
+  min-width: 12px;
+  height: 1px;
+  background: var(--line);
+}
 
 /* 내 카드 탭: 프로필 이미지 + 닉네임 */
 .my-profile {

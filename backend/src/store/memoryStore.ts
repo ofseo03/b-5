@@ -11,6 +11,7 @@ import {
   type Persona,
   type Recommendation,
   type Room,
+  type TokiThread,
   type User,
 } from '../domain/model.js';
 import { MAX_PERSONA_TURNS } from '../domain/personaChat.js';
@@ -26,7 +27,7 @@ import {
   type SurveyPhase,
   type SurveyResponse,
 } from '../domain/survey.js';
-import { canSee } from '../domain/visibility.js';
+import { canSee, tokiThreadOf } from '../domain/visibility.js';
 import { loadSeedProfiles, type SeedProfile } from './seedProfiles.js';
 import { TRANSITION_TEXT, type OnboardingDraft, type Store } from './store.js';
 
@@ -247,6 +248,7 @@ export class MemoryStore implements Store {
       partnerId,
       mode: 'persona',
       personaTurns: 0,
+      partnerPersonaTurns: 0,
       realRequestedAt: null,
       realStartedAt: null,
       closedAt: null,
@@ -289,15 +291,31 @@ export class MemoryStore implements Store {
     if (r.closedAt) throw new RuleError('room_closed', 'room is closed');
     const senderUserId = input.senderUserId ?? null;
     const audienceId = input.audienceId ?? null;
+    // DB 트리거 enforce_message_rules(022)와 같다: 토키 말에는 그 토키의 주인을 적는다 (적지 않으면 partner의 토키)
+    const personaUserId = input.senderType === 'persona' ? (input.personaUserId ?? r.partnerId) : null;
+    if (input.senderType !== 'persona' && input.personaUserId) throw new RuleError('invalid', 'only persona messages name a persona owner');
+    if (personaUserId && personaUserId !== r.initiatorId && personaUserId !== r.partnerId) {
+      throw new RuleError('invalid', 'the persona must belong to a room member (1:1 only)');
+    }
 
     if (input.phase === 'persona') {
       if (r.mode !== 'persona') throw new RuleError('persona_phase_over', 'persona phase is over for this room');
       if (input.senderType === 'user') {
-        if (senderUserId !== r.initiatorId) throw new RuleError('not_initiator', 'only the initiator talks to the persona');
-        if (r.personaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', `persona chat is limited to ${MAX_PERSONA_TURNS} turns`);
-        r.personaTurns += 1;
-        // DB 트리거 set_study_group과 같다: 토키에게 먼저 말을 걸면 B (이미 정해졌으면 그대로)
-        r.studyGroup = decideStudyGroup(r);
+        if (senderUserId === r.initiatorId) {
+          if (r.personaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', `persona chat is limited to ${MAX_PERSONA_TURNS} turns`);
+          r.personaTurns += 1;
+          // DB 트리거 set_study_group과 같다: 토키에게 먼저 말을 걸면 B (이미 정해졌으면 그대로)
+          r.studyGroup = decideStudyGroup(r);
+        } else if (senderUserId === r.partnerId) {
+          // 요청을 받은 사람은 요청한 사람의 토키와 대화할 수 있다 (횟수는 따로 세고, 설문 그룹에는 영향이 없다)
+          if (!r.realRequestedAt) throw new RuleError('not_initiator', 'only the initiator talks to the persona before a real chat request');
+          if (r.partnerPersonaTurns >= MAX_PERSONA_TURNS) throw new RuleError('persona_turn_limit', `persona chat is limited to ${MAX_PERSONA_TURNS} turns`);
+          r.partnerPersonaTurns += 1;
+        } else {
+          throw new RuleError('not_member', 'only the two members can talk (1:1 only)');
+        }
+      } else if (input.senderType === 'persona' && personaUserId === r.initiatorId && !r.realRequestedAt) {
+        throw new RuleError('invalid', 'the persona of the initiator speaks only after a real chat request');
       }
     } else {
       if (r.mode !== 'real') throw new RuleError('real_not_started', 'real chat has not started');
@@ -315,6 +333,7 @@ export class MemoryStore implements Store {
       roomId: r.id,
       senderType: input.senderType,
       senderUserId,
+      personaUserId,
       phase: input.phase,
       kind: input.kind ?? null,
       audienceId,
@@ -356,8 +375,10 @@ export class MemoryStore implements Store {
     return (this.messages.get(roomId) ?? []).filter((m) => canSee(r, m, viewerId)).map((m) => ({ ...m }));
   }
 
-  async personaHistory(roomId: string) {
-    return (this.messages.get(roomId) ?? []).filter((m) => m.phase === 'persona' && m.senderType !== 'system');
+  async personaHistory(roomId: string, thread: TokiThread) {
+    const r = this.rooms.get(roomId);
+    if (!r) return [];
+    return (this.messages.get(roomId) ?? []).filter((m) => tokiThreadOf(r, m) === thread).map((m) => ({ ...m }));
   }
 
   async block(blockerId: string, blockedId: string) {

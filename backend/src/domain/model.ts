@@ -32,7 +32,10 @@ export interface Room {
   initiatorId: string;
   partnerId: string;
   mode: 'persona' | 'real';
+  /** initiator가 partner의 AI 토키에게 보낸 메시지 수 (최대 MAX_PERSONA_TURNS) */
   personaTurns: number;
+  /** partner가 initiator의 AI 토키에게 보낸 메시지 수 (요청받은 뒤부터, 최대 MAX_PERSONA_TURNS. 따로 센다) */
+  partnerPersonaTurns: number;
   /** initiator가 실제 대화를 요청한 시각. partner가 수락하면 실제 대화가 시작된다 */
   realRequestedAt: Date | null;
   realStartedAt: Date | null;
@@ -50,6 +53,8 @@ export interface Message {
   roomId: string;
   senderType: 'user' | 'persona' | 'system';
   senderUserId: string | null;
+  /** 토키가 한 말이면 그 토키의 주인 (방의 두 사람 중 하나). 토키 말이 아니면 null */
+  personaUserId: string | null;
   phase: 'persona' | 'real';
   kind: 'notice' | 'role' | 'transition' | null;
   /** 이 사람에게만 보이는 안내. null이면 공개 규칙을 따른다 */
@@ -58,11 +63,20 @@ export interface Message {
   createdAt: Date;
 }
 
-export type NewMessage = Omit<Message, 'id' | 'createdAt' | 'kind' | 'audienceId' | 'senderUserId'> & {
+export type NewMessage = Omit<Message, 'id' | 'createdAt' | 'kind' | 'audienceId' | 'senderUserId' | 'personaUserId'> & {
   kind?: Message['kind'];
   audienceId?: string | null;
   senderUserId?: string | null;
+  /** 토키 말(senderType 'persona')에만: 그 토키의 주인. 적지 않으면 방의 partner의 토키 */
+  personaUserId?: string | null;
 };
+
+/**
+ * 한 방의 토키 대화 둘 (각자 상대의 AI 토키와 나눈 대화).
+ *  - initiator: initiator ↔ partner의 토키 (Yes를 누르면 시작)
+ *  - partner  : partner ↔ initiator의 토키 (실제 대화를 요청받은 뒤부터)
+ */
+export type TokiThread = 'initiator' | 'partner';
 
 export interface Recommendation {
   user: User;

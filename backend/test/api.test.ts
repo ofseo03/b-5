@@ -594,11 +594,14 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       expect(pending.body.items).toMatchObject([{ id: roomId, role: 'partner', mode: 'persona' }]);
       const peek = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
       expect(peek.body.room).toMatchObject({ role: 'partner', mode: 'persona' });
-      expect(peek.body.messages.map((m: { sender: string }) => m.sender)).toEqual(['persona', 'partner', 'persona', 'partner', 'persona']);
+      // 그 뒤에는 요청을 받은 사람에게만 보이는 안내와, 요청한 사람의 AI 토키가 건네는 첫마디가 온다
+      expect(peek.body.messages.map((m: { sender: string }) => m.sender)).toEqual(['persona', 'partner', 'persona', 'partner', 'persona', 'system', 'persona']);
       expect(peek.body.messages[1].text).toBe('요즘 어떤 영화 보세요?');
-      expect(peek.body.messages.some((m: { ownerOnly: boolean }) => m.ownerOnly)).toBe(false);
+      // 요청한 사람만 보던 안내는 여전히 보이지 않고, 내게만 띄운 안내는 하나뿐이다
+      expect(peek.body.messages.filter((m: { ownerOnly: boolean }) => m.ownerOnly).map((m: { text: string }) => m.text)).toEqual([
+        expect.stringContaining('요청한 상대의 AI 토키와 이야기해 볼 수 있어요'),
+      ]);
       expect(pending.body.items[0].lastMessage).toMatchObject({ sender: 'persona' });
-      await send(other.auth, roomId, '수락 전에 끼어들기').expect(403);
       // 요청 중에도 initiator는 토키와 계속 대화할 수 있고, 그 대화도 상대에게 보인다
       await send(me.auth, roomId, '요청 보낸 뒤 한마디').expect(201);
       const again = await request(app).get(`/api/rooms/${roomId}`).set(other.auth).expect(200);
@@ -613,7 +616,7 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       const texts = seen.body.messages.map((m: { text: string }) => m.text);
       expect(texts).toContain('요즘 어떤 영화 보세요?');
       expect(texts).toContain('주말엔 카페 가요');
-      expect(seen.body.messages.some((m: { ownerOnly: boolean }) => m.ownerOnly)).toBe(false);
+      expect(seen.body.messages.filter((m: { ownerOnly: boolean }) => m.ownerOnly)).toHaveLength(1);
       expect(seen.body.messages.at(-1).kind).toBe('transition');
       // 상대 입장에서 내가 보낸 말은 partner, 토키 답은 persona
       expect(seen.body.messages.find((m: { text: string }) => m.text === '주말엔 카페 가요').sender).toBe('partner');
@@ -621,6 +624,145 @@ describe.each(stores)('API (%s store)', (_name, makeStore, reset) => {
       await send(other.auth, roomId, '안녕하세요!').expect(201);
       const mine = await request(app).get(`/api/rooms/${roomId}`).set(me.auth).expect(200);
       expect(mine.body.messages.at(-1)).toMatchObject({ sender: 'partner', text: '안녕하세요!', phase: 'real' });
+    });
+
+    describe('요청을 받은 사람도 요청한 사람의 AI 토키와 대화한다', () => {
+      type Msg = { sender: string; personaOf?: string; text: string; ownerOnly: boolean; phase: string };
+      /** 요청한 사람이 써 둔 토키 첫마디 */
+      const OPENER = '산책 좋아하세요? 저는 한강을 자주 걸어요';
+      async function requested(turnsBefore = 1) {
+        const me = await onboard(app, '산책하는 수달');
+        const other = await onboard(app, '책 읽는 곰');
+        await request(app).put('/api/me/opener').set(me.auth).send({ text: OPENER }).expect(200);
+        const { body } = await request(app).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
+        const roomId = body.room.id as string;
+        for (let i = 0; i < turnsBefore; i++) await send(me.auth, roomId, `요청 전 한마디 ${i}`).expect(201);
+        await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+        return { me, other, roomId };
+      }
+      const view = async (auth: object, roomId: string) => (await request(app).get(`/api/rooms/${roomId}`).set(auth).expect(200)).body as { room: Record<string, unknown>; messages: Msg[] };
+
+      it('요청하면 요청한 사람의 토키가 그 사람의 첫마디로 먼저 말을 걸고, 받은 사람은 그 토키와 대화한다', async () => {
+        const { me, other, roomId } = await requested();
+        const before = await view(other.auth, roomId);
+        // 요청한 사람의 토키(personaOf: partner)가 요청한 사람이 써 둔 첫마디로 말을 건다. 앞의 토키 대화는 내 토키(personaOf: me)가 한 말
+        expect(before.messages.at(-1)).toMatchObject({ sender: 'persona', personaOf: 'partner', text: OPENER, phase: 'persona' });
+        expect(before.messages[0]).toMatchObject({ sender: 'persona', personaOf: 'me' });
+        expect(before.room).toMatchObject({ mode: 'persona', personaTurns: 1, partnerPersonaTurns: 0, maxPersonaTurns: 8 });
+
+        const sent = await send(other.auth, roomId, '저도 산책 좋아해요').expect(201);
+        expect(sent.body.messages.map((m: Msg) => [m.sender, m.personaOf, m.phase])).toEqual([
+          ['me', undefined, 'persona'],
+          ['persona', 'partner', 'persona'],
+        ]);
+        // 횟수는 따로 센다: 요청한 사람의 횟수는 그대로
+        expect(sent.body.room).toMatchObject({ mode: 'persona', personaTurns: 1, partnerPersonaTurns: 1 });
+
+        // 다시 눌러도 안내와 첫마디가 또 들어가지 않는다
+        await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+        const after = await view(other.auth, roomId);
+        expect(after.messages.filter((m) => m.text === OPENER && m.personaOf === 'partner')).toHaveLength(1);
+        expect(after.messages.filter((m) => m.ownerOnly)).toHaveLength(1);
+      });
+
+      it('받은 사람의 토키 대화는 수락하기 전까지 요청한 사람에게 보이지 않고, 수락하면 둘 다 볼 수 있다', async () => {
+        const { me, other, roomId } = await requested();
+        await send(other.auth, roomId, '저도 산책 좋아해요').expect(201);
+
+        const hidden = await view(me.auth, roomId);
+        expect(hidden.messages.map((m) => m.text)).not.toContain('저도 산책 좋아해요');
+        // 요청한 사람에게는 자기 토키가 한 말도, 상대가 몇 번 말했는지도 보이지 않는다
+        expect(hidden.messages.some((m) => m.personaOf === 'me')).toBe(false);
+        expect(hidden.room).toMatchObject({ personaTurns: 1, partnerPersonaTurns: 0 });
+        const list = await request(app).get('/api/rooms').set(me.auth).expect(200);
+        expect(list.body.items[0]).toMatchObject({ partnerPersonaTurns: 0 });
+        expect(list.body.items[0].lastMessage.personaOf).toBe('partner');
+        // 받은 사람에게만 띄운 안내는 요청한 사람에게 보이지 않는다
+        expect(hidden.messages.some((m) => m.text.includes('요청한 상대의 AI 토키'))).toBe(false);
+
+        // 요청한 사람은 수락을 기다리며 상대의 토키와 계속 대화할 수 있고, 두 대화는 섞이지 않는다
+        const mine = await send(me.auth, roomId, '기다리는 동안 한마디').expect(201);
+        expect(mine.body.messages.map((m: Msg) => [m.sender, m.personaOf])).toEqual([['me', undefined], ['persona', 'partner']]);
+        expect(mine.body.room).toMatchObject({ personaTurns: 2, partnerPersonaTurns: 0 });
+
+        await request(app).post(`/api/rooms/${roomId}/accept`).set(other.auth).expect(200);
+        const shown = await view(me.auth, roomId);
+        expect(shown.room).toMatchObject({ mode: 'real', personaTurns: 2, partnerPersonaTurns: 1 });
+        // 수락한 뒤에는 상대가 내 토키와 나눈 대화가 보인다: 상대의 말은 partner, 내 토키의 답은 personaOf: me
+        expect(shown.messages.find((m) => m.text === '저도 산책 좋아해요')).toMatchObject({ sender: 'partner', phase: 'persona' });
+        expect(shown.messages.filter((m) => m.personaOf === 'me').map((m) => m.text)).toContain(OPENER);
+        // 받은 사람에게만 띄운 안내는 수락한 뒤에도 요청한 사람에게 보이지 않는다
+        expect(shown.messages.some((m) => m.text.includes('요청한 상대의 AI 토키'))).toBe(false);
+      });
+
+      it('받은 사람도 최대 8회, 한 번에 100자까지 (요청한 사람의 횟수와 따로 센다)', async () => {
+        const { me, other, roomId } = await requested(8);
+        const tooLong = await send(other.auth, roomId, '가'.repeat(101)).expect(422);
+        expect(tooLong.body.error.message).toContain('100자');
+        for (let i = 0; i < 8; i++) {
+          const res = await send(other.auth, roomId, `안녕하세요 ${i}`).expect(201);
+          expect(res.body.messages.map((m: Msg) => m.sender)).toEqual(i === 7 ? ['me', 'persona', 'system'] : ['me', 'persona']);
+          expect(res.body.room).toMatchObject({ personaTurns: 8, partnerPersonaTurns: i + 1 });
+          if (i === 7) expect(res.body.messages[2]).toMatchObject({ ownerOnly: true, text: expect.stringContaining('수락하면 실제 상대와 이어가고') });
+        }
+        const over = await send(other.auth, roomId, '아홉 번째').expect(409);
+        expect(over.body.error.code).toBe('persona_turn_limit');
+        expect(over.body.error.message).toContain('수락하면');
+        // 요청한 사람도 이미 8회를 다 썼다
+        expect((await send(me.auth, roomId, '아홉 번째').expect(409)).body.error.code).toBe('persona_turn_limit');
+        // 다 쓴 뒤에도 수락할 수 있다
+        await request(app).post(`/api/rooms/${roomId}/accept`).set(other.auth).expect(200);
+      });
+
+      it('토키에게는 그 대화의 기록만 넘긴다 (두 사람의 토키 대화가 섞이지 않는다)', async () => {
+        const seen: PersonaReplyInput[] = [];
+        const engine: PersonaEngine = {
+          name: 'spy',
+          async reply(input) {
+            seen.push(input);
+            return '그렇군요!';
+          },
+        };
+        const spyApp = createApp(new BFiveService(store, engine, makeCardWriter(), { mockReplyDelayMs: 0 }), new TokenSigner('test-secret'));
+        const me = await onboard(spyApp, '산책하는 수달');
+        const other = await onboard(spyApp, '책 읽는 곰');
+        await request(spyApp).put('/api/me/opener').set(me.auth).send({ text: OPENER }).expect(200);
+        const { body } = await request(spyApp).post('/api/swipes').set(me.auth).send({ targetId: other.user.id, liked: true }).expect(201);
+        const roomId = body.room.id as string;
+        const say = (auth: object, text: string) => request(spyApp).post(`/api/rooms/${roomId}/messages`).set(auth).send({ text }).expect(201);
+        await say(me.auth, '요청한 사람의 말');
+        await request(spyApp).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+        await say(other.auth, '받은 사람의 첫 말');
+        await say(me.auth, '요청한 사람의 둘째 말');
+        await say(other.auth, '받은 사람의 둘째 말');
+
+        const [first, second, mine, last] = seen;
+        expect(first).toMatchObject({ requested: false, turn: 0 });
+        // 받은 사람의 대화: 요청한 사람의 토키(카드)가 답하고, 요청한 사람의 첫마디로 시작한 기록만 본다
+        expect(second).toMatchObject({ requested: true, turn: 0, userText: '받은 사람의 첫 말' });
+        expect(second.profile.nickname).toBe('산책하는 수달');
+        expect(second.history).toEqual([{ from: 'persona', text: OPENER }]);
+        expect(last).toMatchObject({ requested: true, turn: 1 });
+        expect(last.history.map((t) => t.text)).toEqual([OPENER, '받은 사람의 첫 말', '그렇군요!']);
+        // 요청한 사람의 대화에는 받은 사람의 말이 들어가지 않는다
+        expect(mine).toMatchObject({ requested: false, turn: 1 });
+        expect(mine.profile.nickname).toBe('책 읽는 곰');
+        expect(mine.history.map((t) => t.text)).not.toContain('받은 사람의 첫 말');
+      });
+
+      it('설문 실험 그룹은 요청한 사람의 행동으로만 정해진다 (받은 사람이 토키와 대화해도 A는 A)', async () => {
+        const { other, roomId } = await requested(0);
+        await send(other.auth, roomId, '저도 산책 좋아해요').expect(201);
+        const room = (await store.getRoom(roomId))!;
+        expect(room).toMatchObject({ studyGroup: 'A', personaTurns: 0, partnerPersonaTurns: 1 });
+      });
+
+      it('가상 프로필에게 보낸 요청에는 안내도 첫마디도 넣지 않는다', async () => {
+        const { me, roomId } = await openRoom();
+        const sw = await request(app).post(`/api/rooms/${roomId}/switch`).set(me.auth).expect(200);
+        expect(sw.body.messages.some((m: Msg) => m.personaOf === 'me')).toBe(false);
+        expect((await store.personaHistory(roomId, 'partner'))).toEqual([]);
+      });
     });
 
     it('요청 규칙: initiator만 요청, partner만 수락·거절, 요청 없이는 수락 불가', async () => {

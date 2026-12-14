@@ -2,7 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { MOCK_PROFILES } from '../../data/mockProfiles';
 import { QUESTIONS } from '../../data/questions';
 import type { Answer } from '../../types';
-import { addMessages, canTalkToPersona, createRoom, makeMessage, requestRealChat, startRealChat, visibleMessages } from '../chatRoom';
+import {
+  addMessages,
+  canTalkToPersona,
+  createRoom,
+  isMyToki,
+  makeMessage,
+  requestRealChat,
+  startRealChat,
+  tokiSideOf,
+  tokiThreadOf,
+  visibleMessages,
+} from '../chatRoom';
 import { isSentence } from '../josa';
 import { buildIdf, keywordMatch, rankProfiles } from '../matching';
 import { buildPersona } from '../persona';
@@ -163,6 +174,52 @@ describe('채팅방: 모의 대화 · 같은 방 전환 · 공개 규칙', () =>
     // 본인에게만 띄운 안내는 계속 비공개
     expect(partnerSees.some((m) => m.ownerOnly)).toBe(false);
     expect(switched.messages.at(-1)?.kind).toBe('transition');
+  });
+
+  it('요청을 받은 사람이 요청한 사람의 토키와 나눈 대화는 수락하기 전까지 본인만 본다', () => {
+    // 내가 요청을 받은 방 (role: partner): 상대가 내 토키와 나눈 대화 + 내가 상대의 토키와 나눈 대화
+    const room = {
+      ...addMessages(
+        createRoom('mock-hong'),
+        makeMessage('persona', '안녕하세요! 반가워요', 'persona', { personaOf: 'me' }),
+        makeMessage('partner', '주말엔 뭐 하세요?', 'persona'),
+        makeMessage('persona', '산책을 자주 해요', 'persona', { personaOf: 'me' }),
+        makeMessage('system', '나만 보는 안내', 'persona', { kind: 'notice', ownerOnly: true }),
+        makeMessage('persona', '저는 영화를 좋아해요', 'persona', { personaOf: 'partner' }),
+        makeMessage('me', '어떤 영화요?', 'persona'),
+      ),
+      role: 'partner' as const,
+      realRequestedAt: Date.now(),
+    };
+    expect(room.messages.map((m) => tokiThreadOf(m, 'partner'))).toEqual(['initiator', 'initiator', 'initiator', null, 'partner', 'partner']);
+    expect(room.messages.map((m) => tokiSideOf(m, 'partner'))).toEqual(['theirs', 'theirs', 'theirs', null, 'mine', 'mine']);
+    // 나는 전부 본다. 요청한 상대는 자기가 내 토키와 나눈 대화만 본다
+    expect(visibleMessages(room, 'me')).toHaveLength(6);
+    expect(visibleMessages(room, 'partner').map((m) => m.text)).toEqual(['안녕하세요! 반가워요', '주말엔 뭐 하세요?', '산책을 자주 해요']);
+    // 수락해 실제 대화가 시작되면 상대도 본다 (나에게만 띄운 안내는 빼고)
+    const texts = visibleMessages(startRealChat(room), 'partner').map((m) => m.text);
+    expect(texts).toContain('어떤 영화요?');
+    expect(texts).toContain('저는 영화를 좋아해요');
+    expect(texts).not.toContain('나만 보는 안내');
+  });
+
+  it('내가 말을 건 방에서는, 상대가 내 토키와 나눈 대화를 상대가 수락하기 전까지 볼 수 없다', () => {
+    const room = requestRealChat(
+      addMessages(
+        createRoom('mock-hong'),
+        makeMessage('persona', '안녕하세요! 반가워요', 'persona', { personaOf: 'partner' }),
+        makeMessage('me', '주말엔 뭐 하세요?', 'persona'),
+        makeMessage('persona', '내 토키의 첫마디', 'persona', { personaOf: 'me' }),
+        makeMessage('partner', '저도 궁금했어요', 'persona'),
+      ),
+    );
+    expect(room.messages.map((m) => tokiThreadOf(m, 'initiator'))).toEqual(['initiator', 'initiator', 'partner', 'partner']);
+    expect(visibleMessages(room, 'me').map((m) => m.text)).toEqual(['안녕하세요! 반가워요', '주말엔 뭐 하세요?']);
+    expect(visibleMessages(room, 'partner')).toHaveLength(4);
+    expect(visibleMessages(startRealChat(room), 'me').map((m) => m.text)).toContain('저도 궁금했어요');
+    // 누구의 토키인지 적히지 않은 이전 메시지는 그 방 토키 주인의 토키다
+    expect(isMyToki({}, 'initiator')).toBe(false);
+    expect(isMyToki({}, 'partner')).toBe(true);
   });
 });
 

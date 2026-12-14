@@ -1,4 +1,4 @@
-import type { Answer, Message, NewMessage, NewModerationFlag, NewReport, Persona, Recommendation, Room, User } from '../domain/model.js';
+import type { Answer, Message, NewMessage, NewModerationFlag, NewReport, Persona, Recommendation, Room, TokiThread, User } from '../domain/model.js';
 import type { CardAdditions, CardSection, Refinement } from '../domain/refine.js';
 import type { Gender, PersonaCard } from '../domain/types.js';
 import type { MatchMessageCount, SurveyPhase, SurveyResponse } from '../domain/survey.js';
@@ -6,7 +6,8 @@ import type { MatchMessageCount, SurveyPhase, SurveyResponse } from '../domain/s
 /**
  * 저장소 인터페이스.
  * 구현체(MemoryStore, PgStore)는 모두 같은 서비스 규칙을 지킨다:
- * 꼬리 질문 질문마다 1개, 구체화 대화 5회, 1:1 방, 토키 모의 대화 8회, 같은 방 전환, 공개 규칙(요청받은 뒤부터 상대도 본다).
+ * 꼬리 질문 질문마다 1개, 구체화 대화 5회, 1:1 방, 토키 모의 대화 8회(요청받은 사람도 요청한 사람의 토키와 8회),
+ * 같은 방 전환, 공개 규칙(요청받은 뒤부터 상대도 본다. 요청받은 사람의 토키 대화는 수락한 뒤부터).
  */
 /** 온보딩 진행 상태: 지금까지 답변과 섹션별로 채워진 카드 초안 */
 export interface OnboardingDraft {
@@ -90,8 +91,8 @@ export interface Store {
   /** partner가 요청을 수락해 같은 방에서 실제 대화를 시작한다. 요청이 없으면 거절 */
   startRealChat(roomId: string, userId: string): Promise<Room>;
   visibleMessages(roomId: string, viewerId: string): Promise<Message[]>;
-  /** 토키 응답 생성용: 토키 단계 대화 기록 */
-  personaHistory(roomId: string): Promise<Message[]>;
+  /** 토키 응답 생성용: 그 토키 대화의 기록 (thread: 누가 상대 토키와 나눈 대화인지. 안내는 뺀다) */
+  personaHistory(roomId: string, thread: TokiThread): Promise<Message[]>;
 
   /**
    * 차단. 두 사람 사이의 열린 방을 닫고(차단한 사람이 닫은 것으로), 이후 서로 추천에 나오지 않으며 새 방을 열 수 없다.

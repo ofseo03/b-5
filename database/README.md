@@ -46,8 +46,8 @@ erDiagram
 | `personas` | 고정 형식 카드: 성격·말투·취미·가치관·하루. 취미·성격·가치관은 문장 목록(`text[]`), 말투·하루는 문장 하나. 섹션 한도는 글자 수로 세고 서버가 지킨다. DB는 성격이 한 문장 이상인지만 확인한다(마이그레이션 `014`). 상대에게 건넬 첫마디 `opener`(1~80자, 마이그레이션 `011`), 상태 메시지 `intro`(한 줄 1~60자, 마이그레이션 `018`), 위험·욕설 표현 표시 `flag_count`·`flagged_at`(마이그레이션 `012`), 가상 프로필의 페르소나 문서 원문 `persona_doc`(카드로 줄이기 전의 글, 시드의 `doc`만 채움 — 마이그레이션 `017`) |
 | `persona_refinements` | 카드 완성 뒤의 구체화 대화: 질문·답변(200자) 한 쌍이 1회, 어느 섹션에 덧붙였는지. 마이그레이션 `008` |
 | `swipes` | Yes/No 기록 |
-| `chat_rooms` | **1:1 고정**(두 사용자 컬럼만, 멤버 테이블 없음), `persona` → `real` 모드, 모의 대화 횟수 |
-| `messages` | 추가만 가능(수정 불가), 단계(`persona`/`real`), 특정 사용자 전용 안내(`audience_id`) |
+| `chat_rooms` | **1:1 고정**(두 사용자 컬럼만, 멤버 테이블 없음), `persona` → `real` 모드, 모의 대화 횟수: `persona_turns`(말을 건 initiator가 partner의 토키에게), `partner_persona_turns`(요청을 받은 partner가 initiator의 토키에게, 마이그레이션 `022`) |
+| `messages` | 추가만 가능(수정 불가), 단계(`persona`/`real`), 특정 사용자 전용 안내(`audience_id`), 토키 말이면 누구의 토키인지(`persona_user_id`, 적지 않으면 그 방의 partner. 마이그레이션 `022`) |
 | `blocks` | 차단 (차단한 사람 → 차단된 사람). 마이그레이션 `004` |
 | `onboarding_drafts` | 가입 질문 진행 상태(JSON). 카드가 완성되면 지운다. 마이그레이션 `003` |
 | `daily_swipes` | 하루에 넘긴 프로필 수 (사용자·날짜별). 마이그레이션 `006` |
@@ -63,10 +63,10 @@ erDiagram
 | 꼬리 질문은 질문마다 1개 (전체 개수 제한 없음) | `enforce_follow_up_limit` 트리거 |
 | 구체화 대화 최대 5회, 답하지 않은 질문은 하나만 | `persona_refinements` `turn` CHECK(1~5) + `persona_refinements_one_pending` 유니크 인덱스 |
 | 단정적 성향 문구 금지 | `personas_no_assertive_label` CHECK |
-| 토키 모의 대화 최대 8회, initiator만 | `enforce_message_rules` 트리거 + `persona_turns` CHECK (마이그레이션 019에서 5회 → 8회) |
+| 토키 모의 대화: initiator는 방이 열리면 partner의 토키와, partner는 실제 대화를 요청받은 뒤 initiator의 토키와. 각자 최대 8회(따로 센다). 토키는 방의 두 사람 것만, initiator의 토키는 요청 뒤에만 말한다 | `enforce_message_rules` 트리거 + `persona_turns`·`partner_persona_turns` CHECK, `messages_persona_owner` CHECK (마이그레이션 019에서 5회 → 8회, `022`에서 partner의 토키 대화) |
 | 실제 대화 전환은 같은 방에서, 되돌릴 수 없음 | `start_real_chat()` 함수, `forbid_mode_rollback` 트리거 |
 | 실제 대화는 initiator가 요청하고 partner가 수락해야 시작 | `request_real_chat()`, `start_real_chat()`(partner만, 요청 필요), `chat_rooms_real_needs_request` CHECK. 마이그레이션 `005` |
-| 대화 공개 규칙 | `visible_messages(room, viewer)` 함수. 마이그레이션 `013` |
+| 대화 공개 규칙 | `visible_messages(room, viewer)` 함수. 마이그레이션 `013`, `022` |
 | 토키 첫마디 1~80자 | `personas.opener` CHECK |
 | 상태 메시지 한 줄 1~60자, 단정 표현 금지 | `personas_intro_length`, `personas_intro_no_assertive_label` CHECK. 마이그레이션 `018` |
 | 위험·욕설 플래그가 생기면 그 사람의 토키에 표시 | `moderation_flags_mark_persona` 트리거 → `personas.flag_count` + 1, `flagged_at` |
@@ -78,11 +78,13 @@ erDiagram
 | 설문 그룹은 매칭에서 한 행동으로 (대화 없이 요청 → A, 토키 대화 → B), 한 번 정해지면 그대로 | `set_study_group` 트리거 (`chat_rooms.study_group`). 마이그레이션 `020` |
 | 설문: initiator만(가상 프로필 제외), 첫 3번의 매치만, pre는 실제 대화 요청 전, post는 응답자가 실제 대화에서 직접 보낸 메시지 3개 이상(상대 메시지 제외), followup은 B 매치에서 실제 대화 메시지(두 사람 합) 10개 이상 | `enforce_survey_rules` 트리거, `survey_match_index()` |
 | 설문: 매치·단계마다 한 번, 단계별 문항만 채움, 건너뛰면 점수 없음 | `UNIQUE(user_id, match_id, phase)` + CHECK |
-| 매치별 그룹·실제 대화 메시지 수·토키 대화 횟수 조회 | `match_message_counts` 뷰 (`group` = `study_group`, `initiator_is_mock`, `real_message_count`, `persona_turns`) |
+| 매치별 그룹·실제 대화 메시지 수·토키 대화 횟수 조회 | `match_message_counts` 뷰 (`group` = `study_group`, `initiator_is_mock`, `real_message_count`, `persona_turns`, `partner_persona_turns`. `persona_message_count`는 initiator가 토키에게 보낸 메시지만 센다) |
 
 ### 대화 공개 규칙 (`visible_messages`)
-- initiator(상대 토키와 대화한 사람): 방의 모든 메시지를 봅니다.
+- initiator(상대 토키와 대화한 사람): 자기 토키 대화는 처음부터 봅니다.
 - partner(토키의 주인): 실제 대화를 요청받기 전에는 아무것도 볼 수 없습니다. 요청받은 뒤에는(수락하기 전에도) 토키 대화를 포함한 기록을 볼 수 있습니다.
+- partner가 요청을 받은 뒤 initiator의 토키와 나눈 대화(partner의 메시지와 `persona_user_id` = initiator인 토키 말): 수락하기 전까지 partner만 봅니다.
+- 실제 대화가 시작되면(`mode = 'real'`) 두 사람 모두 방의 모든 메시지를 봅니다.
 - `audience_id`가 있는 안내는 그 사람에게만 보입니다.
 - 방에 속하지 않은 사람은 아무것도 볼 수 없습니다.
 

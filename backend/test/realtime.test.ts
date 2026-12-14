@@ -67,6 +67,14 @@ describe('실시간 전달 (WebSocket)', () => {
     expect(b.events.filter((e) => e.type === 'message').map((e) => e.message?.sender)).toEqual(['partner', 'persona']);
     expect(b.events.find((e) => e.type === 'message')?.message?.text).toBe('주말엔 뭐 하세요?');
 
+    // 요청을 받은 사람이 요청한 사람의 토키와 나누는 대화는 수락하기 전까지 본인에게만 간다
+    const sentBefore = a.events.filter((e) => e.type === 'message').length;
+    const gotBefore = b.events.filter((e) => e.type === 'message').length;
+    await request(app).post(`/api/rooms/${body.room.id}/messages`).set(other.auth).send({ text: '저도 궁금했어요' }).expect(201);
+    await tick();
+    expect(a.events.filter((e) => e.type === 'message').length).toBe(sentBefore);
+    expect(b.events.filter((e) => e.type === 'message').slice(gotBefore).map((e) => e.message?.sender)).toEqual(['me', 'persona']);
+
     await request(app).post(`/api/rooms/${body.room.id}/accept`).set(other.auth).expect(200);
     await request(app).post(`/api/rooms/${body.room.id}/messages`).set(other.auth).send({ text: '반가워요' });
     await tick();

@@ -45,6 +45,13 @@ const say = (room, user, body, phase = 'persona') =>
 const personaSays = (room, body) =>
   db.query(`INSERT INTO messages (room_id, sender_type, phase, body) VALUES ($1, 'persona', 'persona', $2)`, [room, body]);
 
+/** owner의 토키가 말한다 (요청한 사람의 토키가 요청을 받은 사람에게 답할 때) */
+const personaOfSays = (room, owner, body) =>
+  db.query(
+    `INSERT INTO messages (room_id, sender_type, persona_user_id, phase, body) VALUES ($1, 'persona', $2, 'persona', $3) RETURNING *`,
+    [room, owner, body],
+  );
+
 const visible = async (room, viewer) =>
   (await db.query('SELECT * FROM visible_messages($1, $2)', [room, viewer])).rows;
 
@@ -212,7 +219,7 @@ describe('채팅방', () => {
     await expect(newRoom(HONG, me)).rejects.toThrow(/chat_rooms_one_open_pair/);
   });
 
-  it('토키 모의 대화는 initiator만, 최대 8회', async () => {
+  it('토키 모의 대화는 요청 전에는 initiator만, 최대 8회', async () => {
     const me = await newUser();
     const room = await newRoom(me, HONG);
     await expect(say(room.id, HONG, '내가 왜 내 토키랑?')).rejects.toThrow(/only the initiator/);
@@ -264,6 +271,84 @@ describe('채팅방', () => {
     await expect(db.query("UPDATE chat_rooms SET mode = 'persona', real_started_at = NULL WHERE id = $1", [room.id])).rejects.toThrow(
       /cannot go back/,
     );
+  });
+
+  it('요청을 받은 사람도 요청한 사람의 토키와 대화한다: 요청받은 뒤에만, 최대 8회, 횟수는 따로 센다', async () => {
+    const me = await newUser();
+    const other = await newUser('책 읽는 곰', 'bear');
+    const room = await newRoom(me, other);
+    await say(room.id, me, '주말엔 뭐 하세요?');
+    // 토키 말에는 누구의 토키인지 남긴다. 적지 않으면 그 방 토키 주인(partner)의 토키
+    await personaSays(room.id, '산책을 자주 해요.');
+    const { rows: owners } = await db.query("SELECT persona_user_id FROM messages WHERE room_id = $1 AND sender_type = 'persona'", [room.id]);
+    expect(owners).toEqual([{ persona_user_id: other }]);
+
+    // 요청 전: 받는 사람은 말할 수 없고, 요청한 사람의 토키도 말하지 않는다
+    await expect(say(room.id, other, '요청 전에 끼어들기')).rejects.toThrow(/only the initiator/);
+    await expect(personaOfSays(room.id, me, '요청 전 첫마디')).rejects.toThrow(/only after a real chat request/);
+
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    // 요청한 사람의 토키가 첫마디로 말을 건다 (횟수에 들어가지 않는다)
+    await personaOfSays(room.id, me, '안녕하세요! 저는 산책을 좋아해요');
+    for (let i = 0; i < 8; i++) {
+      await say(room.id, other, `안녕 ${i}`);
+      await personaOfSays(room.id, me, `반가워요 ${i}`);
+    }
+    const { rows } = await db.query('SELECT persona_turns, partner_persona_turns, study_group, mode FROM chat_rooms WHERE id = $1', [room.id]);
+    // 요청한 사람의 횟수와 설문 실험 그룹은 그대로다 (그룹은 요청한 사람의 행동으로만 정해진다)
+    expect(rows[0]).toEqual({ persona_turns: 1, partner_persona_turns: 8, study_group: 'B', mode: 'persona' });
+    await expect(say(room.id, other, '아홉 번째')).rejects.toThrow(/8 turns/);
+    // 요청한 사람은 자기 남은 횟수만큼 계속 이야기할 수 있다
+    await say(room.id, me, '기다리는 동안 한마디');
+    await expect(db.query('UPDATE chat_rooms SET partner_persona_turns = 9 WHERE id = $1', [room.id])).rejects.toThrow(/check/);
+
+    // 방 밖 사람의 토키는 말할 수 없고, 토키가 아닌 메시지에는 토키 주인을 적을 수 없다
+    const stranger = await newUser('지나가는 곰', 'bear');
+    await expect(personaOfSays(room.id, stranger, '끼어들기')).rejects.toThrow(/1:1 only/);
+    await expect(
+      db.query(`INSERT INTO messages (room_id, sender_type, sender_user_id, persona_user_id, phase, body) VALUES ($1, 'user', $2, $2, 'persona', '안녕')`, [room.id, me]),
+    ).rejects.toThrow(/messages_persona_owner/);
+  });
+
+  it('요청을 받은 사람의 토키 대화는 수락하기 전까지 본인만 보고, 수락하면 둘 다 본다', async () => {
+    const me = await newUser();
+    const other = await newUser('책 읽는 곰', 'bear');
+    const room = await newRoom(me, other);
+    await say(room.id, me, '주말엔 뭐 하세요?');
+    await personaSays(room.id, '산책을 자주 해요.');
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await db.query(
+      `INSERT INTO messages (room_id, sender_type, phase, kind, audience_id, body)
+       VALUES ($1, 'system', 'persona', 'notice', $2, '정하기 전에 요청한 상대의 AI 토키와 이야기해 볼 수 있어요.')`,
+      [room.id, other],
+    );
+    await personaOfSays(room.id, me, '안녕하세요! 저는 산책을 좋아해요');
+    await say(room.id, other, '저도 산책 좋아해요');
+    await personaOfSays(room.id, me, '어디를 자주 걸으세요?');
+    await say(room.id, me, '기다리는 동안 한마디');
+
+    // 받은 사람: 두 대화와 자기에게만 띄운 안내를 모두 본다
+    expect((await visible(room.id, other)).map((m) => m.body)).toEqual([
+      '주말엔 뭐 하세요?',
+      '산책을 자주 해요.',
+      '정하기 전에 요청한 상대의 AI 토키와 이야기해 볼 수 있어요.',
+      '안녕하세요! 저는 산책을 좋아해요',
+      '저도 산책 좋아해요',
+      '어디를 자주 걸으세요?',
+      '기다리는 동안 한마디',
+    ]);
+    // 요청한 사람: 자기 토키 대화만 본다. 받은 사람이 내 토키와 나눈 대화(내 토키의 말 포함)는 보이지 않는다
+    expect((await visible(room.id, me)).map((m) => m.body)).toEqual(['주말엔 뭐 하세요?', '산책을 자주 해요.', '기다리는 동안 한마디']);
+
+    await db.query('SELECT start_real_chat($1, $2)', [room.id, other]);
+    const mine = (await visible(room.id, me)).map((m) => m.body);
+    expect(mine).toContain('저도 산책 좋아해요');
+    expect(mine).toContain('어디를 자주 걸으세요?');
+    // 본인에게만 띄운 안내는 수락한 뒤에도 비공개
+    expect(mine).not.toContain('정하기 전에 요청한 상대의 AI 토키와 이야기해 볼 수 있어요.');
+    expect(await visible(room.id, other)).toHaveLength(8);
+    // 실제 대화가 시작되면 토키 단계는 두 사람 모두 끝난다
+    await expect(say(room.id, other, '토키에게', 'persona')).rejects.toThrow(/persona phase is over/);
   });
 
   it('방의 두 사람 외에는 말할 수도, 볼 수도 없다 (1:1)', async () => {
@@ -722,7 +807,21 @@ describe('불확실성 감소 설문 (A/B 실험)', () => {
       real_message_count: '2',
       persona_message_count: '1',
       persona_turns: 1,
+      partner_persona_turns: 0,
     });
+  });
+
+  it('요청을 받은 사람의 토키 대화는 그룹과 토키 대화 수에 들어가지 않는다 (따로 센다)', async () => {
+    const me = await newUser('설문수달');
+    const partner = await newUser('설문곰');
+    const room = await newRoom(me, partner);
+    // 토키와 대화하지 않고 바로 요청 → A. 받은 사람이 요청한 사람의 토키와 이야기해도 A로 남는다
+    await db.query('SELECT request_real_chat($1, $2)', [room.id, me]);
+    await say(room.id, partner, '요청한 사람의 토키에게 하는 말');
+    await personaOfSays(room.id, me, '토키의 대답');
+    await say(room.id, partner, '한마디 더');
+    const { rows } = await db.query('SELECT * FROM match_message_counts WHERE match_id = $1', [room.id]);
+    expect(rows[0]).toMatchObject({ group: 'A', mode: 'persona', persona_message_count: '0', persona_turns: 0, partner_persona_turns: 2 });
   });
 
   it('사용자나 대화방을 지우면 설문 응답도 같이 지워진다', async () => {

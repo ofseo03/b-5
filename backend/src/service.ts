@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { RuleError, type Answer, type Message, type NewModerationFlag, type Room, type User } from './domain/model.js';
+import { RuleError, type Answer, type Message, type NewModerationFlag, type Room, type TokiThread, type User } from './domain/model.js';
 import { MAX_PERSONA_TURNS, PERSONA_MESSAGE_MAX, simulatePartnerReply, splitBubbles } from './domain/personaChat.js';
 import { QUESTIONS } from './domain/questions.js';
 import { ASSERTIVE_LABEL, INTRO_MAX, introFromCard, normalizeIntro } from './domain/intro.js';
@@ -153,6 +153,13 @@ export interface SurveyStatus {
  */
 const TOKI_NOTICE =
   "지금은 상대의 AI 토키와 대화 중이에요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 상대에게 보이지 않아요. 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배워요.";
+
+/**
+ * 실제 대화를 요청받은 사람에게만 띄우는 안내: 수락·거절을 정하기 전에 요청한 사람의 AI 토키와 대화해 볼 수 있다.
+ * 그 대화는 수락하기 전까지 본인만 보고, 내가 쓴 말은 내 토키가 배운다 (프론트 api/local.ts와 같은 문구).
+ */
+const REQUEST_TOKI_NOTICE =
+  '정하기 전에 요청한 상대의 AI 토키와 이야기해 볼 수 있어요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 내가 수락하기 전까지 상대에게 보이지 않아요. 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배워요.';
 
 export interface DailyQuota {
   limit: number;
@@ -574,7 +581,8 @@ export class BFiveService {
 
   // ---------------------------------------------------------------- learn from chat
   /**
-   * 토키 대화에서 배우기: 상대 토키와 나눈 대화에서 내가 쓴 메시지를 읽고, 새로 드러난 내 이야기를 내 토키 카드에 덧붙인다.
+   * 토키 대화에서 배우기: 상대 토키와 나눈 대화에서 내가 쓴 메시지를 읽고, 새로 드러난 내 이야기를 내 토키 카드에 덧붙인다
+   * (Yes를 누른 사람이 상대 토키와 나눈 대화도, 요청을 받은 사람이 요청한 사람의 토키와 나눈 대화도 같다).
    * 응답을 기다리지 않는 백그라운드 작업이라 채팅에는 영향이 없다 (실패해도 로그만 남긴다).
    * 기존 카드 내용은 지우거나 바꾸지 않고, 구체화 대화와 같은 섹션 한도(REFINE_LIMITS) 안에서만 덧붙인다.
    * 결과는 화면·API 응답에 담지 않는다 (카드는 본인에게 보여 주지 않는다).
@@ -758,20 +766,30 @@ export class BFiveService {
     const created: Message[] = [];
 
     if (room.mode === 'persona') {
-      if (room.initiatorId !== user.id) throw new HttpError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      // 토키 대화는 둘이다. initiator는 partner의 토키와(Yes를 누른 뒤), partner는 initiator의 토키와 대화한다.
+      // partner는 실제 대화를 요청받은 방만 볼 수 있으므로(requireRoom), 여기까지 왔다면 요청을 받은 뒤다:
+      // 수락·거절을 정하기 전에 요청한 사람의 토키와 이야기해 본다. 횟수는 각자 따로 센다
+      const thread: TokiThread = room.initiatorId === user.id ? 'initiator' : 'partner';
+      const tokiOwnerId = thread === 'initiator' ? room.partnerId : room.initiatorId;
+      const turn = thread === 'initiator' ? room.personaTurns : room.partnerPersonaTurns;
       // 상대 토키에게는 짧게: 한 번에 PERSONA_MESSAGE_MAX자까지 (실제 대화는 MESSAGE_MAX자)
       if (body.length > PERSONA_MESSAGE_MAX) {
         throw new HttpError(422, 'invalid_message', `AI 토키에게는 한 번에 ${PERSONA_MESSAGE_MAX}자까지 보낼 수 있어요.`);
       }
-      if (room.personaTurns >= MAX_PERSONA_TURNS) {
-        throw new HttpError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
+      if (turn >= MAX_PERSONA_TURNS) {
+        throw new HttpError(
+          409,
+          'persona_turn_limit',
+          thread === 'initiator'
+            ? `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`
+            : `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. 수락하면 실제 상대와 이어갈 수 있어요.`,
+        );
       }
-      const profile = await this.profileOf(room.partnerId);
-      const history = (await this.store.personaHistory(room.id)).map((m) => ({
+      const profile = await this.profileOf(tokiOwnerId);
+      const history = (await this.store.personaHistory(room.id, thread)).map((m) => ({
         from: m.senderType === 'user' ? ('user' as const) : ('persona' as const),
         text: m.body,
       }));
-      const turn = room.personaTurns;
 
       const mine = await this.store.addMessage({ roomId: room.id, senderType: 'user', senderUserId: user.id, phase: 'persona', body });
       created.push(mine);
@@ -779,11 +797,14 @@ export class BFiveService {
       // 내가 쓴 메시지에서 드러난 내 이야기를 내 토키 카드에 덧붙인다 (백그라운드, 답장을 기다리지 않는다)
       this.learnFromChat(user.id, history, body);
 
-      const reply = await this.engine.reply({ profile, history, userText: body, turn });
+      // requested: 이 토키의 주인이 먼저 실제 대화를 요청했고, 상대가 받을지 정하기 전에 토키와 이야기하는 대화
+      const reply = await this.engine.reply({ profile, history, userText: body, turn, requested: thread === 'partner' });
       // 문서 원문이 있는 토키는 그 사람처럼 짧은 말을 여러 번 나눠 보낸다 (줄마다 말풍선 하나)
       for (const part of profile.doc ? splitBubbles(reply) : [reply]) {
         const text = part.trim().slice(0, BODY_MAX);
-        if (text) created.push(await this.store.addMessage({ roomId: room.id, senderType: 'persona', phase: 'persona', body: text }));
+        if (text) {
+          created.push(await this.store.addMessage({ roomId: room.id, senderType: 'persona', personaUserId: tokiOwnerId, phase: 'persona', body: text }));
+        }
       }
 
       if (turn + 1 >= MAX_PERSONA_TURNS) {
@@ -794,11 +815,15 @@ export class BFiveService {
             phase: 'persona',
             kind: 'notice',
             audienceId: user.id,
-            body: `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가거나, 방을 나가 다음 프로필을 볼 수 있어요.`,
+            body:
+              thread === 'initiator'
+                ? `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가거나, 방을 나가 다음 프로필을 볼 수 있어요.`
+                : `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. 수락하면 실제 상대와 이어가고, 거절하면 이 방은 닫혀요.`,
           }),
         );
       }
-      // 요청 전에는 본인에게만, 요청한 뒤에는 상대(요청을 받은 사람)에게도 전달된다 (canSee)
+      // initiator의 토키 대화: 요청 전에는 본인에게만, 요청한 뒤에는 상대(요청을 받은 사람)에게도 전달된다.
+      // partner의 토키 대화: 수락하기 전까지 본인에게만 전달된다 (canSee)
       await this.broadcast(room, created);
       return created;
     }
@@ -821,6 +846,7 @@ export class BFiveService {
 
   /**
    * '대화하기': initiator가 실제 대화를 요청한다. partner는 그동안의 토키 대화를 보고 수락·거절을 정한다.
+   * partner도 정하기 전에 initiator의 AI 토키와 대화해 볼 수 있다 (sendMessage, 최대 MAX_PERSONA_TURNS회).
    * 같은 방에서 partner가 수락(동의)해야만 실제 대화가 시작된다. 요청만으로는 시작되지 않는다.
    * 가상 프로필(데모)도 같은 절차를 거친다: 요청을 받고 잠시 뒤 수락한다 (scheduleMockConsent).
    */
@@ -837,6 +863,27 @@ export class BFiveService {
     const requested = await this.store.requestRealChat(before.id, user.id);
     const partner = await this.store.getUser(requested.partnerId);
     if (!before.realRequestedAt) {
+      // 요청을 받은 사람도 정하기 전에 요청한 사람의 AI 토키와 대화해 볼 수 있다: 본인에게만 안내를 띄우고,
+      // 요청한 사람이 써 둔 첫마디로 그 토키가 먼저 말을 건다 (모의 대화 횟수에는 들어가지 않는다).
+      // 수락하기 전까지 요청한 사람에게는 보이지 않는다. 가상 프로필은 토키와 대화하지 않으므로 넣지 않는다
+      if (partner && !partner.isMock) {
+        const mine = await this.store.getPersona(user.id);
+        await this.store.addMessage({
+          roomId: requested.id,
+          senderType: 'system',
+          phase: 'persona',
+          kind: 'notice',
+          audienceId: requested.partnerId,
+          body: REQUEST_TOKI_NOTICE,
+        });
+        await this.store.addMessage({
+          roomId: requested.id,
+          senderType: 'persona',
+          personaUserId: user.id,
+          phase: 'persona',
+          body: mine?.opener || DEFAULT_OPENER,
+        });
+      }
       // 상대 목록에 요청이 나타나도록 알린다 (이때부터 상대도 토키 대화를 볼 수 있다)
       for (const id of [requested.initiatorId, requested.partnerId]) this.emit({ type: 'room', userId: id, room: requested });
     }

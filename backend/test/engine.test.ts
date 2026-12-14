@@ -80,6 +80,30 @@ describe('Claude 토키 엔진', () => {
     expect(system).toContain("'카드' 같은 내부 자료가 있다는 걸 드러내지 않습니다");
   });
 
+  it('요청을 받은 사람과의 대화(requested): 주인이 먼저 요청했고 상대가 정하는 중이라고 알려 준다 (나머지 규칙은 같다)', async () => {
+    const name = `${profile.nickname} 님`;
+    const base = buildSystemPrompt(profile);
+    const requested = buildSystemPrompt(profile, true);
+    expect(requested).toContain(`${name}이 먼저 상대에게 관심을 보내 실제 대화를 요청했습니다`);
+    expect(requested).toContain('그 요청을 받을지 정하기 전에 당신과 최대 8번 이야기해 보며');
+    expect(requested).toContain('수락해 달라고 조르거나 부담을 주지 않습니다');
+    expect(requested).not.toContain('상대가 실제 대화를 요청하면');
+    expect(base).toContain(`상대가 실제 대화를 요청하면 ${name} 본인이 이 대화를 읽어 보고 받을지 정합니다`);
+    expect(base).not.toContain('먼저 상대에게 관심을 보내');
+    // 두 문장 말고는 같은 프롬프트다 (카드·말투·역할 제한)
+    const rest = (text: string) => text.split('\n').filter((line) => !/가늠합니다|받을지 정합니다|조르거나/.test(line));
+    expect(rest(requested)).toEqual(rest(base));
+
+    // 첫마디는 방이 열릴 때가 아니라 실제 대화를 요청하면서 건넨 말이다
+    const history = [{ from: 'persona' as const, text: '안녕하세요, 주말엔 뭐 하세요?' }];
+    expect(buildMessages({ history, userText: '저는 등산해요', requested: true }).opening).toContain('실제 대화를 요청하면서 당신이 상대에게 먼저 이렇게 말을 걸었습니다');
+    expect(buildMessages({ history, userText: '저는 등산해요' }).opening).toContain('대화방이 열릴 때 당신이 상대에게 먼저 이렇게 말을 걸었습니다');
+
+    const { client, create } = fakeClient({ stop_reason: 'end_turn', content: [{ type: 'text', text: '등산 좋죠!' }] });
+    await new ClaudePersonaEngine(client).reply({ profile, history, userText: '저는 등산해요', turn: 0, requested: true });
+    expect(create.mock.calls[0][0].system[0].text).toBe(requested);
+  });
+
   it('첫마디로 시작한 대화도 user 차례로 시작하는 요청을 보낸다 (첫마디는 시스템 프롬프트에 싣는다)', async () => {
     const { client, create } = fakeClient({ stop_reason: 'end_turn', content: [{ type: 'text', text: '저는 주로 산책해요!' }] });
     const engine = new ClaudePersonaEngine(client);

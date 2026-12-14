@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { RuleError, type Answer, type Message, type NewMessage, type NewModerationFlag, type NewReport, type Persona, type Recommendation, type Room, type User } from '../domain/model.js';
+import { RuleError, type Answer, type Message, type NewMessage, type NewModerationFlag, type NewReport, type Persona, type Recommendation, type Room, type TokiThread, type User } from '../domain/model.js';
 import { introFromCard } from '../domain/intro.js';
 import { QUESTIONS } from '../domain/questions.js';
 import { buildIdf, keywordMatch } from '../domain/matching.js';
@@ -333,9 +333,10 @@ export class PgStore implements Store {
 
   async addMessage(m: NewMessage) {
     const { rows } = await this.q(
-      `INSERT INTO messages (room_id, sender_type, sender_user_id, phase, kind, audience_id, body)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-      [m.roomId, m.senderType, m.senderUserId ?? null, m.phase, m.kind ?? null, m.audienceId ?? null, m.body],
+      // 토키 말에 주인을 적지 않으면 DB 트리거가 방의 partner로 채운다 (마이그레이션 022)
+      `INSERT INTO messages (room_id, sender_type, sender_user_id, persona_user_id, phase, kind, audience_id, body)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+      [m.roomId, m.senderType, m.senderUserId ?? null, m.personaUserId ?? null, m.phase, m.kind ?? null, m.audienceId ?? null, m.body],
     );
     return toMessage(rows[0]);
   }
@@ -355,10 +356,16 @@ export class PgStore implements Store {
     return rows.map(toMessage);
   }
 
-  async personaHistory(roomId: string) {
+  // 토키 대화는 둘이다 (domain/visibility.ts의 tokiThreadOf와 같은 구분):
+  // partner의 대화 = partner가 한 말 + initiator의 토키가 한 말, 나머지 토키 단계 말은 initiator의 대화
+  async personaHistory(roomId: string, thread: TokiThread) {
     const { rows } = await this.q(
-      `SELECT * FROM messages WHERE room_id = $1 AND phase = 'persona' AND sender_type <> 'system' ORDER BY id`,
-      [roomId],
+      `SELECT m.* FROM messages m JOIN chat_rooms r ON r.id = m.room_id
+        WHERE m.room_id = $1 AND m.phase = 'persona' AND m.sender_type <> 'system'
+          AND ((m.sender_type = 'user' AND m.sender_user_id = r.partner_id)
+               OR (m.sender_type = 'persona' AND m.persona_user_id = r.initiator_id)) = $2
+        ORDER BY m.id`,
+      [roomId, thread === 'partner'],
     );
     return rows.map(toMessage);
   }
@@ -513,6 +520,7 @@ function toRoom(r: any): Room {
     partnerId: r.partner_id,
     mode: r.mode,
     personaTurns: r.persona_turns,
+    partnerPersonaTurns: r.partner_persona_turns ?? 0,
     realRequestedAt: r.real_requested_at ?? null,
     // 매칭에서 한 행동으로 DB 트리거(set_study_group)가 정한다
     studyGroup: r.study_group ?? null,
@@ -528,6 +536,7 @@ function toMessage(r: any): Message {
     roomId: r.room_id,
     senderType: r.sender_type,
     senderUserId: r.sender_user_id,
+    personaUserId: r.persona_user_id ?? null,
     phase: r.phase,
     kind: r.kind,
     audienceId: r.audience_id,

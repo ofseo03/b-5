@@ -61,6 +61,12 @@ export const DEFAULT_OPENER = '안녕하세요! 만나서 반가워요 🙂';
  */
 const PERSONA_NOTICE =
   "지금은 상대의 AI 토키와 대화 중이에요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 '대화하기'로 실제 대화를 요청하기 전까지 상대에게 보이지 않아요. 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배워요.";
+/**
+ * 실제 대화 요청을 받은 사람에게만 띄우는 안내 (서버 REQUEST_TOKI_NOTICE와 같은 문구):
+ * 정하기 전에 요청한 사람의 AI 토키와 대화해 볼 수 있고, 그 대화는 수락하기 전까지 상대에게 보이지 않는다
+ */
+const REQUEST_TOKI_NOTICE =
+  '정하기 전에 요청한 상대의 AI 토키와 이야기해 볼 수 있어요. AI 토키는 실제 상대와 다를 수 있어요. 이 대화는 내가 수락하기 전까지 상대에게 보이지 않아요. 내가 쓴 말에서 드러난 내 이야기는 내 토키가 배워요.';
 /** 데모: 실제 상대 응답은 가상 데이터라는 안내 */
 const DEMO_REAL_NOTICE = '데모 버전에서는 실제 상대의 응답을 테스트용 가상 데이터로 보여 드려요.';
 
@@ -145,6 +151,7 @@ export class LocalApi implements Api {
       role: room.role ?? 'initiator',
       mode: room.mode,
       personaTurns: room.personaTurns,
+      partnerPersonaTurns: room.partnerPersonaTurns ?? 0,
       maxPersonaTurns: MAX_PERSONA_TURNS,
       createdAt: room.createdAt,
       // 내가 요청하면 가상 프로필이 잠시 뒤 수락해야 실제 대화가 시작된다. 가상 프로필이 보낸 요청은 내가 정한다
@@ -350,6 +357,7 @@ export class LocalApi implements Api {
   /**
    * 데모: 가상 프로필 한 명이 내 AI 토키와 미리 대화한 뒤 실제 대화를 요청해 온 방을 한 번 만든다.
    * (서버에서는 다른 사용자가 '대화하기'를 누르면 생기는 방. 대화를 보고 밀어서 수락·거절한다)
+   * 요청과 함께 그 사람의 AI 토키가 첫마디로 말을 건다: 정하기 전에 그 토키와 대화해 볼 수 있다 (send)
    */
   private seedDemoRequest() {
     const user = this.state.user;
@@ -368,15 +376,21 @@ export class LocalApi implements Api {
         : `프로필 보고 궁금해서 말 걸어요! 저는 ${from.persona.hobbies[0]} 좋아하는데, 주말엔 보통 뭐 하세요?`,
       '오, 저랑 통하는 데가 있네요 ㅎㅎ 직접 이야기해 보고 싶어요!',
     ];
-    const messages: ChatMessage[] = [makeMessage('persona', user.opener || DEFAULT_OPENER, 'persona', { createdAt: now - 5000 })];
+    const messages: ChatMessage[] = [makeMessage('persona', user.opener || DEFAULT_OPENER, 'persona', { personaOf: 'me', createdAt: now - 5000 })];
     lines.forEach((line, turn) => {
       messages.push(makeMessage('partner', line, 'persona', { createdAt: now - 4000 + turn * 2000 }));
-      messages.push(makeMessage('persona', replyAsPersona(mine, line, turn).text, 'persona', { createdAt: now - 3000 + turn * 2000 }));
+      messages.push(makeMessage('persona', replyAsPersona(mine, line, turn).text, 'persona', { personaOf: 'me', createdAt: now - 3000 + turn * 2000 }));
     });
+    // 요청과 함께: 나에게만 띄우는 안내와, 요청한 사람의 토키가 건네는 첫마디 (모의 대화 횟수에 들어가지 않는다)
+    messages.push(
+      makeMessage('system', REQUEST_TOKI_NOTICE, 'persona', { kind: 'notice', ownerOnly: true, createdAt: now }),
+      makeMessage('persona', from.opener || DEFAULT_OPENER, 'persona', { personaOf: 'partner', createdAt: now }),
+    );
     const room: ChatRoom = {
       ...createRoom(from.id, now),
       role: 'partner',
       personaTurns: lines.length,
+      partnerPersonaTurns: 0,
       realRequestedAt: now,
       messages,
     };
@@ -438,7 +452,7 @@ export class LocalApi implements Api {
     const room = addMessages(
       opened,
       makeMessage('system', PERSONA_NOTICE, 'persona', { kind: 'notice', ownerOnly: true }),
-      makeMessage('persona', target.opener || DEFAULT_OPENER, 'persona'),
+      makeMessage('persona', target.opener || DEFAULT_OPENER, 'persona', { personaOf: 'partner' }),
     );
     this.commit({ ...this.state, swiped, rooms: [...this.state.rooms, room], matchesOpened: this.state.matchesOpened + 1 });
     return this.view(room);
@@ -468,35 +482,50 @@ export class LocalApi implements Api {
     }
 
     if (room.mode === 'persona') {
-      if (room.role === 'partner') throw new ApiError(403, 'not_initiator', '토키와는 상대에게 관심을 보낸 사람만 대화할 수 있어요.');
+      // 서버와 같은 규칙: 토키 대화는 둘이다. 내가 말을 건 방에서는 상대의 토키와,
+      // 요청을 받은 방(데모: 가상 프로필이 요청해 온 방)에서는 정하기 전에 요청한 사람의 토키와 대화한다. 횟수는 따로 센다
+      const asPartner = room.role === 'partner';
+      const turn = asPartner ? (room.partnerPersonaTurns ?? 0) : room.personaTurns;
       // 서버와 같은 규칙: 상대 토키에게는 한 번에 PERSONA_MESSAGE_MAX자까지
       if (body.length > PERSONA_MESSAGE_MAX) {
         throw new ApiError(422, 'invalid_message', `AI 토키에게는 한 번에 ${PERSONA_MESSAGE_MAX}자까지 보낼 수 있어요.`);
       }
-      if (room.personaTurns >= MAX_PERSONA_TURNS) {
-        throw new ApiError(409, 'persona_turn_limit', `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`);
+      if (turn >= MAX_PERSONA_TURNS) {
+        throw new ApiError(
+          409,
+          'persona_turn_limit',
+          asPartner
+            ? `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. 수락하면 실제 상대와 이어갈 수 있어요.`
+            : `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가 보세요.`,
+        );
       }
-      const turn = room.personaTurns;
       const created: ChatMessage[] = [makeMessage('me', body, 'persona')];
-      // 토키에게 먼저 말을 걸면 이 매칭은 B (이미 A로 정해졌으면 그대로)
-      const updated = this.updateRoom(room.id, (r) => withStudyGroup({ ...addMessages(r, ...created), personaTurns: r.personaTurns + 1 }));
+      const updated = this.updateRoom(room.id, (r) =>
+        asPartner
+          ? // 요청을 받은 사람의 토키 대화는 설문 실험 그룹과 상관없다 (그룹은 말을 건 사람의 행동으로만 정해진다)
+            { ...addMessages(r, ...created), partnerPersonaTurns: (r.partnerPersonaTurns ?? 0) + 1 }
+          : // 토키에게 먼저 말을 걸면 이 매칭은 B (이미 A로 정해졌으면 그대로)
+            withStudyGroup({ ...addMessages(r, ...created), personaTurns: r.personaTurns + 1 }),
+      );
       // 토키 대화에서 배우기: 내가 쓴 메시지에서 드러난 내 이야기를 내 토키 카드에 덧붙인다 (보여 주지 않는다)
       const me = this.state.user;
       if (me) this.commit({ ...this.state, user: { ...me, persona: learnFromChat(me.persona, body) } });
 
       const replyText = replyAsPersona(profile, body, turn).text;
       const deliver = () => {
-        // 이미 도착시킨 답장이면 건너뛴다 ('대화하기'가 먼저 도착시킨 경우)
+        // 이미 도착시킨 답장이면 건너뛴다 ('대화하기'·수락이 먼저 도착시킨 경우)
         const waiting = this.pendingPersonaReplies.get(room.id) ?? [];
         if (!waiting.includes(deliver)) return;
         this.pendingPersonaReplies.set(room.id, waiting.filter((d) => d !== deliver));
-        const reply = makeMessage('persona', replyText, 'persona');
+        const reply = makeMessage('persona', replyText, 'persona', { personaOf: 'partner' });
         const extra =
           turn + 1 >= MAX_PERSONA_TURNS
             ? [
                 makeMessage(
                   'system',
-                  `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가거나, 방을 나가 다음 프로필을 볼 수 있어요.`,
+                  asPartner
+                    ? `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. 수락하면 실제 상대와 이어가고, 거절하면 이 방은 닫혀요.`
+                    : `모의 대화 ${MAX_PERSONA_TURNS}회를 모두 사용했어요. '대화하기'로 실제 상대와 이어가거나, 방을 나가 다음 프로필을 볼 수 있어요.`,
                   'persona',
                   { kind: 'notice', ownerOnly: true },
                 ),
@@ -556,6 +585,8 @@ export class LocalApi implements Api {
     const room = this.requireRoom(roomId);
     if (room.mode === 'real') return { room: this.view(room), messages: visibleMessages(room, 'me') };
     if (room.role !== 'partner') throw new ApiError(403, 'not_partner', '요청을 받은 사람만 수락할 수 있어요.');
+    // 요청한 사람의 AI 토키가 답하는 중이면 그 답장을 먼저 도착시킨다 (전환 알림 뒤로 밀리거나 빠지지 않게)
+    for (const deliver of this.pendingPersonaReplies.get(roomId) ?? []) deliver();
     const updated = this.updateRoom(roomId, (r) =>
       addMessages(
         startRealChat(r),

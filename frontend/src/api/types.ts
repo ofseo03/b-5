@@ -51,7 +51,13 @@ export interface RoomView {
   /** initiator: 상대 토키와 대화를 시작한 사람, partner: 토키의 주인 */
   role: 'initiator' | 'partner';
   mode: 'persona' | 'real';
+  /** 말을 건 사람(initiator)이 상대의 토키에게 보낸 메시지 수 */
   personaTurns: number;
+  /**
+   * 요청을 받은 사람(partner)이 요청한 사람의 토키에게 보낸 메시지 수 (따로 센다).
+   * 그 대화는 수락 전까지 본인만 보므로, 요청한 사람에게는 수락 전까지 0으로 온다
+   */
+  partnerPersonaTurns?: number;
   maxPersonaTurns: number;
   createdAt: number;
   /** '대화하기'로 실제 대화를 요청한 시각. 상대(partner)는 그동안의 대화를 보고 수락·거절을 정한다 */
@@ -168,7 +174,10 @@ export interface Api {
    * 그사이 상대가 수락해 실제 대화로 바뀌었으면 보내지 않고 409 phase_changed (토키에게 쓴 글이 실제 상대에게 가지 않게)
    */
   send(roomId: string, text: string, phase?: 'persona' | 'real'): Promise<{ room: RoomView; messages: ChatMessage[] }>;
-  /** '대화하기': 실제 대화 요청. 상대가 수락해야 실제 대화가 시작된다 (가상 프로필 상대도 잠시 뒤 수락) */
+  /**
+   * '대화하기': 실제 대화 요청. 상대가 수락해야 실제 대화가 시작된다 (가상 프로필 상대도 잠시 뒤 수락).
+   * 요청을 받은 사람은 정하기 전에 요청한 사람의 AI 토키와 대화해 볼 수 있다 (send, 최대 maxPersonaTurns회)
+   */
   switchToReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
   /** 요청을 받은 사람(partner)이 수락한다 */
   acceptReal(roomId: string): Promise<{ room: RoomView; messages: ChatMessage[] }>;
