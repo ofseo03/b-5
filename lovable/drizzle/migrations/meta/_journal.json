@@ -1,0 +1,76 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796262227845,
+      "tag": "0000_create_bfive_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796605942969,
+      "tag": "0001_bfive_pr22_pr23_main_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796825822794,
+      "tag": "0002_profile_photo_toki",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796988107274,
+      "tag": "0003_survey_followup_persona_doc",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797214274077,
+      "tag": "0004_user_age",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797215175690,
+      "tag": "0005_status_message",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797216856525,
+      "tag": "0006_persona_turns_8",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797222865763,
+      "tag": "0007_main_behavior_survey_tombstone",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797228395454,
+      "tag": "0008_main_022_partner_toki_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797228420973,
+      "tag": "0009_main_023_partner_survey",
+      "breakpoints": true
+    }
+  ]
+}
