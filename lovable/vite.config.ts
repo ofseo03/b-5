@@ -15,4 +15,7 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  // 자체 DB(PostgreSQL TCP 연결)와 SSE 실시간 알림을 쓰므로 Cloudflare 대신 Node 서버로 빌드한다.
+  // 빌드 결과: .output/server/index.mjs (npm start / bun run start)
+  nitro: { preset: "node-server" },
 });

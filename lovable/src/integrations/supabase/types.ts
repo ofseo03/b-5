@@ -1,3 +1,4 @@
+// 테이블 타입 (우리 database/ 스키마와 같은 컬럼). 자체 DB로 옮기며 우리 스키마에 없는 컬럼(users.group, users.status_text, survey_responses.group)은 지웠다.
 export type Json =
   | string
   | number
@@ -507,7 +508,6 @@ export type Database = {
       survey_responses: {
         Row: {
           created_at: string
-          group: string
           id: number
           match_id: string
           phase: string
@@ -521,7 +521,6 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
-          group?: string
           id?: number
           match_id: string
           phase: string
@@ -534,7 +533,6 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          group?: string
           id?: number
           match_id?: string
           phase?: string
@@ -613,14 +611,12 @@ export type Database = {
           created_at: string
           deleted_at: string | null
           gender: string | null
-          group: string | null
           id: string
           is_mock: boolean
           nickname: string
           password_hash: string | null
           photo: string | null
           session_version: number
-          status_text: string
         }
         ComputedFields: never
         Insert: {
@@ -629,14 +625,12 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           gender?: string | null
-          group?: string | null
           id?: string
           is_mock?: boolean
           nickname: string
           password_hash?: string | null
           photo?: string | null
           session_version?: number
-          status_text?: string
         }
         Update: {
           age?: number | null
@@ -644,14 +638,12 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           gender?: string | null
-          group?: string | null
           id?: string
           is_mock?: boolean
           nickname?: string
           password_hash?: string | null
           photo?: string | null
           session_version?: number
-          status_text?: string
         }
         Relationships: []
       }

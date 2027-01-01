@@ -23,8 +23,16 @@ function normalizeCursor(cursor: AdminCursor | null, kind: "reports" | "moderati
   if (Number.isNaN(date.getTime()) || !validId) {
     throw new BFiveError(422, "invalid_cursor", "기록을 더 불러올 수 없어요. 새로고침해 주세요.");
   }
-  return { createdAt: date.toISOString(), id: cursor.id };
+  // DB의 시간은 마이크로초까지 있다. toISOString()으로 밀리초까지 자르면 같은 밀리초에 생긴 기록을 건너뛰므로
+  // 형식만 확인하고 받은 문자열을 그대로 쓴다 (값은 쿼리 매개변수로 들어간다)
+  if (!ISO_TIMESTAMP.test(cursor.createdAt)) {
+    throw new BFiveError(422, "invalid_cursor", "기록을 더 불러올 수 없어요. 새로고침해 주세요.");
+  }
+  return { createdAt: cursor.createdAt, id: cursor.id };
 }
+
+/** DB가 돌려주는 ISO 시간 형식 (예: 2027-01-01T05:50:12.123456+00:00) */
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 
 function cursorFilter(cursor: AdminCursor): string {
   return `created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`;

@@ -65,12 +65,18 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return constantTimeEqual(expected, actual);
 }
 
+/**
+ * 세션 토큰·실시간 채널 이름을 서명하는 비밀값.
+ * 자체 DB로 옮기며 Supabase 서비스 키로 대신하던 것을 뺐다. 운영(production)에서는 SESSION_SECRET이 꼭 있어야 한다
+ * (없으면 누구나 아는 개발용 값으로 토큰을 만들 수 있게 되므로 시작하지 않는다).
+ */
 function getSessionSecret(): string {
-  return (
-    process.env["SESSION_SECRET"] ??
-    process.env["SUPABASE_SERVICE_ROLE_KEY"] ??
-    "bfive-local-dev-secret"
-  );
+  const secret = process.env["SESSION_SECRET"];
+  if (secret) return secret;
+  if (process.env["NODE_ENV"] === "production") {
+    throw new Error("SESSION_SECRET 환경 변수가 없어요. 운영 환경에서는 반드시 설정해 주세요.");
+  }
+  return "bfive-local-dev-secret";
 }
 
 async function hmacSign(data: string): Promise<Uint8Array> {

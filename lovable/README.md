@@ -1,61 +1,81 @@
-# 똑똑(B-Five) 소스 코드
+# 똑똑(B-Five) Lovable 버전
 
-현재 Lovable 프로젝트에서 꺼낸 코드입니다. 앱 화면, 서버 처리 코드, 테스트, 공개 이미지, 데이터베이스 스키마·마이그레이션 파일이 포함됩니다. 앱 동작은 변경하지 않았습니다.
+Lovable 프로젝트에서 꺼낸 코드입니다. 앱 화면, 서버 처리 코드, 테스트, 공개 이미지가 들어 있습니다.
 
-## VS Code에서 열기
+**데이터베이스는 Lovable Cloud 대신 이 저장소의 `database/` (PostgreSQL)를 씁니다.** 회원·토키 카드·대화방·메시지·설문·신고가 모두 그 DB에 저장되고, 서비스 규칙(토키 대화 8회, 공개 규칙, 1:1, 설문 조건)은 `database/`의 제약·트리거가 함께 지킵니다.
 
-1. ZIP을 풀고 `b-five` 폴더를 VS Code의 **파일 → 폴더 열기**로 여세요.
-2. Node.js와 Bun을 설치하고 VS Code 터미널에서 실행하세요.
+## 실행
+
+1. PostgreSQL 16을 준비하고 `database/`의 마이그레이션과 테스트용 가상 프로필 시드를 적용합니다.
+
+```sh
+cd ../database && npm install
+```
+
+```sh
+DATABASE_URL=postgres://사용자:비밀번호@localhost:5432/bfive npm run seed
+```
+
+2. `.env.example`을 복사해 `.env`를 만들고 `DATABASE_URL`, `SESSION_SECRET` 등을 채웁니다. `.env`는 GitHub에 올리지 마세요.
+
+3. 개발 서버를 띄웁니다 (Node.js와 Bun 필요).
 
 ```sh
 bun install --frozen-lockfile
+```
+
+```sh
 bun run dev
 ```
 
 접속 주소는 터미널에 표시된 주소를 사용하세요.
 
-테스트와 배포용 코드 생성 명령:
+### 테스트와 배포용 빌드
 
 ```sh
 bun run test --maxWorkers=2
+```
+
+DB 쿼리 계층까지 실제 DB로 확인하려면 테스트 전용 DB 주소를 줍니다 (운영 DB를 쓰지 마세요).
+
+```sh
+TEST_DATABASE_URL=postgres://bfive:bfive@localhost:5432/bfive_test bun run test --maxWorkers=2
+```
+
+빌드는 Node 서버(`.output/server/index.mjs`)로 나옵니다. 운영에서는 `SESSION_SECRET`이 없으면 시작하지 않습니다.
+
+```sh
 bun run build
 ```
 
-## GitHub에 올리기
-
-새 저장소에 `b-five` 폴더 안의 파일을 올리세요. ZIP에는 Git 이력이 없으므로 새 저장소를 초기화할 수 있습니다.
-
 ```sh
-git init
-git add .
-git commit -m "똑똑 소스 코드 가져오기"
+DATABASE_URL=... SESSION_SECRET=... bun run start
 ```
 
-이후 본인의 GitHub 저장소에서 안내하는 원격 저장소 연결·업로드 절차를 따르세요. `.env`와 비밀 키는 올리지 마세요.
+## 자체 DB로 바꾼 구조
 
-이 ZIP을 임의의 GitHub 저장소에 올리는 것만으로 기존 Lovable 프로젝트와 자동 동기화되지는 않습니다. 기존 동기화 저장소는 Lovable **프로젝트 설정 → Git**에서 확인하세요.
+| 예전 (Lovable Cloud) | 지금 |
+| --- | --- |
+| `supabaseAdmin` (Supabase REST) | `src/server/bfive/db/` — 같은 호출 모양(`db.from().select().eq()…`, `db.rpc()`)을 SQL로 바꿔 `DATABASE_URL`의 PostgreSQL에 바로 보낸다. 값은 모두 바인딩 매개변수, 테이블·컬럼 이름은 DB 카탈로그에 있는 것만 받는다 |
+| Supabase Realtime 채널 | PostgreSQL `NOTIFY bfive_ring` → 서버의 SSE `GET /api/bfive/events?topic=…` (`src/server/bfive/realtimeHub.ts`) → 브라우저 `EventSource`. 신호에는 방·메시지 id만 있고 내용은 공개 규칙이 걸린 서버 함수로 다시 읽는다 |
+| Supabase 로그인 토큰 미들웨어 | 제거. 똑똑은 원래 자체 세션 토큰(`SESSION_SECRET` 서명)을 쓴다 |
+| Cloudflare Workers 빌드 | Node 서버 빌드 (`vite.config.ts`의 `nitro.preset = "node-server"`) |
+| `drizzle/` 마이그레이션 | 기록으로만 남긴다. 적용할 스키마는 `database/migrations/`가 기준이다 (가입 나이 `users.age`는 `024_user_age.sql`로 옮김) |
 
-## 중요: 코드 전달과 완전한 독립 실행은 다릅니다
+`src/integrations/supabase/types.ts`는 테이블 타입으로만 남아 있습니다 (우리 스키마와 같은 컬럼). `@supabase/supabase-js`도 타입 검사에만 쓰고 실행 코드에는 들어가지 않습니다.
 
-- `.env`, 실제 API 키, 관리자 비밀번호, 개인 계정·채팅·설문 데이터, Git 이력, 설치된 패키지와 실행 결과물은 제외했습니다.
-- `.env.example`에는 코드가 사용하는 설정 이름만 있으며 실제 값은 없습니다. 필요 시 복사해 `.env`로 사용하세요.
-- 현재 로그인·프로필·채팅·설문·관리자 조회는 Lovable Cloud에 의존합니다. ZIP을 풀고 실행하는 것만으로 회원·채팅 데이터와 서버 권한이 옮겨지지 않습니다.
-- Lovable Cloud의 서비스 역할 키와 데이터베이스 비밀번호는 이 프로젝트에서 꺼내 제공할 수 없습니다. 기존 Cloud 비밀 값을 복사하는 방식으로 독립 실행할 수는 없습니다.
-- 완전한 독립 운영에는 별도의 서버·데이터 저장 환경, 그 환경의 설정·권한, 기존 코드와의 연결 작업이 필요합니다. 포함된 SQL은 소스에 보관된 스키마 이력이며 현재 실제 데이터베이스의 완전한 백업이 아닙니다. 대상 환경과 차이를 확인하기 전에는 적용하지 마세요.
-- AI 호출은 `@lovable.dev/ai-gateway`를 사용하고 Lovable에서 자동 제공하는 서버 인증에 의존합니다. 인증 값은 ZIP에 포함되지 않으며 로컬에 자동 제공되지 않습니다. 외부 실행용 AI 연결은 별도 설정 또는 코드 조정이 필요합니다. 이 파일에는 그 작업을 적용하지 않았습니다.
-- 일부 글꼴 등은 코드가 참조하는 외부 자산 주소에서 불러오므로 인터넷 연결이 필요합니다.
-- 이 ZIP의 별도 컴퓨터 실행과 외부 배포는 검증하지 않았습니다.
+## 남은 Lovable 의존
+
+- AI 호출(토키 카드 문장, 토키 답장, 상태 메시지 추천)은 아직 `@lovable.dev/ai-gateway`를 씁니다. Lovable 밖에서는 인증이 없어 실패하고, 코드에 있는 기본 문장으로 대신합니다. 앱은 동작하지만 답장이 단순합니다.
+- 둥근 글꼴 파일은 Lovable 자산 주소(`/__l5e/...`)를 가리켜 Lovable 밖에서는 기본 글꼴로 보입니다.
+- 기존 Lovable Cloud의 회원·대화 데이터는 옮겨지지 않습니다. 필요하면 Lovable에서 **More → Database → Manage → Settings → Export data**로 내보낸 뒤 따로 옮겨야 합니다.
 
 ## 주요 폴더
 
 - `src/bfive/`: 똑똑 앱 화면과 클라이언트 처리
 - `src/server/bfive/`: 토키, 채팅, 계정, 설문 등 서버 처리
-- `src/lib/`: 서버 호출 연결 코드
+- `src/server/bfive/db/`: 자체 PostgreSQL 연결과 쿼리 계층
 - `src/routes/`: 웹 페이지
 - `src/test/`: 테스트
 - `public/`: 공개 이미지와 정적 파일
-- `drizzle/`: 스키마와 마이그레이션 이력
-
-## 데이터가 별도로 필요할 때
-
-Lovable에서 **More → Database → Manage → Settings → Export data**를 사용하세요. 이 ZIP에는 데이터 내보내기를 포함하지 않았습니다. 저장소 파일과 비밀 설정도 별도 관리 대상입니다.
+- `drizzle/`: Lovable 시절 스키마 이력 (참고용)

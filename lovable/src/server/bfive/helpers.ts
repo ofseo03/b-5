@@ -29,9 +29,10 @@ export class BFiveError extends Error {
   }
 }
 
+/** 자체 PostgreSQL 클라이언트 (DATABASE_URL). 서버 함수 안에서만 불러 화면 번들에 DB 코드가 들어가지 않게 한다 */
 export async function getDb() {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  return supabaseAdmin;
+  const { getPgDb } = await import("./db");
+  return getPgDb();
 }
 
 export interface UserRow {

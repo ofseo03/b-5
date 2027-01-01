@@ -1,6 +1,4 @@
 import { unwrap } from "./request";
-import type { RealtimeChannel } from "@supabase/supabase-js";
-import { supabase } from "@/integrations/supabase/client";
 import type { ReportReason } from "../data/reportReasons";
 import type { SurveyAnswer, SurveyRange, SurveyRole, SurveyStatus, SurveySummary } from "../lib/survey";
 import type { AnimalId, Answer, ChatMessage, Gender } from "../types";
@@ -90,8 +88,9 @@ class ServerApi implements Api {
   private token: string | null = readToken();
   private listeners = new Set<(e: ApiEvent) => void>();
 
-  // 실시간 갱신 (main의 WebSocket 자리): 내 전용 채널에서 "다시 읽기" 신호를 받는다
-  private channel: RealtimeChannel | null = null;
+  // 실시간 갱신 (main의 WebSocket 자리): 내 전용 채널에서 "다시 읽기" 신호를 받는다.
+  // 자체 서버의 SSE(/api/bfive/events)로 받는다. EventSource는 끊기면 스스로 다시 연결한다
+  private channel: EventSource | null = null;
   /** 연결 시도 번호. 로그아웃·재로그인 뒤 늦게 끝난 예전 시도를 버린다 */
   private connectSeq = 0;
   private connecting = false;
@@ -127,18 +126,30 @@ class ServerApi implements Api {
       try {
         const { topic } = await unwrap(bfiveRealtimeChannelFn({ data: { token } }));
         if (seq !== this.connectSeq || this.token !== token) return;
-        const channel = supabase.channel(topic);
+        const channel = new EventSource(`/api/bfive/events?topic=${encodeURIComponent(topic)}`);
         this.channel = channel;
-        channel
-          .on("broadcast", { event: "ring" }, ({ payload }) => this.onRing(payload))
-          .subscribe((status) => {
-            if (this.channel !== channel) return;
-            if (status === "SUBSCRIBED") {
-              // 끊겼다 다시 연결됐으면 그 사이 놓친 것을 한 번 다시 읽는다
-              if (this.joined) this.emit({ type: "sync" });
-              this.joined = true;
-            }
-          });
+        channel.addEventListener("ring", (e) => {
+          if (this.channel !== channel) return;
+          try {
+            this.onRing(JSON.parse((e as MessageEvent<string>).data));
+          } catch {
+            /* 읽을 수 없는 신호는 무시 */
+          }
+        });
+        // 서버가 연결 직후 보내는 신호. 끊겼다 다시 연결됐으면 그 사이 놓친 것을 한 번 다시 읽는다
+        channel.addEventListener("ready", () => {
+          if (this.channel !== channel) return;
+          if (this.joined) this.emit({ type: "sync" });
+          this.joined = true;
+        });
+        channel.onerror = () => {
+          if (this.channel !== channel) return;
+          // 서버가 연결을 거부해 완전히 닫혔으면(CLOSED) 새 topic을 받아 다시 연결한다
+          if (channel.readyState === EventSource.CLOSED) {
+            this.channel = null;
+            this.later(() => this.connect(), Math.min(30_000, 1000 * 2 ** this.retry++));
+          }
+        };
         this.retry = 0;
       } catch (err) {
         if (seq !== this.connectSeq) return;
@@ -163,7 +174,7 @@ class ServerApi implements Api {
     this.timers.clear();
     const channel = this.channel;
     this.channel = null;
-    if (channel) void supabase.removeChannel(channel);
+    channel?.close();
   }
 
   /** 서버가 보낸 신호. 내용은 없고 방·메시지 id만 있다. 내용은 공개 규칙이 걸린 서버 함수로 다시 읽는다 */

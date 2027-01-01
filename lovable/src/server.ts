@@ -49,6 +49,11 @@ function isH3SwallowedErrorBody(body: string): boolean {
 // twice and renders garbled.
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    // 실시간 알림(SSE)은 TanStack 라우터를 거치지 않고 바로 처리한다 (오래 열려 있는 응답)
+    if (new URL(request.url).pathname === "/api/bfive/events") {
+      const { handleEventsRequest } = await import("./server/bfive/realtimeHub");
+      return handleEventsRequest(request);
+    }
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

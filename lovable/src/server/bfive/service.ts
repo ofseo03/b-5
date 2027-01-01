@@ -145,7 +145,6 @@ function toMe(u: {
   gender: string | null;
   photo: string | null;
   age?: number | null;
-  group?: string | null;
 }): Me {
   return {
     id: u.id,
@@ -199,7 +198,7 @@ export async function signUp(
   const { data: created, error } = await db
     .from("users")
     .insert({ nickname: name, photo, gender, age, password_hash: passwordHash, is_mock: false })
-    .select("id, nickname, animal, gender, photo, age, group, session_version")
+    .select("id, nickname, animal, gender, photo, age, session_version")
     .single();
   if (error || !created) {
     if (error?.code === "23505") {
@@ -220,7 +219,7 @@ export async function login(
   const db = await getDb();
   const { data: user } = await db
     .from("users")
-    .select("id, nickname, animal, gender, photo, age, group, password_hash, session_version")
+    .select("id, nickname, animal, gender, photo, age, password_hash, session_version")
     .eq("nickname", name)
     .is("deleted_at", null)
     .eq("is_mock", false)

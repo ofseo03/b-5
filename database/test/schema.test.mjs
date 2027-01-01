@@ -1045,3 +1045,14 @@ describe('탈퇴 (delete_account)', () => {
     expect((await db.query('SELECT deleted_at FROM users WHERE id = $1', [HONG])).rows[0].deleted_at).toBeNull();
   });
 });
+
+describe('만 나이 (024)', () => {
+  it('성인 나이(19~99)만 저장되고, 비워 두면 NULL이다', async () => {
+    const id = await newUser('나이 확인');
+    expect((await db.query('SELECT age FROM users WHERE id = $1', [id])).rows[0].age).toBeNull();
+    await db.query('UPDATE users SET age = 25 WHERE id = $1', [id]);
+    expect((await db.query('SELECT age FROM users WHERE id = $1', [id])).rows[0].age).toBe(25);
+    await expect(db.query('UPDATE users SET age = 18 WHERE id = $1', [id])).rejects.toThrow(/users_age_adult/);
+    await expect(db.query('UPDATE users SET age = 100 WHERE id = $1', [id])).rejects.toThrow(/users_age_adult/);
+  });
+});
