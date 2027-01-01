@@ -1,0 +1,5 @@
+# B-Five server rules
+
+- Admin report and moderation reads use the same server-side `requireAdmin` check as survey summaries and cursor pagination ordered by `created_at, id`; moderation responses include only the flagged message body, never the rest of the room. Why: the admin UI must not bypass the password gate or expose unrelated private conversation.
+- Real-chat `sendMessageNow` starts `sendRings(planMessageRings(...))` right after the insert, using the room row it already read, and awaits it before responding. Why: the other person should see the message without waiting for profile lookups, and serverless drops unawaited work.
+- Each onboarding draft answer also stores the question sentence that was asked (`answers[].question`, inside the existing draft JSON), and `onboardingStateOf` builds the `getOnboarding` response from the draft: ordered history, never `draft.card`; a legacy follow-up with no stored sentence returns `question: null`. Why: re-entering Toki creation must show the earlier chat, AI follow-ups included, without inventing text or exposing the card.
